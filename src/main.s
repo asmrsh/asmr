@@ -9,7 +9,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.3.2"
+asmr_version_str:     .asciz "0.3.3"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -17,9 +17,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.3.2 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.3.3 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.3.2 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.3.3 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -33,6 +33,7 @@ str_help:
     .ascii "  run [args...]               Build & run current project's own binary (kind=bin)\n"
     .ascii "  x <tool> [args...]          Run a registry binary tool directly (like uvx; alias: exec)\n"
     .ascii "  install <tool>              Install a registry binary tool (kind=bin) into ~/.local/bin\n"
+    .ascii "  dup [--min N] [dir...]      Scan assembly files for duplicate logic blocks\n"
     .ascii "  lint                        Check symbol namespace prefix rules\n"
     .ascii "  doctor                      Inspect local toolchain & live registry\n"
     .ascii "  update [--check] [--force]  Self-update asmr from asmr-index\n"
@@ -53,6 +54,7 @@ cmd_s_run:            .asciz "run"
 cmd_s_x:              .asciz "x"
 cmd_s_exec:           .asciz "exec"
 cmd_s_install:        .asciz "install"
+cmd_s_dup:            .asciz "dup"
 cmd_s_lint:           .asciz "lint"
 cmd_s_doctor:         .asciz "doctor"
 cmd_s_update:         .asciz "update"
@@ -207,6 +209,12 @@ _start:
     jnz   .Ldo_install
 
     movq  %r12, %rdi
+    leaq  cmd_s_dup(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_dup
+
+    movq  %r12, %rdi
     leaq  cmd_s_lint(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -289,6 +297,12 @@ _start:
 
 .Ldo_install:
     call  asmr_cmd_install
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_dup:
+    call  asmr_cmd_dup
     movq  %rax, %rdi
     movq  $ASMR_STD_SYS_EXIT, %rax
     syscall
