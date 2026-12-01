@@ -16,11 +16,23 @@
 
 ## Install
 
+**Shell script:**
+
 ```sh
 curl -fsSL https://asmrsh.github.io/asmr-index/install.sh | sh
 ```
 
-Or bootstrap from pure assembly source (only requires GNU `as`, `ld`, `curl`, `tar`):
+**Arch Linux (AUR):**
+
+```sh
+# Prebuilt binary
+yay -S asmr-bin
+
+# Build from pure assembly source (3-stage self-hosting bootstrap)
+yay -S asmr-git
+```
+
+Or bootstrap manually from pure assembly source (only requires GNU `as`, `ld`, `curl`, `tar`):
 
 ```sh
 git clone https://github.com/asmrsh/asmr
