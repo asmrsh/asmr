@@ -1,4 +1,4 @@
-name: CI (Self-Hosted Build & Test)
+name: CI
 
 on:
   push:
@@ -6,12 +6,18 @@ on:
   pull_request:
 
 jobs:
-  self-hosted-test:
+  bootstrap-and-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Stage-0 -> Stage-1 Self-Hosted Bootstrap via asmr-index
-        run: bash scripts/bootstrap.sh
-      - name: Run unit & E2E tests (self-hosted)
-        run: cargo test --verbose
+        with:
+          submodules: recursive
+      - uses: asmrsh/setup-asmr@v1
+        with:
+          install-asff: true
+      - name: 3-Stage Self-Bootstrap & Reproducibility Check
+        run: ./scripts/bootstrap.sh
+      - name: Safety & Style Check
+        run: |
+          asff check
+          asff format --check
