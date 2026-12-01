@@ -9,7 +9,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.4.1"
+asmr_version_str:     .asciz "0.5.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -17,9 +17,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.4.1 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.5.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.4.1 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.5.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -32,6 +32,8 @@ str_help:
     .ascii "  upgrade [lib]               Upgrade deps within asmr.toml SemVer ranges\n"
     .ascii "  build [--release] [--no-check] Zero-config incremental build -> build/<name>\n"
     .ascii "  run [args...]               Build & run current project's own binary (kind=bin)\n"
+    .ascii "  test                        Build & run tests/run_test.sh or tests/test_*.s\n"
+    .ascii "  bench [--iters N] [target]  Benchmark benches/bench_*.s or target (µs + RDTSC)\n"
     .ascii "  x <tool> [args...]          Run a registry binary tool directly (like uvx; alias: exec)\n"
     .ascii "  install <tool>              Install a registry binary tool (kind=bin) into ~/.local/bin\n"
     .ascii "  tree [--deps|--api]         Print dependency tree & live API register-contract map\n"
@@ -55,6 +57,8 @@ cmd_s_add:            .asciz "add"
 cmd_s_sync:           .asciz "sync"
 cmd_s_build:          .asciz "build"
 cmd_s_run:            .asciz "run"
+cmd_s_test:           .asciz "test"
+cmd_s_bench:          .asciz "bench"
 cmd_s_x:              .asciz "x"
 cmd_s_exec:           .asciz "exec"
 cmd_s_install:        .asciz "install"
@@ -203,6 +207,18 @@ _start:
     jnz   .Ldo_run
 
     movq  %r12, %rdi
+    leaq  cmd_s_test(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_test
+
+    movq  %r12, %rdi
+    leaq  cmd_s_bench(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_bench
+
+    movq  %r12, %rdi
     leaq  cmd_s_x(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -314,6 +330,18 @@ _start:
 
 .Ldo_run:
     call  asmr_cmd_run
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_test:
+    call  asmr_cmd_test
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_bench:
+    call  asmr_cmd_bench
     movq  %rax, %rdi
     movq  $ASMR_STD_SYS_EXIT, %rax
     syscall
