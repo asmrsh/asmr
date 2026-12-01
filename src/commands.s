@@ -1193,6 +1193,11 @@ asmr_cmd_install:
     testq %rax, %rax
     jnz   .Linst_fail
 
+    # POSIX rename(2) is a no-op if src & dst are hardlinks to the same inode; unlink any leftover .new
+    movq  $ASMR_STD_SYS_UNLINK, %rax
+    leaq  cmd_path_buf3(%rip), %rdi
+    syscall
+
     # Print "✓ Installed <tool> v<vers> -> <dst>"
     leaq  cmd_msg_buf(%rip), %rdi
     leaq  str_inst_ok1(%rip), %rsi
@@ -1484,6 +1489,11 @@ asmr_cmd_update:
     syscall
     testq %rax, %rax
     jnz   .Lupd_fail
+
+    # POSIX rename(2) is a no-op if src & dst are hardlinks to the same inode; unlink any leftover .new
+    movq  $ASMR_STD_SYS_UNLINK, %rax
+    leaq  cmd_path_buf3(%rip), %rdi
+    syscall
 
     leaq  cmd_msg_buf(%rip), %rdi
     leaq  str_upd_done(%rip), %rsi
