@@ -2,13 +2,13 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
-.include "asmr-std/proc.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
+.include "std/proc.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
-.include "asm-toml/toml.inc"
+.include "toml/toml.inc"
 
 .equ TB_SYS_ACCESS,        21
 .equ TB_SYS_CLOCK_GETTIME, 228
@@ -144,7 +144,7 @@ tb_print_u64:
     jmp   .Ltpu_rev
 .Ltpu_out:
     movq  %r8, %rdi
-    call  asmr_std_print
+    call  std_print
     popq  %rbx
     ret
 
@@ -202,10 +202,10 @@ tb_ends_with:
     pushq %r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    call  asmr_std_strlen
+    call  std_strlen
     movq  %rax, %rcx
     movq  %r13, %rdi
-    call  asmr_std_strlen
+    call  std_strlen
     cmpq  %rax, %rcx
     jb    .Ltew_no
     subq  %rax, %rcx
@@ -242,7 +242,7 @@ tb_load_manifest:
     leaq  tb_asmr_toml(%rip), %rdi
     leaq  tb_toml_buf(%rip), %rsi
     movq  $4096, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Ltlm_done
 
@@ -251,14 +251,14 @@ tb_load_manifest:
     leaq  tb_key_name(%rip), %rdx
     leaq  tb_pkg_name(%rip), %rcx
     movq  $128, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tb_toml_buf(%rip), %rdi
     leaq  tb_pkg_sec(%rip), %rsi
     leaq  tb_key_kind(%rip), %rdx
     leaq  tb_pkg_kind(%rip), %rcx
     movq  $32, %r8
-    call  asm_toml_get
+    call  toml_get
 .Ltlm_done:
     popq  %r12
     ret
@@ -306,7 +306,7 @@ tb_compile_and_link_s:
     leaq  tb_bin_as(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
     testq %rax, %rax
     jnz   .Ltcal_done
 
@@ -347,9 +347,9 @@ tb_compile_and_link_s:
 
 .Ltcal_deps:
     # Scan .asmr/lib/ for *.a
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     leaq  tb_asmr_lib_dir(%rip), %rdi
-    movq  $ASMR_STD_O_RDONLY, %rsi
+    movq  $STD_O_RDONLY, %rsi
     xorq  %rdx, %rdx
     syscall
     testq %rax, %rax
@@ -362,7 +362,7 @@ tb_compile_and_link_s:
     movq  $4096, %rdx
     syscall
     pushq %rax                  # nread
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
     popq  %rcx                  # nread
@@ -424,7 +424,7 @@ tb_compile_and_link_s:
     leaq  tb_bin_ld(%rip), %rdi
     movq  %r14, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
 
 .Ltcal_done:
     addq  $88, %rsp
@@ -480,7 +480,7 @@ asmr_cmd_test:
     leaq  tb_bin_env(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
     movq  %rax, %r13            # exit_code
 
     call  tb_now_ns
@@ -494,42 +494,42 @@ asmr_cmd_test:
     jnz   .Ltct_sh_fail
     incq  32(%rsp)
     leaq  tb_str_pass(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_run_test_sh(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_lparen(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r14, %rdi
     call  tb_print_u64
     leaq  tb_str_ms_end(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     jmp   .Ltct_summary
 
 .Ltct_sh_fail:
     incq  40(%rsp)
     leaq  tb_str_fail(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_run_test_sh(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_lparen(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_exit(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r13, %rdi
     call  tb_print_u64
     leaq  tb_str_comma(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r14, %rdi
     call  tb_print_u64
     leaq  tb_str_ms_end(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     jmp   .Ltct_summary
 
 .Ltct_scan_dir:
     # Priority 2: scan tests/ for test_*.s
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     leaq  tb_tests_dir(%rip), %rdi
-    movq  $ASMR_STD_O_RDONLY, %rsi
+    movq  $STD_O_RDONLY, %rsi
     xorq  %rdx, %rdx
     syscall
     testq %rax, %rax
@@ -542,7 +542,7 @@ asmr_cmd_test:
     movq  $8192, %rdx
     syscall
     movq  %rax, %r12            # nread
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
     cmpq  $0, %r12
@@ -602,7 +602,7 @@ asmr_cmd_test:
     leaq  tb_bin_path(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
     testq %rax, %rax
     jnz   .Ltct_one_fail
 
@@ -616,32 +616,32 @@ asmr_cmd_test:
 
     incq  32(%rsp)
     leaq  tb_str_pass(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_src_path(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_lparen(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     popq  %rdi
     call  tb_print_u64
     leaq  tb_str_us_end(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     jmp   .Ltct_dnext
 
 .Ltct_one_fail:
     pushq %rax
     incq  40(%rsp)
     leaq  tb_str_fail(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_src_path(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_lparen(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_exit(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     popq  %rdi
     call  tb_print_u64
     leaq  tb_str_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
 .Ltct_dnext:
     addq  %r15, %r13
@@ -655,7 +655,7 @@ asmr_cmd_test:
 
 .Ltct_none:
     leaq  tb_str_no_tests(%rip), %rdi
-    call  asmr_std_eprint
+    call  std_eprint
     movq  $1, %rax
     jmp   .Ltct_ret
 
@@ -668,19 +668,19 @@ asmr_cmd_test:
     pushq %rax                  # total_ms
 
     leaq  tb_str_sum_1(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  40(%rsp), %rdi        # passed (shifted +8 by push)
     call  tb_print_u64
     leaq  tb_str_sum_2(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  48(%rsp), %rdi        # failed (shifted +8 by push)
     call  tb_print_u64
     leaq  tb_str_sum_3(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     popq  %rdi
     call  tb_print_u64
     leaq  tb_str_ms_end(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     xorq  %rax, %rax
     cmpq  $0, 40(%rsp)
@@ -720,7 +720,7 @@ tb_bench_one:
     movq  %r12, %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
 
     movq  $-1, 24(%rsp)         # min_ns = UINT64_MAX
     movq  $0, 32(%rsp)          # max_ns = 0
@@ -740,7 +740,7 @@ tb_bench_one:
     movq  %r12, %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
 
     call  tb_rdtsc
     subq  64(%rsp), %rax
@@ -762,19 +762,19 @@ tb_bench_one:
 
 .Ltbo_report:
     leaq  tb_str_b_hdr(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r12, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tb_str_lparen(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r13, %rdi
     call  tb_print_u64
     leaq  tb_str_b_iters(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # min_us = min_ns / 1000
     leaq  tb_str_b_min(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  24(%rsp), %rax
     xorq  %rdx, %rdx
     movq  $1000, %rcx
@@ -784,7 +784,7 @@ tb_bench_one:
 
     # avg_us = (sum_ns / iters) / 1000
     leaq  tb_str_b_avg(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  40(%rsp), %rax
     xorq  %rdx, %rdx
     divq  %r13
@@ -796,7 +796,7 @@ tb_bench_one:
 
     # max_us = max_ns / 1000
     leaq  tb_str_b_max(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  32(%rsp), %rax
     xorq  %rdx, %rdx
     movq  $1000, %rcx
@@ -806,7 +806,7 @@ tb_bench_one:
 
     # avg_cycles = sum_cyc / iters
     leaq  tb_str_b_cyc(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  48(%rsp), %rax
     xorq  %rdx, %rdx
     divq  %r13
@@ -814,7 +814,7 @@ tb_bench_one:
     call  tb_print_u64
 
     leaq  tb_str_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     addq  $88, %rsp
     popq  %r15
@@ -923,9 +923,9 @@ asmr_cmd_bench:
 
 .Ltcb_scan_benches:
     # 2. Check benches/bench_*.s
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     leaq  tb_benches_dir(%rip), %rdi
-    movq  $ASMR_STD_O_RDONLY, %rsi
+    movq  $STD_O_RDONLY, %rsi
     xorq  %rdx, %rdx
     syscall
     testq %rax, %rax
@@ -938,7 +938,7 @@ asmr_cmd_bench:
     movq  $8192, %rdx
     syscall
     movq  %rax, %r14            # nread
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
     cmpq  $0, %r14
@@ -1034,7 +1034,7 @@ asmr_cmd_bench:
 
 .Ltcb_no_bench:
     leaq  tb_str_no_bench(%rip), %rdi
-    call  asmr_std_eprint
+    call  std_eprint
     movq  $1, %rax
 
 .Ltcb_ret:

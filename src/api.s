@@ -2,9 +2,9 @@
 # Scans `.globl` exported functions, computes live-in arg regs, clobbers, and return value,
 # and emits a GAS-valid, `asff`-clean interface header to stdout.
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
 
 .equ API_MAX_SYMS,      512
 .equ API_FILE_BUF_CAP,  262144
@@ -325,7 +325,7 @@ api_is_globl:
     leaq  api_globl_names(%rip), %rsi
     addq  %rax, %rsi
     movq  %r12, %rdi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laig_yes
     incq  %r14
@@ -371,13 +371,13 @@ api_print_reg_list:
     testq %rbx, %rbx
     jz    .Laprl_no_comma
     leaq  api_str_comma(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 .Laprl_no_comma:
     popq  %rcx
     shlq  $2, %rcx
     leaq  api_reg_names(%rip), %rdi
     addq  %rcx, %rdi
-    call  asmr_std_print
+    call  std_print
     incq  %rbx
     popq  %r8
 .Laprl_next:
@@ -388,7 +388,7 @@ api_print_reg_list:
     testq %rbx, %rbx
     jnz   .Laprl_ret
     movq  %r15, %rdi
-    call  asmr_std_print
+    call  std_print
 .Laprl_ret:
     popq  %r15
     popq  %r14
@@ -408,7 +408,7 @@ api_flush_func:
     # Skip _start
     leaq  api_cur_name(%rip), %rdi
     leaq  api_sym_start(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laff_clear
 
@@ -417,13 +417,13 @@ api_flush_func:
     jnz   .Laff_custom_pfx
     leaq  api_str_extern(%rip), %rdi
 .Laff_custom_pfx:
-    call  asmr_std_print
+    call  std_print
     leaq  api_cur_name(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # Pad to column 28 for clean alignment
     leaq  api_cur_name(%rip), %rdi
-    call  asmr_std_strlen
+    call  std_strlen
     movq  $28, %r12
     subq  %rax, %r12
     cmpq  $1, %r12
@@ -431,13 +431,13 @@ api_flush_func:
     movq  $1, %r12
 .Laff_pad:
     leaq  api_str_sp(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     decq  %r12
     jnz   .Laff_pad
 
     # in:
     leaq  api_str_in(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  api_cur_in(%rip), %rdi
     leaq  api_arg_order(%rip), %rsi
     movq  $6, %rdx
@@ -446,7 +446,7 @@ api_flush_func:
 
     # clobber: written & ~saved & ~(1<<rsp)
     leaq  api_str_clob(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  api_cur_wr(%rip), %rdi
     movq  api_cur_saved(%rip), %rax
     notq  %rax
@@ -459,19 +459,19 @@ api_flush_func:
 
     # ret: rax if bit 0 in wr else void
     leaq  api_str_ret(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  api_cur_wr(%rip), %rax
     testq $1, %rax
     jz    .Laff_void
     leaq  api_str_rax(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     jmp   .Laff_nl
 .Laff_void:
     leaq  api_str_void(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 .Laff_nl:
     leaq  api_str_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
 .Laff_clear:
     movq  $0, api_cur_active(%rip)
@@ -594,7 +594,7 @@ api_analyze_insn:
     # Special case: call -> clobbers caller-saved regs
     movq  %r12, %rdi
     leaq  api_mn_call(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_sys
     orq   $API_CALLER_CLOB, api_cur_wr(%rip)
@@ -603,7 +603,7 @@ api_analyze_insn:
 .Laai_chk_sys:
     movq  %r12, %rdi
     leaq  api_mn_syscall(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_push
     # syscall reads rdi,rsi,rdx,r10,r8,r9 if not already written, clobbers rax,rcx,r11
@@ -613,12 +613,12 @@ api_analyze_insn:
 .Laai_chk_push:
     movq  %r12, %rdi
     leaq  api_mn_pushq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_is_push
     movq  %r12, %rdi
     leaq  api_mn_push(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_pop
 .Laai_is_push:
@@ -641,12 +641,12 @@ api_analyze_insn:
 .Laai_chk_pop:
     movq  %r12, %rdi
     leaq  api_mn_popq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_is_pop
     movq  %r12, %rdi
     leaq  api_mn_pop(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_rep
 .Laai_is_pop:
@@ -663,7 +663,7 @@ api_analyze_insn:
 .Laai_chk_rep:
     movq  %r12, %rdi
     leaq  api_mn_rep(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_div
     # rep movsb/stosb uses rdi, rsi, rcx
@@ -675,12 +675,12 @@ api_analyze_insn:
 .Laai_chk_div:
     movq  %r12, %rdi
     leaq  api_mn_divq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_is_div
     movq  %r12, %rdi
     leaq  api_mn_idivq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_cqto
 .Laai_is_div:
@@ -694,7 +694,7 @@ api_analyze_insn:
 .Laai_chk_cqto:
     movq  %r12, %rdi
     leaq  api_mn_cqto(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_chk_xor
     orq   $0x04, api_cur_wr(%rip)   # rdx
@@ -704,12 +704,12 @@ api_analyze_insn:
     # Detect zero-idiom `xorq %r, %r` / `xorl %r, %r` -> pure write, NOT read!
     movq  %r12, %rdi
     leaq  api_mn_xorq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_try_zero
     movq  %r12, %rdi
     leaq  api_mn_xorl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Laai_general
 .Laai_try_zero:
@@ -744,7 +744,7 @@ api_analyze_insn:
     je    .Laai_done
     movq  %r12, %rdi
     leaq  api_mn_ret(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_done
 
@@ -768,42 +768,42 @@ api_analyze_insn:
     # Check if cmp/test (read-only on op2)
     movq  %r12, %rdi
     leaq  api_mn_cmpq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_cmpl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_cmpw(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_cmpb(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_testq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_testl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_testw(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
     movq  %r12, %rdi
     leaq  api_mn_testb(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_ro
 
@@ -817,52 +817,52 @@ api_analyze_insn:
     # Check if pure overwrite (mov* / lea*) vs read-modify-write (add/sub/or/and/shl...)
     movq  %r12, %rdi
     leaq  api_mn_movq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movw(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movb(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movzbl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movzbq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movzwl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movslq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_movabsq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
     movq  %r12, %rdi
     leaq  api_mn_leaq(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Laai_op2_wr_only
 
@@ -903,14 +903,14 @@ api_scan_file:
 
     movq  %rdi, %r15
     leaq  api_str_skip_api(%rip), %rsi
-    call  asm_mem_ends_with
+    call  mem_ends_with
     testl %eax, %eax
     jnz   .Lasf_ret
 
     movq  %r15, %rdi
     leaq  api_file_buf(%rip), %rsi
     movq  $API_FILE_BUF_CAP - 1, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Lasf_ret
 
@@ -1027,7 +1027,7 @@ api_scan_file:
     movq  $0, api_cur_has_insn(%rip)
     leaq  api_cur_name(%rip), %rdi
     movq  %r14, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     jmp   .Lasf_next
 
 .Lasf_chk_dir:
@@ -1037,12 +1037,12 @@ api_scan_file:
     # .globl / .global <sym>
     movq  %r14, %rdi
     leaq  api_dir_globl(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Lasf_add_globl
     movq  %r14, %rdi
     leaq  api_dir_global(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Lasf_chk_sec
 
@@ -1096,7 +1096,7 @@ api_scan_file:
     # Track section switches (.text vs .rodata/.data/.bss)
     movq  %r14, %rdi
     leaq  api_dir_text(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Lasf_chk_ro
     call  api_flush_func
@@ -1105,29 +1105,29 @@ api_scan_file:
 .Lasf_chk_ro:
     movq  %r14, %rdi
     leaq  api_dir_rodata(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Lasf_non_text
     movq  %r14, %rdi
     leaq  api_dir_data(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Lasf_non_text
     movq  %r14, %rdi
     leaq  api_dir_bss(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jnz   .Lasf_non_text
     movq  %r14, %rdi
     leaq  api_dir_section(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Lasf_next
     call  api_flush_func
     # .section .text* -> text, else non-text
     movq  %r13, %rdi
     leaq  api_dir_text(%rip), %rsi
-    call  asmr_std_contains_ci
+    call  std_contains_ci
     testl %eax, %eax
     jz    .Lasf_non_text
     movq  $1, api_in_text(%rip)
@@ -1172,7 +1172,7 @@ asmr_cmd_api:
     pushq %r13
 
     leaq  api_hdr(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     movq  $2, %r12
     xorq  %r13, %r13
@@ -1183,7 +1183,7 @@ asmr_cmd_api:
     movq  (%rax,%r12,8), %rdi
     leaq  api_scan_file(%rip), %rsi
     incq  %r13
-    call  asmr_std_walk_asm
+    call  std_walk_asm
     incq  %r12
     jmp   .Laca_arg
 
@@ -1192,11 +1192,11 @@ asmr_cmd_api:
     jnz   .Laca_end
     leaq  api_str_dot(%rip), %rdi
     leaq  api_scan_file(%rip), %rsi
-    call  asmr_std_walk_asm
+    call  std_walk_asm
 
 .Laca_end:
     leaq  api_ftr(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     xorq  %rax, %rax
     popq  %r13
     popq  %r12

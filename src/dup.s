@@ -1,10 +1,10 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
-# Uses: asmr-std (syscall, mem, io, hash), clasm (ansi)
+# Uses: std (syscall, mem, io, hash), clasm (ansi)
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
-.include "asmr-std/hash.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
+.include "std/hash.inc"
 .include "clasm/ansi.inc"
 
 .equ DUP_MAX_FILES,     256
@@ -294,13 +294,13 @@ dup_ingest_file:
     addq  %rax, %r13
     movq  %rdi, %rsi
     movq  %r13, %rdi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     # Read file into dup_file_buf
     movq  %r13, %rdi
     leaq  dup_file_buf(%rip), %rsi
     movq  $DUP_FILE_BUF_CAP - 1, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Ldif_ret
 
@@ -343,7 +343,7 @@ dup_ingest_file:
     # Hash normalized text with FNV-1a 64
     leaq  dup_norm_buf(%rip), %rdi
     movq  %rax, %rsi
-    asmr_std_fnv1a64_body
+    std_fnv1a64_body
     # rax = hash
     leaq  dup_insn_hash(%rip), %rcx
     movq  %rax, (%rcx,%r9,8)
@@ -360,7 +360,7 @@ dup_ingest_file:
     leaq  dup_insn_text(%rip), %rdi
     addq  %rax, %rdi
     leaq  dup_norm_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     incq  dup_insn_cnt(%rip)
 
@@ -414,11 +414,11 @@ dup_report_match:
 
     # Yellow "  DUP  "
     leaq  dup_ansi_yellow(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  dup_str_hdr(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  dup_ansi_reset(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # fileA:lineA
     leaq  dup_insn_file(%rip), %rcx
@@ -426,21 +426,21 @@ dup_report_match:
     shlq  $8, %rax
     leaq  dup_file_paths(%rip), %rdi
     addq  %rax, %rdi
-    call  asmr_std_print
+    call  std_print
 
     leaq  dup_str_colon(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     leaq  dup_insn_line(%rip), %rcx
     movl  (%rcx,%r12,4), %edi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     leaq  dup_num_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # "  <->  "
     leaq  dup_str_arrow(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # fileB:lineB
     leaq  dup_insn_file(%rip), %rcx
@@ -448,46 +448,46 @@ dup_report_match:
     shlq  $8, %rax
     leaq  dup_file_paths(%rip), %rdi
     addq  %rax, %rdi
-    call  asmr_std_print
+    call  std_print
 
     leaq  dup_str_colon(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     leaq  dup_insn_line(%rip), %rcx
     movl  (%rcx,%r13,4), %edi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     leaq  dup_num_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # "  (<len> insns)\n"
     leaq  dup_str_lparen(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r14, %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     leaq  dup_num_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  dup_str_insns(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # Preview first 2 normalized instructions
     leaq  dup_str_prev1(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r12, %rax
     shlq  $6, %rax
     leaq  dup_insn_text(%rip), %rdi
     addq  %rax, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  dup_str_semi(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  1(%r12), %rax
     shlq  $6, %rax
     leaq  dup_insn_text(%rip), %rdi
     addq  %rax, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  dup_str_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     popq  %r14
     popq  %r13
@@ -515,7 +515,7 @@ asmr_cmd_dup:
     leaq  dup_ht_hash(%rip), %rdi
     xorq  %rsi, %rsi
     movq  $(DUP_HT_SIZE * 8), %rdx
-    call  asmr_std_memset
+    call  std_memset
 
     # Parse args starting at argv[2]: --min N and directory list
     movq  $2, %r12       # arg index
@@ -529,7 +529,7 @@ asmr_cmd_dup:
 
     movq  %r14, %rdi
     leaq  dup_flag_min(%rip), %rsi
-    call  asmr_std_streq
+    call  std_streq
     testl %eax, %eax
     jz    .Ldcd_walk_arg
 
@@ -539,7 +539,7 @@ asmr_cmd_dup:
     jge   .Ldcd_args_done
     movq  asmr_g_argv(%rip), %rax
     movq  (%rax,%r12,8), %rdi
-    call  asm_mem_dec_to_u64
+    call  mem_dec_to_u64
     cmpq  $3, %rax
     jge   .Ldcd_min_ok1
     movq  $3, %rax
@@ -556,7 +556,7 @@ asmr_cmd_dup:
     incq  %r13
     movq  %r14, %rdi
     leaq  dup_ingest_file(%rip), %rsi
-    call  asmr_std_walk_asm
+    call  std_walk_asm
     incq  %r12
     jmp   .Ldcd_arg
 
@@ -565,7 +565,7 @@ asmr_cmd_dup:
     jnz   .Ldcd_scan
     leaq  dup_str_dot(%rip), %rdi
     leaq  dup_ingest_file(%rip), %rsi
-    call  asmr_std_walk_asm
+    call  std_walk_asm
 
 .Ldcd_scan:
     movq  dup_insn_cnt(%rip), %r14
@@ -702,51 +702,51 @@ asmr_cmd_dup:
 .Ldcd_summary:
     leaq  dup_msg_buf(%rip), %rdi
     leaq  dup_str_sum1(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %r12
 
     movq  dup_file_cnt(%rip), %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     movq  %r12, %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  dup_str_sum2(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %r12
 
     movq  dup_insn_cnt(%rip), %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     movq  %r12, %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  dup_str_sum3(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %r12
 
     movq  dup_min_win(%rip), %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     movq  %r12, %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  dup_str_sum4(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %r12
 
     movq  dup_found_cnt(%rip), %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_u64_to_dec
+    call  std_u64_to_dec
     movq  %r12, %rdi
     leaq  dup_num_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  dup_str_sum5(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  dup_msg_buf(%rip), %rdi
     call  clasm_print_ok

@@ -1,13 +1,13 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
-.include "asm-toml/toml.inc"
-.include "asm-json/json.inc"
+.include "toml/toml.inc"
+.include "json/json.inc"
 
 .equ SOLVER_MAX_PKGS, 64
 .equ SOLVER_STR_SZ,   64
@@ -279,7 +279,7 @@ sv_add_constraint:
     leaq  sv_pkg_names(%rip), %rdi
     addq  %rax, %rdi
     movq  %r12, %rsi
-    call  asm_mem_streq
+    call  mem_streq
     testl %eax, %eax
     jnz   .Lsac_intersect
     incq  %rbx
@@ -293,7 +293,7 @@ sv_add_constraint:
     leaq  sv_pkg_names(%rip), %rdi
     addq  %rax, %rdi
     movq  %r12, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     leaq  sv_pkg_lo(%rip), %rcx
     movq  0(%rsp), %rax
     movq  %rax, (%rcx,%r14,8)
@@ -345,13 +345,13 @@ sv_add_constraint:
 .Lsac_conflict:
     leaq  sv_msg_buf(%rip), %rdi
     leaq  sv_err_conflict1(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_err_conflict2(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     leaq  sv_msg_buf(%rip), %rdi
     call  clasm_print_err
     movq  $1, sv_err_flag(%rip)
@@ -368,7 +368,7 @@ sv_add_constraint:
     popq  %rbx
     ret
 
-# Callback for asm_toml_iter_section(rdi=key, rsi=val, rdx=ctx)
+# Callback for toml_iter_section(rdi=key, rsi=val, rdx=ctx)
 sv_toml_dep_cb:
     jmp   sv_add_constraint
 
@@ -391,7 +391,7 @@ sv_parse_json_deps:
     ja    .Lpjd_done
     movq  %r12, %rdi
     leaq  sv_j_deps(%rip), %rsi
-    call  asm_mem_starts_with
+    call  mem_starts_with
     testl %eax, %eax
     jnz   .Lpjd_found
     incq  %r12
@@ -509,7 +509,7 @@ sv_try_lock:
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rdi
     addq  %rax, %rdi
-    call  asm_mem_streq
+    call  mem_streq
     testl %eax, %eax
     jnz   .Ltl_no
 
@@ -517,13 +517,13 @@ sv_try_lock:
     # Build section name "pkg.<name>"
     leaq  sv_sec_buf(%rip), %rdi
     leaq  sv_pkg_pfx(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %r12, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     # Read version from sv_lock_buf
     leaq  sv_lock_buf(%rip), %rdi
@@ -531,7 +531,7 @@ sv_try_lock:
     leaq  sv_k_vers(%rip), %rdx
     leaq  sv_tmp_vers(%rip), %rcx
     movq  $64, %r8
-    call  asm_toml_get
+    call  toml_get
     testl %eax, %eax
     jz    .Ltl_no
 
@@ -554,7 +554,7 @@ sv_try_lock:
     leaq  sv_k_dl(%rip), %rdx
     leaq  sv_tmp_dl(%rip), %rcx
     movq  $512, %r8
-    call  asm_toml_get
+    call  toml_get
     testl %eax, %eax
     jz    .Ltl_no
 
@@ -563,7 +563,7 @@ sv_try_lock:
     leaq  sv_k_cksum(%rip), %rdx
     leaq  sv_tmp_cksum(%rip), %rcx
     movq  $80, %r8
-    call  asm_toml_get
+    call  toml_get
     testl %eax, %eax
     jz    .Ltl_no
 
@@ -573,20 +573,20 @@ sv_try_lock:
     leaq  sv_pkg_vers(%rip), %rdi
     addq  %rax, %rdi
     leaq  sv_tmp_vers(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     movq  %r12, %rax
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rdi
     addq  %rax, %rdi
     leaq  sv_tmp_dl(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     imulq $80, %r12, %rax
     leaq  sv_pkg_cksum(%rip), %rdi
     addq  %rax, %rdi
     leaq  sv_tmp_cksum(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_pkg_ver_pack(%rip), %rcx
     movq  %r13, (%rcx,%r12,8)
@@ -633,13 +633,13 @@ sv_resolve_from_index:
 
     leaq  sv_url_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_slash(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_shard_buf(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_url_buf(%rip), %rdi
     call  asmr_http_get
@@ -678,7 +678,7 @@ sv_resolve_from_index:
     leaq  sv_j_vers(%rip), %rdx
     leaq  sv_tmp_vers(%rip), %rcx
     movq  $64, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lsri_line
 
@@ -724,7 +724,7 @@ sv_resolve_from_index:
     movq  %r15, %rsi
     leaq  sv_j_vers(%rip), %rdx
     movq  $64, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lsri_fail
 
@@ -736,7 +736,7 @@ sv_resolve_from_index:
     movq  %r15, %rsi
     leaq  sv_j_dl(%rip), %rdx
     movq  $512, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lsri_fail
 
@@ -747,7 +747,7 @@ sv_resolve_from_index:
     movq  %r15, %rsi
     leaq  sv_j_cksum(%rip), %rdx
     movq  $80, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lsri_fail
 
@@ -769,16 +769,16 @@ sv_resolve_from_index:
 .Lsri_fail:
     leaq  sv_msg_buf(%rip), %rdi
     leaq  sv_err_nomatch1(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %r12, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_err_nomatch2(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     leaq  sv_msg_buf(%rip), %rdi
     call  clasm_print_err
     movq  $1, sv_err_flag(%rip)
@@ -804,9 +804,9 @@ sv_hardlink_dir:
     movq  %rdi, %r12            # src_dir
     movq  %rsi, %r13            # dst_dir
 
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     movq  %r12, %rdi
-    movq  $(ASMR_STD_O_RDONLY | ASMR_STD_O_DIRECTORY), %rsi
+    movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
     xorq  %rdx, %rdx
     syscall
     cmpq  $0, %rax
@@ -814,11 +814,11 @@ sv_hardlink_dir:
     movq  %rax, %r14            # fd
 
     movq  %r13, %rdi
-    call  asmr_std_mkdir_p
+    call  std_mkdir_p
 
     xorq  %r15, %r15            # count
 .Lshd_read:
-    movq  $ASMR_STD_SYS_GETDENTS64, %rax
+    movq  $STD_SYS_GETDENTS64, %rax
     movq  %r14, %rdi
     leaq  sv_dent_buf(%rip), %rsi
     movq  $8192, %rdx
@@ -840,38 +840,38 @@ sv_hardlink_dir:
 
     movq  %rbx, %rdi
     leaq  sv_str_dot(%rip), %rsi
-    call  asm_mem_streq
+    call  mem_streq
     testl %eax, %eax
     jnz   .Lshd_next
     movq  %rbx, %rdi
     leaq  sv_str_dotdot(%rip), %rsi
-    call  asm_mem_streq
+    call  mem_streq
     testl %eax, %eax
     jnz   .Lshd_next
 
     leaq  sv_src_f(%rip), %rdi
     movq  %r12, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_slash(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_dst_f(%rip), %rdi
     movq  %r13, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_slash(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_src_f(%rip), %rdi
     leaq  sv_dst_f(%rip), %rsi
-    call  asmr_std_hardlink_or_copy
+    call  std_hardlink_or_copy
     incq  %r15
 .Lshd_next:
     popq  %rbx
@@ -879,7 +879,7 @@ sv_hardlink_dir:
     jmp   .Lshd_ent
 
 .Lshd_close:
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %r14, %rdi
     syscall
     movq  %r15, %rax
@@ -916,7 +916,7 @@ asmr_resolve_and_sync:
     leaq  sv_fn_manifest(%rip), %rdi
     leaq  sv_toml_buf(%rip), %rsi
     movq  $65535, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jl    .Lras_nomanifest
 
@@ -924,7 +924,7 @@ asmr_resolve_and_sync:
     leaq  sv_fn_lock(%rip), %rdi
     leaq  sv_lock_buf(%rip), %rsi
     movq  $65535, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Lras_no_lock
     movq  $1, sv_has_lock(%rip)
@@ -938,7 +938,7 @@ asmr_resolve_and_sync:
     leaq  sv_sec_deps(%rip), %rsi
     leaq  sv_toml_dep_cb(%rip), %rdx
     xorq  %rcx, %rcx
-    call  asm_toml_iter_section
+    call  toml_iter_section
 
     cmpq  $0, sv_err_flag(%rip)
     jne   .Lras_fail
@@ -987,13 +987,13 @@ asmr_resolve_and_sync:
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  asmr_pkg_cksum(%rip), %rdi
     imulq $80, %rbx, %rax
     leaq  sv_pkg_cksum(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     call  asmr_ensure_cas_extracted
     cmpq  $0, %rax
@@ -1002,26 +1002,26 @@ asmr_resolve_and_sync:
     # Hardlink <ext>/include/<pkg>/* -> .asmr/include/<pkg>/*
     leaq  sv_src_dir(%rip), %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_inc_pfx(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_dst_dir(%rip), %rdi
     leaq  sv_dot_asmr_inc(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_src_dir(%rip), %rdi
     leaq  sv_dst_dir(%rip), %rsi
@@ -1031,10 +1031,10 @@ asmr_resolve_and_sync:
     # Hardlink <ext>/lib/* -> .asmr/lib/* (if package ships .a/.o archives)
     leaq  sv_src_dir(%rip), %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_lib_sub(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_src_dir(%rip), %rdi
     leaq  sv_dot_asmr_lib(%rip), %rsi
@@ -1043,19 +1043,19 @@ asmr_resolve_and_sync:
 
     # Print status line: "  + <name> <vers> [locked|resolved|upgraded]\n"
     leaq  sv_ok_pre(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rdi
     addq  %rax, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  sv_ok_sp(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rdi
     addq  %rax, %rdi
-    call  asmr_std_print
+    call  std_print
 
     leaq  sv_pkg_resolved(%rip), %rcx
     cmpq  $1, (%rcx,%rbx,8)
@@ -1070,7 +1070,7 @@ asmr_resolve_and_sync:
 .Lras_tag_upg:
     leaq  sv_ok_upg_tag(%rip), %rdi
 .Lras_tag_pr:
-    call  asmr_std_print
+    call  std_print
 
     incq  %rbx
     jmp   .Lras_mat
@@ -1081,11 +1081,11 @@ asmr_resolve_and_sync:
     je    .Lras_summary
 
     leaq  sv_lock_hdr(%rip), %rdi
-    call  asm_mem_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  sv_fn_lock(%rip), %rdi
     leaq  sv_lock_hdr(%rip), %rsi
-    call  asmr_std_write_file
+    call  std_write_file
 
     xorq  %rbx, %rbx
 .Lras_wl_loop:
@@ -1094,58 +1094,58 @@ asmr_resolve_and_sync:
 
     leaq  sv_msg_buf(%rip), %rdi
     leaq  sv_lbrack_pkg(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_rbrack_nl(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_eq_vers(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_q_nl(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_eq_dl(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_q_nl(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_eq_cksum(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     imulq $80, %rbx, %rax
     leaq  sv_pkg_cksum(%rip), %rsi
     addq  %rax, %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_q_nl(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
 
     leaq  sv_msg_buf(%rip), %rdi
-    call  asm_mem_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  sv_fn_lock(%rip), %rdi
     leaq  sv_msg_buf(%rip), %rsi
-    call  asmr_std_append_file
+    call  std_append_file
 
     incq  %rbx
     jmp   .Lras_wl_loop
@@ -1153,14 +1153,14 @@ asmr_resolve_and_sync:
 .Lras_summary:
     leaq  sv_msg_buf(%rip), %rdi
     leaq  sv_sum_1(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     pushq %rax
     movq  sv_pkg_cnt(%rip), %rdi
     leaq  sv_num_buf(%rip), %rsi
-    call  asm_mem_u64_to_dec
+    call  mem_u64_to_dec
     popq  %rdi
     leaq  sv_num_buf(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     cmpq  $0, sv_lock_dirty(%rip)
     jne   .Lras_sum_res
@@ -1169,17 +1169,17 @@ asmr_resolve_and_sync:
 .Lras_sum_res:
     leaq  sv_sum_2(%rip), %rsi
 .Lras_sum_f:
-    call  asm_mem_strcpy
+    call  mem_strcpy
     pushq %rax
     movq  sv_total_files(%rip), %rdi
     leaq  sv_num_buf(%rip), %rsi
-    call  asm_mem_u64_to_dec
+    call  mem_u64_to_dec
     popq  %rdi
     leaq  sv_num_buf(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  sv_sum_3(%rip), %rsi
-    call  asm_mem_strcpy
+    call  mem_strcpy
     leaq  sv_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax

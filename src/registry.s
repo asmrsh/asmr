@@ -1,12 +1,12 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
-# Uses: asmr-std, asm-sha256, asm-json
+# Uses: std, sha256, json
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
-.include "asmr-std/proc.inc"
-.include "asm-sha256/sha256.inc"
-.include "asm-json/json.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
+.include "std/proc.inc"
+.include "sha256/sha256.inc"
+.include "json/json.inc"
 
 .section .rodata
 path_curl:       .asciz "/usr/bin/curl"
@@ -73,7 +73,7 @@ asmr_shard_path:
     pushq %r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    call  asmr_std_strlen
+    call  std_strlen
     cmpq  $1, %rax
     je    .Lsh1
     cmpq  $2, %rax
@@ -93,34 +93,34 @@ asmr_shard_path:
     movb  $'/', 5(%r13)
     leaq  6(%r13), %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     jmp   .Lsh_done
 .Lsh1:
     movq  %r13, %rdi
     leaq  str_1s(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     jmp   .Lsh_done
 .Lsh2:
     movq  %r13, %rdi
     leaq  str_2s(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     jmp   .Lsh_done
 .Lsh3:
     movq  %r13, %rdi
     leaq  str_3s(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movb  0(%r12), %cl
     movb  %cl, 0(%rax)
     movb  $'/', 1(%rax)
     leaq  2(%rax), %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 .Lsh_done:
     movq  %r13, %rax
     popq  %r13
@@ -143,7 +143,7 @@ asmr_http_get:
     movq  asmr_g_envp(%rip), %rdx
     leaq  asmr_http_buf(%rip), %rcx
     movq  $262144, %r8
-    call  asmr_std_spawn_capture
+    call  std_spawn_capture
     addq  $40, %rsp
     ret
 
@@ -164,11 +164,11 @@ asmr_http_download:
     leaq  path_curl(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
     addq  $56, %rsp
     ret
 
-# Verify file SHA-256 using pure-asm asm-sha256!
+# Verify file SHA-256 using pure-asm sha256!
 # rdi = file_path, rsi = expected_hex_64 -> rax = 1 if match else 0
 .globl asmr_verify_file_sha256
 asmr_verify_file_sha256:
@@ -181,7 +181,7 @@ asmr_verify_file_sha256:
 
     # Allocate 4MB via mmap for tarball verification
     movq  $4194304, %rdi
-    call  asmr_std_alloc
+    call  std_alloc
     testq %rax, %rax
     jz    .Lvsha_fail
     movq  %rax, %r14
@@ -189,7 +189,7 @@ asmr_verify_file_sha256:
     movq  %r12, %rdi
     movq  %r14, %rsi
     movq  $4194304, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jl    .Lvsha_unmap_fail
     movq  %rax, %r15
@@ -198,21 +198,21 @@ asmr_verify_file_sha256:
     movq  %r14, %rdi
     movq  %r15, %rsi
     leaq  reg_hex_buf(%rip), %rdx
-    call  asm_sha256_hex
+    call  sha256_hex
 
     # munmap(r14, 4MB)
-    movq  $ASMR_STD_SYS_MUNMAP, %rax
+    movq  $STD_SYS_MUNMAP, %rax
     movq  %r14, %rdi
     movq  $4194304, %rsi
     syscall
 
     leaq  reg_hex_buf(%rip), %rdi
     movq  %r13, %rsi
-    call  asmr_std_streq
+    call  std_streq
     jmp   .Lvsha_done
 
 .Lvsha_unmap_fail:
-    movq  $ASMR_STD_SYS_MUNMAP, %rax
+    movq  $STD_SYS_MUNMAP, %rax
     movq  %r14, %rdi
     movq  $4194304, %rsi
     syscall
@@ -239,13 +239,13 @@ asmr_fetch_latest_meta:
     # url = <index>/<shard>
     leaq  reg_url_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_slash(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  reg_shard_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  reg_url_buf(%rip), %rdi
     call  asmr_http_get
@@ -255,7 +255,7 @@ asmr_fetch_latest_meta:
     leaq  asmr_http_buf(%rip), %rdi
     movq  %rax, %rsi
     leaq  reg_line_len(%rip), %rdx
-    call  asm_json_last_line
+    call  json_last_line
     testq %rax, %rax
     jz    .Lmeta_fail
     movq  %rax, %r12
@@ -265,7 +265,7 @@ asmr_fetch_latest_meta:
     leaq  str_j_vers(%rip), %rdx
     leaq  asmr_pkg_vers(%rip), %rcx
     movq  $64, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lmeta_fail
 
@@ -274,7 +274,7 @@ asmr_fetch_latest_meta:
     leaq  str_j_dl(%rip), %rdx
     leaq  asmr_pkg_dl(%rip), %rcx
     movq  $512, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lmeta_fail
 
@@ -283,7 +283,7 @@ asmr_fetch_latest_meta:
     leaq  str_j_cksum(%rip), %rdx
     leaq  asmr_pkg_cksum(%rip), %rcx
     movq  $80, %r8
-    call  asm_json_get_str
+    call  json_get_str
     testl %eax, %eax
     jz    .Lmeta_fail
 
@@ -292,7 +292,7 @@ asmr_fetch_latest_meta:
     leaq  str_j_asm(%rip), %rdx
     leaq  asmr_pkg_asm(%rip), %rcx
     movq  $32, %r8
-    call  asm_json_get_str
+    call  json_get_str
 
     movb  $0, asmr_pkg_kind(%rip)
     movq  %r12, %rdi
@@ -300,7 +300,7 @@ asmr_fetch_latest_meta:
     leaq  str_j_kind(%rip), %rdx
     leaq  asmr_pkg_kind(%rip), %rcx
     movq  $16, %r8
-    call  asm_json_get_str
+    call  json_get_str
 
     movl  $1, %eax
     popq  %r12
@@ -318,35 +318,35 @@ asmr_ensure_cas_extracted:
 
     leaq  reg_cas_dir(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_cache_cas(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  asmr_pkg_cksum(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  asmr_pkg_extdir(%rip), %rdi
     leaq  reg_cas_dir(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_extracted(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  asmr_pkg_extdir(%rip), %rdi
-    call  asmr_std_file_exists
+    call  std_file_exists
     testl %eax, %eax
     jnz   .Lcas_ok
 
     leaq  asmr_pkg_extdir(%rip), %rdi
-    call  asmr_std_mkdir_p
+    call  std_mkdir_p
 
     leaq  reg_tar_path(%rip), %rdi
     leaq  reg_cas_dir(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_tarball_fn(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  asmr_pkg_dl(%rip), %rdi
     leaq  reg_tar_path(%rip), %rsi
@@ -375,7 +375,7 @@ asmr_ensure_cas_extracted:
     leaq  path_tar(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
+    call  std_spawn_wait
     testq %rax, %rax
     jnz   .Lcas_err_tar
 
@@ -428,28 +428,28 @@ asmr_sync_one_pkg:
     # Hardlink files from <asmr_pkg_extdir>/include/<pkg>/* -> .asmr/include/<pkg>/*
     leaq  reg_src_dir(%rip), %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_inc_pfx(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  reg_dst_dir(%rip), %rdi
     leaq  str_dot_asmr(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  reg_dst_dir(%rip), %rdi
-    call  asmr_std_mkdir_p
+    call  std_mkdir_p
 
     # Open reg_src_dir and iterate entries with getdents64
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     leaq  reg_src_dir(%rip), %rdi
-    movq  $(ASMR_STD_O_RDONLY | ASMR_STD_O_DIRECTORY), %rsi
+    movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
     xorq  %rdx, %rdx
     syscall
     cmpq  $0, %rax
@@ -458,7 +458,7 @@ asmr_sync_one_pkg:
     xorq  %r14, %r14       # linked file count
 
 .Ldents_loop:
-    movq  $ASMR_STD_SYS_GETDENTS64, %rax
+    movq  $STD_SYS_GETDENTS64, %rax
     movq  %r13, %rdi
     leaq  reg_dent_buf(%rip), %rsi
     movq  $8192, %rdx
@@ -482,33 +482,33 @@ asmr_sync_one_pkg:
     # src = reg_src_dir + "/" + d_name
     leaq  reg_src_file(%rip), %rdi
     leaq  reg_src_dir(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_slash(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  (%rsp), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     # dst = reg_dst_dir + "/" + d_name
     leaq  reg_dst_file(%rip), %rdi
     leaq  reg_dst_dir(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  str_slash(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     popq  %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  reg_src_file(%rip), %rdi
     leaq  reg_dst_file(%rip), %rsi
-    call  asmr_std_hardlink_or_copy
+    call  std_hardlink_or_copy
     incq  %r14
     jmp   .Ldents_entry
 
 .Ldents_close:
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %r13, %rdi
     syscall
     movq  %r14, %rax

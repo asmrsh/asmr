@@ -3,9 +3,9 @@
 # an instant, low-token overview of package metadata, dependencies, include paths,
 # and live register contracts (`in / clobber / ret`).
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
 
 .equ TREE_TOML_CAP,  65536
 .equ TREE_LOCK_CAP,  65536
@@ -114,16 +114,16 @@ tr_ends_with:
     pushq %r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    call  asmr_std_strlen
+    call  std_strlen
     movq  %rax, %rcx
     movq  %r13, %rdi
-    call  asmr_std_strlen
+    call  std_strlen
     cmpq  %rax, %rcx
     jb    .Ltew_no
     subq  %rax, %rcx
     leaq  (%r12,%rcx,1), %rdi
     movq  %r13, %rsi
-    call  asmr_std_streq
+    call  std_streq
     popq  %r13
     popq  %r12
     ret
@@ -147,13 +147,13 @@ tr_print_inc_list:
     # path = ".asmr/include/<dep>"
     leaq  tr_path_buf(%rip), %rdi
     leaq  tr_asmr_inc(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     # open(path, O_RDONLY|O_DIRECTORY)
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     leaq  tr_path_buf(%rip), %rdi
     movq  $0x10000, %rsi        # O_DIRECTORY
     xorq  %rdx, %rdx
@@ -195,33 +195,33 @@ tr_print_inc_list:
     testq %r15, %r15
     jnz   .Ltpil_comma
     leaq  tr_s_lp(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     jmp   .Ltpil_item
 .Ltpil_comma:
     leaq  tr_s_comma(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 .Ltpil_item:
     leaq  tr_s_inc_pfx(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r12, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_slash(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     popq  %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_quote(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     incq  %r15
     jmp   .Ltpil_ent
 
 .Ltpil_close:
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %r13, %rdi
     syscall
     testq %r15, %r15
     jz    .Ltpil_done
     leaq  tr_s_rp(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
 .Ltpil_done:
     popq  %r15
@@ -242,7 +242,7 @@ tr_print_dep_api_inc:
     movq  %rsi, %r13            # line_prefix
     leaq  tr_api_buf(%rip), %rsi
     movq  $TREE_API_CAP - 1, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Ltpd_none
 
@@ -272,16 +272,16 @@ tr_print_dep_api_inc:
     # Check if line starts with ".extern "
     movq  %r12, %rdi
     leaq  tr_extern_pfx(%rip), %rsi
-    call  asmr_std_starts_with
+    call  std_starts_with
     testl %eax, %eax
     jz    .Ltpd_next
 
     movq  %r13, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  8(%r12), %rdi         # skip ".extern "
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     incq  %r14
 
 .Ltpd_next:
@@ -331,16 +331,16 @@ tr_print_dep_api:
     je    .Ltpda_scan_inc
     leaq  tr_path_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  tr_cas_mid(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r13, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  tr_cas_api(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  tr_path_buf(%rip), %rdi
     movq  %r14, %rsi
@@ -352,12 +352,12 @@ tr_print_dep_api:
     # 2. Fallback: scan .asmr/include/<dep>/*.inc with live register-contract scanner
     leaq  tr_path_buf(%rip), %rdi
     leaq  tr_asmr_inc(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
-    movq  $ASMR_STD_SYS_OPEN, %rax
+    movq  $STD_SYS_OPEN, %rax
     leaq  tr_path_buf(%rip), %rdi
     movq  $0x10000, %rsi
     xorq  %rdx, %rdx
@@ -400,13 +400,13 @@ tr_print_dep_api:
     pushq %rdi
     leaq  tr_inc_file_buf(%rip), %rdi
     leaq  tr_path_buf(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  tr_s_slash(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     popq  %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  tr_inc_file_buf(%rip), %rdi
     movq  %r14, %rsi
@@ -421,7 +421,7 @@ tr_print_dep_api:
     jmp   .Ltpda_read
 
 .Ltpda_close:
-    movq  $ASMR_STD_SYS_CLOSE, %rax
+    movq  $STD_SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
 
@@ -432,7 +432,7 @@ tr_print_dep_api:
     popq  %rbx
     ret
 
-# Callback for asm_toml_iter_section(rdi=dep_name, rsi=range_str, rdx=ctx)
+# Callback for toml_iter_section(rdi=dep_name, rsi=range_str, rdx=ctx)
 tr_dep_cb:
     pushq %r12
     pushq %r13
@@ -446,14 +446,14 @@ tr_dep_cb:
     je    .Ltdc_p
     leaq  tr_dep_branch_e(%rip), %rdi
 .Ltdc_p:
-    call  asmr_std_print
+    call  std_print
 
     movq  %r12, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_sp(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r13, %rdi
-    call  asmr_std_print
+    call  std_print
 
     # Look up locked version & cksum in asmr.lock ([pkg.<dep>])
     movb  $0, tr_lver_buf(%rip)
@@ -463,17 +463,17 @@ tr_dep_cb:
 
     leaq  tr_sec_buf(%rip), %rdi
     leaq  tr_pkg_dot(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
 
     leaq  tr_lock_buf(%rip), %rdi
     leaq  tr_sec_buf(%rip), %rsi
     leaq  tr_k_ver(%rip), %rdx
     leaq  tr_lver_buf(%rip), %rcx
     movq  $64, %r8
-    call  asm_toml_get
+    call  toml_get
     testl %eax, %eax
     jz    .Ltdc_unlocked
 
@@ -482,48 +482,48 @@ tr_dep_cb:
     leaq  tr_k_cksum(%rip), %rdx
     leaq  tr_sha_buf(%rip), %rcx
     movq  $96, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tr_s_arrow(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_lver_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_locked(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     jmp   .Ltdc_extras
 
 .Ltdc_unlocked:
     leaq  tr_s_unlocked(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
 .Ltdc_extras:
     # Check if .asmr/lib/lib<dep>.a exists
     leaq  tr_path_buf(%rip), %rdi
     leaq  tr_asmr_lib(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     movq  %r12, %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     movq  %rax, %rdi
     leaq  tr_ext_a(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_path_buf(%rip), %rdi
-    call  asmr_std_file_exists
+    call  std_file_exists
     testl %eax, %eax
     jz    .Ltdc_inc
     leaq  tr_s_lib_tag(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r12, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_a_tag(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
 .Ltdc_inc:
     # Print available .asmr/include/<dep>/*.inc headers
     movq  %r12, %rdi
     call  tr_print_inc_list
     leaq  tr_s_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # If --api mode, expand dependency's exported symbols + register contracts
     cmpq  $0, tr_opt_show_api(%rip)
@@ -537,16 +537,16 @@ tr_dep_cb:
     popq  %r12
     ret
 
-# Callback for asmr_std_walk_asm(rdi=src_file_path)
+# Callback for std_walk_asm(rdi=src_file_path)
 tr_src_file_cb:
     pushq %r12
     movq  %rdi, %r12
     leaq  tr_src_file_pfx(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     movq  %r12, %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     movq  %r12, %rdi
     leaq  tr_src_sym_pfx(%rip), %rsi
@@ -606,7 +606,7 @@ asmr_cmd_tree:
     leaq  tr_f_toml(%rip), %rdi
     leaq  tr_toml_buf(%rip), %rsi
     movq  $TREE_TOML_CAP - 1, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Lact_no_toml
     leaq  tr_toml_buf(%rip), %rcx
@@ -616,7 +616,7 @@ asmr_cmd_tree:
     leaq  tr_f_lock(%rip), %rdi
     leaq  tr_lock_buf(%rip), %rsi
     movq  $TREE_LOCK_CAP - 1, %rdx
-    call  asmr_std_read_file
+    call  std_read_file
     cmpq  $0, %rax
     jle   .Lact_meta
     leaq  tr_lock_buf(%rip), %rcx
@@ -627,33 +627,33 @@ asmr_cmd_tree:
     # Extract package metadata with defaults
     leaq  tr_name_buf(%rip), %rdi
     leaq  tr_def_name(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_pkg(%rip), %rsi
     leaq  tr_k_name(%rip), %rdx
     leaq  tr_name_buf(%rip), %rcx
     movq  $128, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tr_ver_buf(%rip), %rdi
     leaq  tr_def_ver(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_pkg(%rip), %rsi
     leaq  tr_k_ver(%rip), %rdx
     leaq  tr_ver_buf(%rip), %rcx
     movq  $64, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tr_kind_buf(%rip), %rdi
     leaq  tr_def_kind(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_pkg(%rip), %rsi
     leaq  tr_k_kind(%rip), %rdx
     leaq  tr_kind_buf(%rip), %rcx
     movq  $32, %r8
-    call  asm_toml_get
+    call  toml_get
 
     movb  $0, tr_pfx_buf(%rip)
     leaq  tr_toml_buf(%rip), %rdi
@@ -661,70 +661,70 @@ asmr_cmd_tree:
     leaq  tr_k_pfx(%rip), %rdx
     leaq  tr_pfx_buf(%rip), %rcx
     movq  $64, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tr_entry_buf(%rip), %rdi
     leaq  tr_def_entry(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_pkg(%rip), %rsi
     leaq  tr_k_entry(%rip), %rdx
     leaq  tr_entry_buf(%rip), %rcx
     movq  $128, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tr_asm_buf(%rip), %rdi
     leaq  tr_def_asm(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_pkg(%rip), %rsi
     leaq  tr_k_asm(%rip), %rdx
     leaq  tr_asm_buf(%rip), %rcx
     movq  $32, %r8
-    call  asm_toml_get
+    call  toml_get
 
     leaq  tr_abi_buf(%rip), %rdi
     leaq  tr_def_abi(%rip), %rsi
-    call  asmr_std_strcpy
+    call  std_strcpy
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_pkg(%rip), %rsi
     leaq  tr_k_abi(%rip), %rdx
     leaq  tr_abi_buf(%rip), %rcx
     movq  $32, %r8
-    call  asm_toml_get
+    call  toml_get
 
     # Print header: <name> v<ver> [<kind> | prefix: <pfx> | entry: <entry> | <asm>/<abi>]
     leaq  tr_name_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_v(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_ver_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_lb(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_kind_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     cmpb  $0, tr_pfx_buf(%rip)
     je    .Lact_h_ent
     leaq  tr_s_pipe_pfx(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_pfx_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 .Lact_h_ent:
     leaq  tr_s_pipe_ent(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_entry_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_pipe(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_asm_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_slash(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_abi_buf(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
     leaq  tr_s_rb_nl(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     # Print Dependencies section
     leaq  tr_hdr_deps(%rip), %rdi
@@ -732,13 +732,13 @@ asmr_cmd_tree:
     je    .Lact_dh
     leaq  tr_hdr_deps_end(%rip), %rdi
 .Lact_dh:
-    call  asmr_std_print
+    call  std_print
 
     leaq  tr_toml_buf(%rip), %rdi
     leaq  tr_sec_deps(%rip), %rsi
     leaq  tr_dep_cb(%rip), %rdx
     xorq  %rcx, %rcx
-    call  asm_toml_iter_section
+    call  toml_iter_section
 
     cmpq  $0, tr_dep_count(%rip)
     jne   .Lact_local
@@ -747,18 +747,18 @@ asmr_cmd_tree:
     je    .Lact_dn
     leaq  tr_dep_none_e(%rip), %rdi
 .Lact_dn:
-    call  asmr_std_print
+    call  std_print
 
 .Lact_local:
     cmpq  $0, tr_opt_deps_only(%rip)
     jne   .Lact_ok
 
     leaq  tr_hdr_local(%rip), %rdi
-    call  asmr_std_print
+    call  std_print
 
     leaq  tr_dir_src(%rip), %rdi
     leaq  tr_src_file_cb(%rip), %rsi
-    call  asmr_std_walk_asm
+    call  std_walk_asm
 
 .Lact_ok:
     xorq  %rax, %rax

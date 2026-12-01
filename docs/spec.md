@@ -23,7 +23,7 @@ assembler = ["gas"]              # gas | nasm | fasm
 prefix = "fast_crc32"            # defaults to name.replace('-', '_')
 
 [dependencies]
-asmr-std = "^0.1"
+std = "^0.1"
 simd-utils = { git = "https://github.com/user/simd-utils", tag = "v0.1.0" }
 ```
 

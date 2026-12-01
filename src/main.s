@@ -1,15 +1,15 @@
 # src/main.s — asmr v0.3.0 entry point & CLI router (100% pure x86_64 GAS, zero libc)
-# Powered by: asmr-std, clasm, asm-sha256, asm-toml, asm-json
+# Powered by: std, clasm, sha256, toml, json
 
-.include "asmr-std/syscall.inc"
-.include "asmr-std/mem.inc"
-.include "asmr-std/io.inc"
+.include "std/syscall.inc"
+.include "std/mem.inc"
+.include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.5.0"
+asmr_version_str:     .asciz "0.6.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -17,9 +17,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.5.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.6.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.5.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.6.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -116,13 +116,13 @@ _start:
     movq  asmr_g_argv(%rip), %rax
     movq  0(%rax), %rdi
     leaq  str_asmrx_sfx(%rip), %rsi
-    call  asmr_std_contains_ci
+    call  std_contains_ci
     testl %eax, %eax
     jz    3f
     movq  $1, %rdi
     call  asmr_cmd_x
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 3:
     # If argc < 2, show help
@@ -280,123 +280,123 @@ _start:
 
     leaq  str_unknown_cmd(%rip), %rdi
     call  clasm_print_err
-    asmr_std_exit $1
+    std_exit $1
 
 .Ldo_version:
     leaq  str_ver_out(%rip), %rdi
-    call  asmr_std_print
-    asmr_std_exit $0
+    call  std_print
+    std_exit $0
 
 .Ldo_help:
     leaq  str_help(%rip), %rdi
-    call  asmr_std_print
-    asmr_std_exit $0
+    call  std_print
+    std_exit $0
 
 .Ldo_init:
     call  asmr_cmd_init
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_search:
     call  asmr_cmd_search
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_add:
     call  asmr_cmd_add
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_sync:
     call  asmr_cmd_sync
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_upgrade:
     call  asmr_cmd_upgrade
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_build:
     call  asmr_cmd_build
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_run:
     call  asmr_cmd_run
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_test:
     call  asmr_cmd_test
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_bench:
     call  asmr_cmd_bench
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_x:
     movq  $2, %rdi
     call  asmr_cmd_x
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_install:
     call  asmr_cmd_install
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_tree:
     call  asmr_cmd_tree
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_dup:
     call  asmr_cmd_dup
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_api:
     call  asmr_cmd_api
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_lint:
     call  asmr_cmd_lint
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_doctor:
     call  asmr_cmd_doctor
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_update:
     call  asmr_cmd_update
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall
 
 .Ldo_selftest:
     call  asmr_cmd_self_test
     movq  %rax, %rdi
-    movq  $ASMR_STD_SYS_EXIT, %rax
+    movq  $STD_SYS_EXIT, %rax
     syscall

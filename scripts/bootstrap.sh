@@ -6,10 +6,10 @@ STAGE0="/tmp/asmr-stage0"
 STAGE1="/tmp/asmr-stage1"
 
 echo "==> [Stage 0] Bootstrapping pure x86_64 assembly asmr (zero Rust, zero C, zero libc)..."
-if [ ! -d ".asmr/include/sys-linux" ] || [ ! -d ".asmr/include/asm-mem" ] || [ ! -d ".asmr/include/asmr-std" ] || [ ! -d ".asmr/include/asm-sha256" ]; then
+if [ ! -d ".asmr/include/linux" ] || [ ! -d ".asmr/include/mem" ] || [ ! -d ".asmr/include/std" ] || [ ! -d ".asmr/include/sha256" ]; then
   echo "    Fetching seed headers from $INDEX_URL..."
   mkdir -p .asmr/include /tmp/asmr-seed
-  for spec in "sy/s-/sys-linux:sys-linux" "as/m-/asm-mem:asm-mem" "as/mr/asmr-std:asmr-std" "cl/as/clasm:clasm" "as/m-/asm-sha256:asm-sha256" "as/m-/asm-toml:asm-toml" "as/m-/asm-json:asm-json"; do
+  for spec in "li/nu/linux:linux" "3/m/mem:mem" "3/s/std:std" "cl/as/clasm:clasm" "sh/a2/sha256:sha256" "to/ml/toml:toml" "js/on/json:json"; do
     shard="${spec%%:*}"
     pkg="${spec##*:}"
     dl=$(curl -fsSL "$INDEX_URL/$shard" | tail -n 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["dl"])')

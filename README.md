@@ -5,12 +5,12 @@
 - **34 KB static ELF binary** (`ld -nostdlib -static`, instant startup, raw Linux syscalls)
 - **Zero-server registry (`$0/mo`)**: [GitHub Pages Sparse Index](https://asmrsh.github.io/asmr-index/) + GitHub Releases CDN + GitHub Actions PR auto-merge bot
 - **Bit-for-bit self-hosted**: `asmr` builds itself from pure x86_64 GAS assembly (`Stage 1 SHA-256 == Stage 2 SHA-256`) using 5 modular pure-assembly libraries from `asmr-index`:
-  - [`asmr-std`](https://github.com/asmrsh/asmr-std) — raw syscalls, memory/string utils, file I/O, hardlinks, process spawning
+  - [`std`](https://github.com/asmrsh/std) — raw syscalls, memory/string utils, file I/O, hardlinks, process spawning
   - [`clasm`](https://github.com/asmrsh/clasm) — general-purpose x86_64 assembly CLI framework (`argc`/`argv`/`envp`, flags, ANSI)
-  - [`asm-sha256`](https://github.com/asmrsh/asm-sha256) — native FIPS 180-4 SHA-256 in pure x86_64 assembly
-  - [`asm-toml`](https://github.com/asmrsh/asm-toml) — pure x86_64 assembly TOML parser
-  - [`asm-json`](https://github.com/asmrsh/asm-json) — pure x86_64 assembly JSON & NDJSON scanner
-- **Global CAS + hardlinks**: packages are verified with native `asm-sha256`, cached in `~/.cache/asmr/cas/<sha256>`, and hardlinked into `.asmr/include/` via `link(2)`
+  - [`sha256`](https://github.com/asmrsh/sha256) — native FIPS 180-4 SHA-256 in pure x86_64 assembly
+  - [`toml`](https://github.com/asmrsh/toml) — pure x86_64 assembly TOML parser
+  - [`json`](https://github.com/asmrsh/json) — pure x86_64 assembly JSON & NDJSON scanner
+- **Global CAS + hardlinks**: packages are verified with native `sha256`, cached in `~/.cache/asmr/cas/<sha256>`, and hardlinked into `.asmr/include/` via `link(2)`
 
 ---
 
@@ -77,7 +77,7 @@ abi = "sysv"
 assembler = "gas"
 
 [dependencies]
-asmr-std = "^0.2"
+std = "^0.2"
 clasm = "^0.2"
 ```
 
@@ -90,7 +90,7 @@ clasm = "^0.2"
 | `asmr init <name> [--lib\|--bin]` | Scaffold a new pure-assembly package (`bin` executable or `lib` library) |
 | `asmr search [query]` | Search `[bin]` tools and `[lib]` libraries in the live sparse index |
 | `asmr add <lib>` | Add a library (`kind = "lib"`) to `asmr.toml` `[dependencies]` and sync |
-| `asmr sync` | Fetch shards, verify SHA-256 with `asm-sha256`, hardlink into `.asmr/include/` |
+| `asmr sync` | Fetch shards, verify SHA-256 with `sha256`, hardlink into `.asmr/include/` |
 | `asmr build` | Assemble `src/*.s` with `-I .asmr/include` and link (`-nostdlib -static`) or archive (`ar`) |
 | `asmr run [args...]` | Build and run the **current project's** binary (`kind = "bin"`) |
 | `asmr x <tool> [args...]` | Run a **registry binary tool** (`kind = "bin"`) directly without installing (like `uvx`; alias: `exec`, symlink: `asmrx`) |
@@ -106,9 +106,9 @@ clasm = "^0.2"
 
 - **Registry UI**: https://asmrsh.github.io/asmr-index/
 - **Index Repo**: https://github.com/asmrsh/asmr-index
-- **Standard Library**: https://github.com/asmrsh/asmr-std
+- **Standard Library**: https://github.com/asmrsh/std
 - **CLI Framework**: https://github.com/asmrsh/clasm
-- **Crypto / Parsers**: [`asm-sha256`](https://github.com/asmrsh/asm-sha256) · [`asm-toml`](https://github.com/asmrsh/asm-toml) · [`asm-json`](https://github.com/asmrsh/asm-json)
+- **Crypto / Parsers**: [`sha256`](https://github.com/asmrsh/sha256) · [`toml`](https://github.com/asmrsh/toml) · [`json`](https://github.com/asmrsh/json)
 
 ## License
 
