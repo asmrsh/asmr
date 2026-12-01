@@ -20,13 +20,13 @@ if [ ! -d ".asmr/include/sys-linux" ] || [ ! -d ".asmr/include/asm-mem" ] || [ !
 fi
 
 mkdir -p build/obj
-as -I include -I .asmr/include src/main.s     -o build/obj/s0_main.o
-as -I include -I .asmr/include src/registry.s -o build/obj/s0_registry.o
-as -I include -I .asmr/include src/commands.s -o build/obj/s0_commands.o
-as -I include -I .asmr/include src/semver.s   -o build/obj/s0_semver.o
-as -I include -I .asmr/include src/dup.s      -o build/obj/s0_dup.o
-as -I include -I .asmr/include src/api.s      -o build/obj/s0_api.o
-ld -nostdlib -static -o "$STAGE0" build/obj/s0_main.o build/obj/s0_registry.o build/obj/s0_commands.o build/obj/s0_semver.o build/obj/s0_dup.o build/obj/s0_api.o
+objs=()
+for f in src/*.s; do
+  base="$(basename "$f" .s)"
+  as -I include -I .asmr/include "$f" -o "build/obj/s0_${base}.o"
+  objs+=("build/obj/s0_${base}.o")
+done
+ld -nostdlib -static -o "$STAGE0" "${objs[@]}"
 rm -f build/obj/s0_*.o
 
 echo "==> [Stage 1] Stage 0 pure-asm asmr syncing all deps & building Stage 1 asmr..."
