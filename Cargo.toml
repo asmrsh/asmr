@@ -1,11 +1,11 @@
 [package]
 name = "asmr"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Zero-server, uv-fast assembly package manager powered by GitHub Pages Sparse Index & Releases"
 license = "MIT"
-repository = "https://github.com/LIghtJUNction/asmr"
-homepage = "https://lightjunction.github.io/asmr-index"
+repository = "https://github.com/asmrsh/asmr"
+homepage = "https://asmrsh.github.io/asmr-index"
 keywords = ["assembly", "package-manager", "nasm", "gas", "fasm"]
 categories = ["command-line-utilities", "development-tools"]
 

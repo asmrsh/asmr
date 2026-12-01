@@ -1,12 +1,12 @@
 [package]
 name = "asmr"
-version = "0.2.0"
+version = "0.2.1"
 kind = "lib"
 include = "include"
 src = "src/asm"
 archive = "asmr_native"
 license = "MIT"
-repository = "LIghtJUNction/asmr"
+repository = "asmrsh/asmr"
 description = "Zero-server, uv-fast, self-hosted assembly package manager powered by asmr-std & clasm"
 
 [target]

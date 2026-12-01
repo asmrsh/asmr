@@ -6,12 +6,12 @@
 <p>GitHub Pages Sparse Index · GitHub Releases CDN · Hardlinked Global CAS · Powered by <code>asmr-std</code> + <code>clasm</code></p>
 
 <p>
-  <a href="https://lightjunction.github.io/asmr-index"><img src="https://img.shields.io/badge/registry-asmr--index-7c3aed?style=for-the-badge&logo=githubpages&logoColor=white" alt="Registry" /></a>
-  <a href="https://github.com/LIghtJUNction/asmr-std"><img src="https://img.shields.io/badge/stdlib-asmr--std%20v0.1.0-0ea5e9?style=for-the-badge" alt="Standard Library" /></a>
-  <a href="https://github.com/LIghtJUNction/clasm"><img src="https://img.shields.io/badge/cli%20framework-clasm%20v0.1.0-6366f1?style=for-the-badge" alt="clasm CLI Framework" /></a>
-  <a href="https://github.com/LIghtJUNction/asmr/releases"><img src="https://img.shields.io/badge/release-v0.2.0-10b981?style=for-the-badge" alt="Release" /></a>
+  <a href="https://asmrsh.github.io/asmr-index"><img src="https://img.shields.io/badge/registry-asmr--index-7c3aed?style=for-the-badge&logo=githubpages&logoColor=white" alt="Registry" /></a>
+  <a href="https://github.com/asmrsh/asmr-std"><img src="https://img.shields.io/badge/stdlib-asmr--std%20v0.1.0-0ea5e9?style=for-the-badge" alt="Standard Library" /></a>
+  <a href="https://github.com/asmrsh/clasm"><img src="https://img.shields.io/badge/cli%20framework-clasm%20v0.1.0-6366f1?style=for-the-badge" alt="clasm CLI Framework" /></a>
+  <a href="https://github.com/asmrsh/asmr/releases"><img src="https://img.shields.io/badge/release-v0.2.0-10b981?style=for-the-badge" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59e0b?style=for-the-badge" alt="MIT License" /></a>
-  <a href="https://github.com/LIghtJUNction/asmr"><img src="https://img.shields.io/badge/server%20bill-%240%2Fmo-ec4899?style=for-the-badge" alt="Zero Server" /></a>
+  <a href="https://github.com/asmrsh/asmr"><img src="https://img.shields.io/badge/server%20bill-%240%2Fmo-ec4899?style=for-the-badge" alt="Zero Server" /></a>
 </p>
 
 <p>
@@ -20,7 +20,7 @@
   <a href="#-zero-server-architecture">Architecture</a> ·
   <a href="#-cli-reference">CLI Reference</a> ·
   <a href="docs/spec.md">Protocol Spec</a> ·
-  <a href="https://lightjunction.github.io/asmr-index">Explore Packages ↗</a>
+  <a href="https://asmrsh.github.io/asmr-index">Explore Packages ↗</a>
 </p>
 
 </div>
@@ -33,12 +33,12 @@ Assembly libraries are tiny, hardware-specific, and historically painful to shar
 
 | Feature | How `asmr` does it |
 | --- | --- |
-| **Zero-Server Registry** | Static sharded NDJSON on [**GitHub Pages**](https://lightjunction.github.io/asmr-index) behind Fastly CDN + `ETag` caching |
+| **Zero-Server Registry** | Static sharded NDJSON on [**GitHub Pages**](https://asmrsh.github.io/asmr-index) behind Fastly CDN + `ETag` caching |
 | **Unlimited Package Hosting** | Tarballs live on authors' own **GitHub Releases**, verified by SHA-256 on every download |
 | **`uv`-Speed Local Sync** | Extracted once into `~/.cache/asmr/cas/<sha256>/`, then **hardlinked** into `.asmr/include/` in ~1ms |
 | **First-Class Hardware Targets** | Resolver filters dependencies by `arch`, `abi`, `os`, and `assembler` (`gas` / `nasm` / `fasm`) |
 | **Zero Symbol Collisions** | Built-in namespace linter (`asmr lint`) enforces `<pkg_prefix>_` on all exported symbols & macros |
-| **True Self-Hosting** | `asmr` itself depends on [`asmr-std`](https://github.com/LIghtJUNction/asmr-std) from `asmr-index`, assembled & linked by `asmr` |
+| **True Self-Hosting** | `asmr` itself depends on [`asmr-std`](https://github.com/asmrsh/asmr-std) from `asmr-index`, assembled & linked by `asmr` |
 
 ---
 
@@ -96,10 +96,10 @@ flowchart LR
 
 | Repository | Role | URL |
 | --- | --- | --- |
-| **`LIghtJUNction/asmr`** | Self-hosted CLI, resolver, CAS cache, linter, builder & self-updater | [github.com/LIghtJUNction/asmr](https://github.com/LIghtJUNction/asmr) |
-| **`LIghtJUNction/asmr-index`** | Sparse Index (sharded NDJSON), PR bot, `install.sh` & Web Explorer | [lightjunction.github.io/asmr-index](https://lightjunction.github.io/asmr-index) |
-| **`LIghtJUNction/asmr-std`** | Official x86_64 Linux GAS standard library (`hash`, `hex`, `syscall`) | [github.com/LIghtJUNction/asmr-std](https://github.com/LIghtJUNction/asmr-std) |
-| **`LIghtJUNction/clasm`** | General-purpose assembly CLI framework (`args`, `ansi`) used by `asmr` | [github.com/LIghtJUNction/clasm](https://github.com/LIghtJUNction/clasm) |
+| **`asmrsh/asmr`** | Self-hosted CLI, resolver, CAS cache, linter, builder & self-updater | [github.com/asmrsh/asmr](https://github.com/asmrsh/asmr) |
+| **`asmrsh/asmr-index`** | Sparse Index (sharded NDJSON), PR bot, `install.sh` & Web Explorer | [asmrsh.github.io/asmr-index](https://asmrsh.github.io/asmr-index) |
+| **`asmrsh/asmr-std`** | Official x86_64 Linux GAS standard library (`hash`, `hex`, `syscall`) | [github.com/asmrsh/asmr-std](https://github.com/asmrsh/asmr-std) |
+| **`asmrsh/clasm`** | General-purpose assembly CLI framework (`args`, `ansi`) used by `asmr` | [github.com/asmrsh/clasm](https://github.com/asmrsh/clasm) |
 
 ---
 
@@ -108,7 +108,7 @@ flowchart LR
 ### 1. Install (One-Line Installer from `asmr-index`)
 
 ```bash
-curl -fsSL https://lightjunction.github.io/asmr-index/install.sh | sh
+curl -fsSL https://asmrsh.github.io/asmr-index/install.sh | sh
 ```
 
 Update anytime directly from the registry:

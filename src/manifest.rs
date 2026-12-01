@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-pub const DEFAULT_INDEX_URL: &str = "https://lightjunction.github.io/asmr-index";
-pub const DEFAULT_INDEX_REPO: &str = "LIghtJUNction/asmr-index";
+pub const DEFAULT_INDEX_URL: &str = "https://asmrsh.github.io/asmr-index";
+pub const DEFAULT_INDEX_REPO: &str = "asmrsh/asmr-index";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
