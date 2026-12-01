@@ -61,12 +61,14 @@ clasm = "^0.2"
 
 | Command | Description |
 | --- | --- |
-| `asmr init <name> [--lib\|--bin]` | Scaffold a new pure-assembly package |
-| `asmr search [query]` | Search the live sparse index |
-| `asmr add <pkg>` | Add a dependency to `asmr.toml` and sync |
+| `asmr init <name> [--lib\|--bin]` | Scaffold a new pure-assembly package (`bin` executable or `lib` library) |
+| `asmr search [query]` | Search `[bin]` tools and `[lib]` libraries in the live sparse index |
+| `asmr add <lib>` | Add a library (`kind = "lib"`) to `asmr.toml` `[dependencies]` and sync |
 | `asmr sync` | Fetch shards, verify SHA-256 with `asm-sha256`, hardlink into `.asmr/include/` |
 | `asmr build` | Assemble `src/*.s` with `-I .asmr/include` and link (`-nostdlib -static`) or archive (`ar`) |
-| `asmr run` | Build and execute the binary |
+| `asmr run [args...]` | Build and run the **current project's** binary (`kind = "bin"`) |
+| `asmr x <tool> [args...]` | Run a **registry binary tool** (`kind = "bin"`) directly without installing (like `uvx`; alias: `exec`, symlink: `asmrx`) |
+| `asmr install <tool>` | Verify and install a **registry binary tool** (`kind = "bin"`) into `~/.local/bin/<tool>` |
 | `asmr lint` | Check symbol namespace prefix rules |
 | `asmr doctor` | Verify local toolchain and live registry |
 | `asmr update [--check\|--force]` | Self-update `asmr` from `asmr-index` with SHA-256 verification & atomic rename |

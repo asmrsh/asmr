@@ -26,6 +26,7 @@ str_extracted:   .asciz "/extracted"
 str_inc_pfx:     .asciz "/include/"
 str_dot_asmr:    .asciz ".asmr/include/"
 str_j_vers:      .asciz "vers"
+str_j_kind:      .asciz "kind"
 str_j_dl:        .asciz "dl"
 str_j_cksum:     .asciz "cksum"
 str_j_asm:       .asciz "assembler"
@@ -52,12 +53,16 @@ reg_line_len:    .space 8
 
 .globl asmr_pkg_vers
 asmr_pkg_vers:   .space 64
+.globl asmr_pkg_kind
+asmr_pkg_kind:   .space 16
 .globl asmr_pkg_dl
 asmr_pkg_dl:     .space 512
 .globl asmr_pkg_cksum
 asmr_pkg_cksum:  .space 80
 .globl asmr_pkg_asm
 asmr_pkg_asm:    .space 32
+.globl asmr_pkg_extdir
+asmr_pkg_extdir: .space 1024
 
 .text
 
@@ -289,12 +294,112 @@ asmr_fetch_latest_meta:
     movq  $32, %r8
     call  asm_json_get_str
 
+    movb  $0, asmr_pkg_kind(%rip)
+    movq  %r12, %rdi
+    movq  reg_line_len(%rip), %rsi
+    leaq  str_j_kind(%rip), %rdx
+    leaq  asmr_pkg_kind(%rip), %rcx
+    movq  $16, %r8
+    call  asm_json_get_str
+
     movl  $1, %eax
     popq  %r12
     ret
 .Lmeta_fail:
     xorl  %eax, %eax
     popq  %r12
+    ret
+
+# Ensure current asmr_pkg_{dl,cksum} is downloaded, SHA-256 verified, and extracted in CAS
+# -> rax = 0 on success (path stored in asmr_pkg_extdir), -1 on failure
+.globl asmr_ensure_cas_extracted
+asmr_ensure_cas_extracted:
+    subq  $56, %rsp
+
+    leaq  reg_cas_dir(%rip), %rdi
+    movq  asmr_g_home(%rip), %rsi
+    call  asmr_std_strcpy
+    movq  %rax, %rdi
+    leaq  str_cache_cas(%rip), %rsi
+    call  asmr_std_strcpy
+    movq  %rax, %rdi
+    leaq  asmr_pkg_cksum(%rip), %rsi
+    call  asmr_std_strcpy
+
+    leaq  asmr_pkg_extdir(%rip), %rdi
+    leaq  reg_cas_dir(%rip), %rsi
+    call  asmr_std_strcpy
+    movq  %rax, %rdi
+    leaq  str_extracted(%rip), %rsi
+    call  asmr_std_strcpy
+
+    leaq  asmr_pkg_extdir(%rip), %rdi
+    call  asmr_std_file_exists
+    testl %eax, %eax
+    jnz   .Lcas_ok
+
+    leaq  asmr_pkg_extdir(%rip), %rdi
+    call  asmr_std_mkdir_p
+
+    leaq  reg_tar_path(%rip), %rdi
+    leaq  reg_cas_dir(%rip), %rsi
+    call  asmr_std_strcpy
+    movq  %rax, %rdi
+    leaq  str_tarball_fn(%rip), %rsi
+    call  asmr_std_strcpy
+
+    leaq  asmr_pkg_dl(%rip), %rdi
+    leaq  reg_tar_path(%rip), %rsi
+    call  asmr_http_download
+    testq %rax, %rax
+    jnz   .Lcas_err_dl
+
+    leaq  reg_tar_path(%rip), %rdi
+    leaq  asmr_pkg_cksum(%rip), %rsi
+    call  asmr_verify_file_sha256
+    testl %eax, %eax
+    jz    .Lcas_err_sha
+
+    leaq  path_tar(%rip), %rax
+    movq  %rax, 0(%rsp)
+    leaq  arg_tar_xzf(%rip), %rax
+    movq  %rax, 8(%rsp)
+    leaq  reg_tar_path(%rip), %rax
+    movq  %rax, 16(%rsp)
+    leaq  arg_tar_C(%rip), %rax
+    movq  %rax, 24(%rsp)
+    leaq  asmr_pkg_extdir(%rip), %rax
+    movq  %rax, 32(%rsp)
+    movq  $0, 40(%rsp)
+
+    leaq  path_tar(%rip), %rdi
+    movq  %rsp, %rsi
+    movq  asmr_g_envp(%rip), %rdx
+    call  asmr_std_spawn_wait
+    testq %rax, %rax
+    jnz   .Lcas_err_tar
+
+.Lcas_ok:
+    xorq  %rax, %rax
+    addq  $56, %rsp
+    ret
+.Lcas_err_dl:
+    leaq  str_dl_err(%rip), %rdi
+    call  clasm_print_err
+    movq  $-1, %rax
+    addq  $56, %rsp
+    ret
+.Lcas_err_sha:
+    leaq  str_sha_err(%rip), %rdi
+    call  clasm_print_err
+    movq  $-1, %rax
+    addq  $56, %rsp
+    ret
+.Lcas_err_tar:
+    leaq  str_tar_err(%rip), %rdi
+    call  clasm_print_err
+    movq  $-1, %rax
+    addq  $56, %rsp
     ret
 
 # Sync one package: rdi = pkg_name -> rax = number of files hardlinked (or <0 on error)

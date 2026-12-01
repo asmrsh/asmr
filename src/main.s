@@ -9,7 +9,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.3.0"
+asmr_version_str:     .asciz "0.3.1"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -17,19 +17,22 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.3.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.3.1 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.3.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.3.1 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
-    .ascii "  asmr <command> [args]\n\n"
+    .ascii "  asmr <command> [args]\n"
+    .ascii "  asmrx <tool> [args...]      Shortcut for `asmr x <tool> [args...]`\n\n"
     .ascii "COMMANDS:\n"
-    .ascii "  init <name> [--lib|--bin]   Scaffold a new assembly package\n"
-    .ascii "  search [query]              Search packages in the sparse index\n"
-    .ascii "  add <pkg> [version]         Add a dependency and sync\n"
-    .ascii "  sync                        Fetch, SHA-256 verify, and hardlink dependencies\n"
-    .ascii "  build                       Assemble & link project with auto -I .asmr/include\n"
-    .ascii "  run                         Build and execute binary package\n"
+    .ascii "  init <name> [--lib|--bin]   Scaffold a new assembly package (bin app or lib)\n"
+    .ascii "  search [query]              Search [bin] tools & [lib] libraries in index\n"
+    .ascii "  add <lib>                   Add a library (kind=lib) to asmr.toml and sync\n"
+    .ascii "  sync                        Fetch, SHA-256 verify, and hardlink library deps\n"
+    .ascii "  build                       Assemble & link current project (-I .asmr/include)\n"
+    .ascii "  run [args...]               Build & run current project's own binary (kind=bin)\n"
+    .ascii "  x <tool> [args...]          Run a registry binary tool directly (like uvx; alias: exec)\n"
+    .ascii "  install <tool>              Install a registry binary tool (kind=bin) into ~/.local/bin\n"
     .ascii "  lint                        Check symbol namespace prefix rules\n"
     .ascii "  doctor                      Inspect local toolchain & live registry\n"
     .ascii "  update [--check] [--force]  Self-update asmr from asmr-index\n"
@@ -47,10 +50,14 @@ cmd_s_add:            .asciz "add"
 cmd_s_sync:           .asciz "sync"
 cmd_s_build:          .asciz "build"
 cmd_s_run:            .asciz "run"
+cmd_s_x:              .asciz "x"
+cmd_s_exec:           .asciz "exec"
+cmd_s_install:        .asciz "install"
 cmd_s_lint:           .asciz "lint"
 cmd_s_doctor:         .asciz "doctor"
 cmd_s_update:         .asciz "update"
 cmd_s_selftest:       .asciz "self-test"
+str_asmrx_sfx:        .asciz "asmrx"
 str_unknown_cmd:      .asciz "unknown command (run `asmr --help`)"
 
 .section .bss
@@ -93,6 +100,19 @@ _start:
 2:
     movq  %rax, asmr_g_home(%rip)
 
+    # Check if invoked as `asmrx` (like uvx) -> dispatch straight to asmr_cmd_x(arg_offset=1)
+    movq  asmr_g_argv(%rip), %rax
+    movq  0(%rax), %rdi
+    leaq  str_asmrx_sfx(%rip), %rsi
+    call  asmr_std_contains_ci
+    testl %eax, %eax
+    jz    3f
+    movq  $1, %rdi
+    call  asmr_cmd_x
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+3:
     # If argc < 2, show help
     movq  asmr_g_argc(%rip), %rax
     cmpq  $2, %rax
@@ -169,6 +189,24 @@ _start:
     jnz   .Ldo_run
 
     movq  %r12, %rdi
+    leaq  cmd_s_x(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_x
+
+    movq  %r12, %rdi
+    leaq  cmd_s_exec(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_x
+
+    movq  %r12, %rdi
+    leaq  cmd_s_install(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_install
+
+    movq  %r12, %rdi
     leaq  cmd_s_lint(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -238,6 +276,19 @@ _start:
 
 .Ldo_run:
     call  asmr_cmd_run
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_x:
+    movq  $2, %rdi
+    call  asmr_cmd_x
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_install:
+    call  asmr_cmd_install
     movq  %rax, %rdi
     movq  $ASMR_STD_SYS_EXIT, %rax
     syscall
