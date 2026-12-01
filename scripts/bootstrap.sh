@@ -24,7 +24,8 @@ as -I .asmr/include src/main.s     -o .asmr/build/s0_main.o
 as -I .asmr/include src/registry.s -o .asmr/build/s0_registry.o
 as -I .asmr/include src/commands.s -o .asmr/build/s0_commands.o
 as -I .asmr/include src/dup.s      -o .asmr/build/s0_dup.o
-ld -nostdlib -static -o "$STAGE0" .asmr/build/s0_main.o .asmr/build/s0_registry.o .asmr/build/s0_commands.o .asmr/build/s0_dup.o
+as -I .asmr/include src/api.s      -o .asmr/build/s0_api.o
+ld -nostdlib -static -o "$STAGE0" .asmr/build/s0_main.o .asmr/build/s0_registry.o .asmr/build/s0_commands.o .asmr/build/s0_dup.o .asmr/build/s0_api.o
 rm -f .asmr/build/s0_*.o
 
 echo "==> [Stage 1] Stage 0 pure-asm asmr syncing all 5 deps & building Stage 1 asmr..."
