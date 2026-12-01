@@ -1,23 +1,20 @@
 [package]
 name = "asmr"
-version = "0.2.1"
-kind = "lib"
-include = "include"
-src = "src/asm"
-archive = "asmr_native"
-license = "MIT"
-repository = "asmrsh/asmr"
-description = "Zero-server, uv-fast, self-hosted assembly package manager powered by asmr-std & clasm"
-
-[target]
+version = "0.3.0"
+kind = "bin"
+entry = "src/main.s"
 arch = ["x86_64"]
-abi = ["sysv"]
 os = ["linux"]
-assembler = ["gas"]
-
-[exports]
-prefix = "asmr"
+abi = "sysv"
+assembler = "gas"
+symbol_prefix = "asmr_"
+license = "MIT"
+repository = "https://github.com/asmrsh/asmr"
+description = "Zero-server, self-hosted assembly package manager written in pure x86_64 assembly"
 
 [dependencies]
-asmr-std = "^0.1"
-clasm = "^0.1"
+asmr-std = "^0.2"
+clasm = "^0.2"
+asm-sha256 = "^0.1"
+asm-toml = "^0.1"
+asm-json = "^0.1"
