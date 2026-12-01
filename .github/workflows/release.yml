@@ -13,19 +13,111 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          submodules: recursive
       - name: Build self-hosted release binary
         run: bash scripts/bootstrap.sh
       - name: Package release archive
         run: |
-          tar -czf asmr-x86_64-unknown-linux-gnu.tar.gz -C target/release asmr
+          cp build/asmr asmr-linux-x86_64
+          tar -czf asmr-x86_64-unknown-linux-gnu.tar.gz -C build asmr
           sha256sum asmr-x86_64-unknown-linux-gnu.tar.gz > asmr-x86_64-unknown-linux-gnu.tar.gz.sha256
+      - name: Upload build artifact for registry publishers
+        uses: actions/upload-artifact@v4
+        with:
+          name: asmr-linux-x86_64
+          path: build/asmr
       - name: Upload to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
+            asmr-linux-x86_64 \
             asmr-x86_64-unknown-linux-gnu.tar.gz \
             asmr-x86_64-unknown-linux-gnu.tar.gz.sha256 \
             --title "asmr ${GITHUB_REF_NAME}" \
             --generate-notes
+
+  publish-pypi:
+    needs: release-linux-x86_64
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: asmr-linux-x86_64
+          path: build
+      - name: Build PyPI wheel
+        run: |
+          chmod +x build/asmr
+          python3 packaging/pypi/build_wheel.py \
+            --repo-root . \
+            --binary build/asmr \
+            --out-dir dist/pypi
+      - name: Publish to PyPI (OIDC Trusted Publishing)
+        if: ${{ secrets.PYPI_API_TOKEN == '' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi
+      - name: Publish to PyPI (API Token)
+        if: ${{ secrets.PYPI_API_TOKEN != '' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist/pypi
+
+  publish-cargo:
+    needs: release-linux-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: asmr-linux-x86_64
+          path: build
+      - name: Stage & publish to crates.io
+        if: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          chmod +x build/asmr
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' asmr.toml | head -n 1)"
+          sed -i "0,/^version = \".*\"/s//version = \"${VERSION}\"/" packaging/cargo/Cargo.toml
+          mkdir -p packaging/cargo/bin
+          install -m 755 build/asmr packaging/cargo/bin/asmr-linux-x86_64
+          cp README.md packaging/cargo/README.md
+          cp LICENSE packaging/cargo/LICENSE
+          cd packaging/cargo
+          cargo publish --allow-dirty
+
+  publish-npm:
+    needs: release-linux-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - uses: actions/download-artifact@v4
+        with:
+          name: asmr-linux-x86_64
+          path: build
+      - name: Stage & publish to npm
+        if: ${{ secrets.NPM_TOKEN != '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          chmod +x build/asmr
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' asmr.toml | head -n 1)"
+          node -e 'const fs=require("fs"),p="packaging/npm/package.json",d=JSON.parse(fs.readFileSync(p,"utf8"));d.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(d,null,2)+"\n");' "$VERSION"
+          mkdir -p packaging/npm/bin
+          install -m 755 build/asmr packaging/npm/bin/asmr-linux-x86_64
+          chmod +x packaging/npm/bin/asmr.js packaging/npm/bin/asmrx.js
+          cp README.md packaging/npm/README.md
+          cp LICENSE packaging/npm/LICENSE
+          cd packaging/npm
+          npm publish --access public

@@ -1,0 +1,38 @@
+{
+  "name": "asmrsh",
+  "version": "0.4.0",
+  "description": "Zero-server, self-hosted assembly package manager written in pure x86_64 assembly",
+  "license": "MIT",
+  "homepage": "https://asmrsh.github.io/asmr-index/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asmrsh/asmr.git"
+  },
+  "bugs": {
+    "url": "https://github.com/asmrsh/asmr/issues"
+  },
+  "keywords": [
+    "assembly",
+    "x86_64",
+    "gas",
+    "package-manager",
+    "linux",
+    "cli",
+    "asmr"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "bin": {
+    "asmr": "bin/asmr.js",
+    "asmrx": "bin/asmrx.js"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ]
+}

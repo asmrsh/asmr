@@ -1,0 +1,26 @@
+[package]
+name = "asmrsh"
+version = "0.4.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-server, self-hosted assembly package manager written in pure x86_64 assembly"
+repository = "https://github.com/asmrsh/asmr"
+homepage = "https://asmrsh.github.io/asmr-index/"
+readme = "README.md"
+keywords = ["assembly", "x86_64", "package-manager", "cli", "linux"]
+categories = ["command-line-utilities", "development-tools"]
+include = [
+    "src/**",
+    "bin/asmr-linux-x86_64",
+    "README.md",
+    "LICENSE",
+    "Cargo.toml",
+]
+
+[[bin]]
+name = "asmr"
+path = "src/main.rs"
+
+[[bin]]
+name = "asmrx"
+path = "src/asmrx.rs"

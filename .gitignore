@@ -1,5 +1,16 @@
 /target/
 /build/
+/dist/
 .asmr/
 *.o
 *.a
+packaging/cargo/bin/
+packaging/cargo/README.md
+packaging/cargo/LICENSE
+packaging/cargo/Cargo.lock
+packaging/cargo/target/
+packaging/npm/bin/asmr-linux-x86_64
+packaging/npm/README.md
+packaging/npm/LICENSE
+packaging/pypi/asmrsh/bin/
+

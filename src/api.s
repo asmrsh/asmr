@@ -113,6 +113,7 @@ api_arg_order:     .byte 7, 6, 2, 1, 8, 9
 api_clob_order:    .byte 0, 1, 2, 6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15
 
 .section .bss
+api_line_prefix:   .space 8
 api_in_text:       .space 8
 api_globl_cnt:     .space 8
 api_globl_names:   .space API_MAX_SYMS * 64
@@ -411,7 +412,11 @@ api_flush_func:
     testl %eax, %eax
     jnz   .Laff_clear
 
+    movq  api_line_prefix(%rip), %rdi
+    testq %rdi, %rdi
+    jnz   .Laff_custom_pfx
     leaq  api_str_extern(%rip), %rdi
+.Laff_custom_pfx:
     call  asmr_std_print
     leaq  api_cur_name(%rip), %rdi
     call  asmr_std_print
@@ -1195,4 +1200,17 @@ asmr_cmd_api:
     xorq  %rax, %rax
     popq  %r13
     popq  %r12
+    ret
+
+# ============================================================================
+# asmr_api_scan_file_prefixed(rdi=path, rsi=prefix_str)
+# Scans a single .s/.inc file and emits each exported function with custom prefix.
+# ============================================================================
+.globl asmr_api_scan_file_prefixed
+asmr_api_scan_file_prefixed:
+    pushq %rbx
+    movq  %rsi, api_line_prefix(%rip)
+    call  api_scan_file
+    movq  $0, api_line_prefix(%rip)
+    popq  %rbx
     ret

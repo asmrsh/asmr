@@ -22,6 +22,20 @@
 curl -fsSL https://asmrsh.github.io/asmr-index/install.sh | sh
 ```
 
+**PyPI / Cargo / npm** (installs `asmr` and `asmrx` on Linux x86_64):
+
+```sh
+# PyPI (pip / uv)
+pip install asmrsh
+# or: uv tool install asmrsh
+
+# Cargo (crates.io)
+cargo install asmrsh
+
+# npm
+npm install -g asmrsh
+```
+
 **Arch Linux (AUR):**
 
 ```sh
