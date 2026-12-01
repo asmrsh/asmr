@@ -9,7 +9,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.3.4"
+asmr_version_str:     .asciz "0.3.5"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -17,9 +17,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.3.4 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.3.5 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.3.4 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.3.5 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"

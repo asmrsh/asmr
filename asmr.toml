@@ -1,6 +1,6 @@
 [package]
 name = "asmr"
-version = "0.3.4"
+version = "0.3.5"
 kind = "bin"
 entry = "src/main.s"
 arch = ["x86_64"]
@@ -14,9 +14,9 @@ description = "Zero-server, self-hosted assembly package manager written in pure
 
 [dependencies]
 sys-linux = "^0.1"
-asm-mem = "^0.1"
-asmr-std = "^0.3"
-clasm = "^0.2"
+asm-mem = "^0.2"
+asmr-std = "^0.4"
+clasm = "^0.3"
 asm-sha256 = "^0.1"
 asm-toml = "^0.1"
 asm-json = "^0.1"

@@ -419,79 +419,15 @@ asmr_sync_one_pkg:
     testl %eax, %eax
     jz    .Lsync_err_fetch
 
-    # 2. Build CAS paths: $HOME/.cache/asmr/cas/<cksum>
-    leaq  reg_cas_dir(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    leaq  str_cache_cas(%rip), %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_cksum(%rip), %rsi
-    call  asmr_std_strcpy
-
-    leaq  reg_ext_dir(%rip), %rdi
-    leaq  reg_cas_dir(%rip), %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    leaq  str_extracted(%rip), %rsi
-    call  asmr_std_strcpy
-
-    # Check if already in CAS
-    leaq  reg_ext_dir(%rip), %rdi
-    call  asmr_std_file_exists
-    testl %eax, %eax
-    jnz   .Lsync_project
-
-    # Create CAS dirs
-    leaq  reg_ext_dir(%rip), %rdi
-    call  asmr_std_mkdir_p
-
-    # Download tarball to <cas_dir>/pkg.tar.gz
-    leaq  reg_tar_path(%rip), %rdi
-    leaq  reg_cas_dir(%rip), %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    leaq  str_tarball_fn(%rip), %rsi
-    call  asmr_std_strcpy
-
-    leaq  asmr_pkg_dl(%rip), %rdi
-    leaq  reg_tar_path(%rip), %rsi
-    call  asmr_http_download
-    testq %rax, %rax
-    jnz   .Lsync_err_dl
-
-    # Native pure-asm SHA-256 verification!
-    leaq  reg_tar_path(%rip), %rdi
-    leaq  asmr_pkg_cksum(%rip), %rsi
-    call  asmr_verify_file_sha256
-    testl %eax, %eax
-    jz    .Lsync_err_sha
-
-    # Extract tarball: /usr/bin/tar -xzf <tar> -C <ext_dir>
-    leaq  path_tar(%rip), %rax
-    movq  %rax, 0(%rsp)
-    leaq  arg_tar_xzf(%rip), %rax
-    movq  %rax, 8(%rsp)
-    leaq  reg_tar_path(%rip), %rax
-    movq  %rax, 16(%rsp)
-    leaq  arg_tar_C(%rip), %rax
-    movq  %rax, 24(%rsp)
-    leaq  reg_ext_dir(%rip), %rax
-    movq  %rax, 32(%rsp)
-    movq  $0, 40(%rsp)
-
-    leaq  path_tar(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  asmr_std_spawn_wait
-    testq %rax, %rax
-    jnz   .Lsync_err_tar
+    # 2. Ensure tarball is downloaded, SHA-256 verified, and extracted in CAS
+    call  asmr_ensure_cas_extracted
+    cmpq  $0, %rax
+    jl    .Lsync_err_cas
 
 .Lsync_project:
-    # Hardlink files from <ext_dir>/include/<pkg>/* -> .asmr/include/<pkg>/*
+    # Hardlink files from <asmr_pkg_extdir>/include/<pkg>/* -> .asmr/include/<pkg>/*
     leaq  reg_src_dir(%rip), %rdi
-    leaq  reg_ext_dir(%rip), %rsi
+    leaq  asmr_pkg_extdir(%rip), %rsi
     call  asmr_std_strcpy
     movq  %rax, %rdi
     leaq  str_inc_pfx(%rip), %rsi
@@ -584,21 +520,7 @@ asmr_sync_one_pkg:
 .Lsync_err_fetch:
     leaq  str_fetch_err(%rip), %rdi
     call  clasm_print_err
-    movq  $-1, %rax
-    jmp   .Lsync_ret
-.Lsync_err_dl:
-    leaq  str_dl_err(%rip), %rdi
-    call  clasm_print_err
-    movq  $-1, %rax
-    jmp   .Lsync_ret
-.Lsync_err_sha:
-    leaq  str_sha_err(%rip), %rdi
-    call  clasm_print_err
-    movq  $-1, %rax
-    jmp   .Lsync_ret
-.Lsync_err_tar:
-    leaq  str_tar_err(%rip), %rdi
-    call  clasm_print_err
+.Lsync_err_cas:
     movq  $-1, %rax
 .Lsync_ret:
     addq  $64, %rsp

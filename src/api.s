@@ -129,33 +129,6 @@ api_op2_buf:       .space 128
 
 .text
 
-# Helper: api_ends_with(rdi=s, rsi=suffix) -> rax=1 if ends with suffix else 0
-api_ends_with:
-    pushq %r12
-    pushq %r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    call  asmr_std_strlen
-    movq  %rax, %rcx
-    movq  %r13, %rdi
-    pushq %rcx
-    call  asmr_std_strlen
-    popq  %rcx
-    cmpq  %rax, %rcx
-    jl    .Laew_no
-    subq  %rax, %rcx
-    leaq  (%r12,%rcx,1), %rdi
-    movq  %r13, %rsi
-    call  asmr_std_streq
-    popq  %r13
-    popq  %r12
-    ret
-.Laew_no:
-    xorl  %eax, %eax
-    popq  %r13
-    popq  %r12
-    ret
-
 # Helper: api_parse_reg(rdi=ptr to char after '%') -> rax=reg index (0..15) or -1
 api_parse_reg:
     movzbl (%rdi), %eax
@@ -923,6 +896,13 @@ api_scan_file:
     pushq %r14
     pushq %r15
 
+    movq  %rdi, %r15
+    leaq  api_str_skip_api(%rip), %rsi
+    call  asm_mem_ends_with
+    testl %eax, %eax
+    jnz   .Lasf_ret
+
+    movq  %r15, %rdi
     leaq  api_file_buf(%rip), %rsi
     movq  $API_FILE_BUF_CAP - 1, %rdx
     call  asmr_std_read_file
@@ -1178,152 +1158,6 @@ api_scan_file:
     popq  %rbx
     ret
 
-# Helper: api_walk_dir(rdi=dir_path)
-api_walk_dir:
-    pushq %rbp
-    movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
-    subq  $4608, %rsp
-
-    movq  %rdi, %r12
-
-    movq  $ASMR_STD_SYS_OPEN, %rax
-    movq  %r12, %rdi
-    movq  $(ASMR_STD_O_RDONLY | ASMR_STD_O_DIRECTORY), %rsi
-    xorq  %rdx, %rdx
-    syscall
-    cmpq  $0, %rax
-    jl    .Lawd_ret
-    movq  %rax, %r13
-
-.Lawd_read:
-    movq  $ASMR_STD_SYS_GETDENTS64, %rax
-    movq  %r13, %rdi
-    movq  %rsp, %rsi
-    movq  $4096, %rdx
-    syscall
-    cmpq  $0, %rax
-    jle   .Lawd_close
-    movq  %rax, %r14
-    xorq  %r15, %r15
-
-.Lawd_ent:
-    cmpq  %r14, %r15
-    jge   .Lawd_read
-
-    leaq  (%rsp,%r15,1), %rbx
-    movzwl 16(%rbx), %eax
-    pushq %rax
-    movzbl 18(%rbx), %ecx
-    pushq %rcx
-    leaq  19(%rbx), %rbx
-
-    movq  %rbx, %rdi
-    leaq  api_str_dot(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    movq  %rbx, %rdi
-    leaq  api_str_dotdot(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    movq  %rbx, %rdi
-    leaq  api_str_skip_git(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    movq  %rbx, %rdi
-    leaq  api_str_skip_asmr(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    movq  %rbx, %rdi
-    leaq  api_str_skip_ag(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    movq  %rbx, %rdi
-    leaq  api_str_skip_tgt(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    movq  %rbx, %rdi
-    leaq  api_str_skip_api(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Lawd_next
-
-    leaq  4112(%rsp), %rdi
-    movq  %r12, %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    leaq  api_str_slash(%rip), %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  asmr_std_strcpy
-
-    movq  (%rsp), %rcx
-    cmpb  $4, %cl
-    jne   .Lawd_chk_file
-    leaq  4112(%rsp), %rdi
-    call  api_walk_dir
-    jmp   .Lawd_next
-
-.Lawd_chk_file:
-    cmpb  $8, %cl
-    je    .Lawd_is_reg
-    cmpb  $0, %cl
-    jne   .Lawd_next
-.Lawd_is_reg:
-    movq  %rbx, %rdi
-    leaq  api_str_ext_s(%rip), %rsi
-    call  api_ends_with
-    testl %eax, %eax
-    jnz   .Lawd_scan
-
-    movq  %rbx, %rdi
-    leaq  api_str_ext_inc(%rip), %rsi
-    call  api_ends_with
-    testl %eax, %eax
-    jz    .Lawd_next
-
-.Lawd_scan:
-    leaq  4112(%rsp), %rdi
-    call  api_scan_file
-
-.Lawd_next:
-    popq  %rcx
-    popq  %rax
-    addq  %rax, %r15
-    jmp   .Lawd_ent
-
-.Lawd_close:
-    movq  $ASMR_STD_SYS_CLOSE, %rax
-    movq  %r13, %rdi
-    syscall
-
-.Lawd_ret:
-    addq  $4608, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
-    ret
-
 # ============================================================================
 # asmr api [dir1 dir2 ...]
 # ============================================================================
@@ -1342,8 +1176,9 @@ asmr_cmd_api:
     jge   .Laca_done_args
     movq  asmr_g_argv(%rip), %rax
     movq  (%rax,%r12,8), %rdi
+    leaq  api_scan_file(%rip), %rsi
     incq  %r13
-    call  api_walk_dir
+    call  asmr_std_walk_asm
     incq  %r12
     jmp   .Laca_arg
 
@@ -1351,7 +1186,8 @@ asmr_cmd_api:
     testq %r13, %r13
     jnz   .Laca_end
     leaq  api_str_dot(%rip), %rdi
-    call  api_walk_dir
+    leaq  api_scan_file(%rip), %rsi
+    call  asmr_std_walk_asm
 
 .Laca_end:
     leaq  api_ftr(%rip), %rdi

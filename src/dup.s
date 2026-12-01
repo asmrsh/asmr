@@ -59,33 +59,6 @@ dup_msg_buf:       .space 512
 
 .text
 
-# Helper: dup_ends_with(rdi=s, rsi=suffix) -> rax=1 if ends with suffix else 0
-dup_ends_with:
-    pushq %r12
-    pushq %r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    call  asmr_std_strlen
-    movq  %rax, %rcx
-    movq  %r13, %rdi
-    pushq %rcx
-    call  asmr_std_strlen
-    popq  %rcx
-    cmpq  %rax, %rcx
-    jl    .Ldew_no
-    subq  %rax, %rcx
-    leaq  (%r12,%rcx,1), %rdi
-    movq  %r13, %rsi
-    call  asmr_std_streq
-    popq  %r13
-    popq  %r12
-    ret
-.Ldew_no:
-    xorl  %eax, %eax
-    popq  %r13
-    popq  %r12
-    ret
-
 # Helper: dup_normalize_line(rdi=src, rsi=dst) -> rax=normalized len (0 if skip)
 # Strips comments, skips directives and pure labels, collapses whitespace, normalizes .L* and [0-9]+[fb].
 dup_normalize_line:
@@ -408,152 +381,6 @@ dup_ingest_file:
     popq  %rbx
     ret
 
-# Helper: dup_walk_dir(rdi=dir_path) — recursively walk dir for .s and .inc files
-dup_walk_dir:
-    pushq %rbp
-    movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
-    subq  $4608, %rsp
-    # Local stack layout:
-    #   0..4095    : getdents64 buffer (4096 bytes)
-    #   4096..4607 : child path buffer (512 bytes)
-
-    movq  %rdi, %r12     # dir_path
-
-    # Open directory
-    movq  $ASMR_STD_SYS_OPEN, %rax
-    movq  %r12, %rdi
-    movq  $(ASMR_STD_O_RDONLY | ASMR_STD_O_DIRECTORY), %rsi
-    xorq  %rdx, %rdx
-    syscall
-    cmpq  $0, %rax
-    jl    .Ldwd_ret
-    movq  %rax, %r13     # fd
-
-.Ldwd_read:
-    movq  $ASMR_STD_SYS_GETDENTS64, %rax
-    movq  %r13, %rdi
-    movq  %rsp, %rsi
-    movq  $4096, %rdx
-    syscall
-    cmpq  $0, %rax
-    jle   .Ldwd_close
-    movq  %rax, %r14     # nread
-    xorq  %r15, %r15     # offset
-
-.Ldwd_ent:
-    cmpq  %r14, %r15
-    jge   .Ldwd_read
-
-    leaq  (%rsp,%r15,1), %rbx
-    movzwl 16(%rbx), %eax      # d_reclen
-    pushq %rax
-    movzbl 18(%rbx), %ecx      # d_type
-    pushq %rcx
-    leaq  19(%rbx), %rbx       # d_name
-
-    # Skip ., .., .git, .asmr, .agents, target
-    movq  %rbx, %rdi
-    leaq  dup_str_dot(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Ldwd_next
-
-    movq  %rbx, %rdi
-    leaq  dup_str_dotdot(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Ldwd_next
-
-    movq  %rbx, %rdi
-    leaq  dup_str_skip_git(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Ldwd_next
-
-    movq  %rbx, %rdi
-    leaq  dup_str_skip_asmr(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Ldwd_next
-
-    movq  %rbx, %rdi
-    leaq  dup_str_skip_ag(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Ldwd_next
-
-    movq  %rbx, %rdi
-    leaq  dup_str_skip_tgt(%rip), %rsi
-    call  asmr_std_streq
-    testl %eax, %eax
-    jnz   .Ldwd_next
-
-    # Build child path at 4096(%rsp + 16) because 2 qwords pushed!
-    leaq  4112(%rsp), %rdi
-    movq  %r12, %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    leaq  dup_str_slash(%rip), %rsi
-    call  asmr_std_strcpy
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  asmr_std_strcpy
-
-    movq  (%rsp), %rcx         # d_type
-    cmpb  $4, %cl              # DT_DIR
-    jne   .Ldwd_chk_file
-    leaq  4112(%rsp), %rdi
-    call  dup_walk_dir
-    jmp   .Ldwd_next
-
-.Ldwd_chk_file:
-    cmpb  $8, %cl              # DT_REG
-    je    .Ldwd_is_reg
-    cmpb  $0, %cl              # DT_UNKNOWN
-    jne   .Ldwd_next
-.Ldwd_is_reg:
-    movq  %rbx, %rdi
-    leaq  dup_str_ext_s(%rip), %rsi
-    call  dup_ends_with
-    testl %eax, %eax
-    jnz   .Ldwd_do_ingest
-
-    movq  %rbx, %rdi
-    leaq  dup_str_ext_inc(%rip), %rsi
-    call  dup_ends_with
-    testl %eax, %eax
-    jz    .Ldwd_next
-
-.Ldwd_do_ingest:
-    leaq  4112(%rsp), %rdi
-    call  dup_ingest_file
-
-.Ldwd_next:
-    popq  %rcx
-    popq  %rax
-    addq  %rax, %r15
-    jmp   .Ldwd_ent
-
-.Ldwd_close:
-    movq  $ASMR_STD_SYS_CLOSE, %rax
-    movq  %r13, %rdi
-    syscall
-
-.Ldwd_ret:
-    addq  $4608, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
-    ret
-
 # Helper: dup_window_hash(rdi=start_idx, rsi=win_len) -> rax=combined hash (non-zero)
 dup_window_hash:
     movabsq $0xcbf29ce484222325, %rax
@@ -728,7 +555,8 @@ asmr_cmd_dup:
 .Ldcd_walk_arg:
     incq  %r13
     movq  %r14, %rdi
-    call  dup_walk_dir
+    leaq  dup_ingest_file(%rip), %rsi
+    call  asmr_std_walk_asm
     incq  %r12
     jmp   .Ldcd_arg
 
@@ -736,7 +564,8 @@ asmr_cmd_dup:
     testq %r13, %r13
     jnz   .Ldcd_scan
     leaq  dup_str_dot(%rip), %rdi
-    call  dup_walk_dir
+    leaq  dup_ingest_file(%rip), %rsi
+    call  asmr_std_walk_asm
 
 .Ldcd_scan:
     movq  dup_insn_cnt(%rip), %r14
