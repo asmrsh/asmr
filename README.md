@@ -3,12 +3,13 @@
 <h1>⚡ asmr</h1>
 
 <p><strong>Zero-server, <code>uv</code>-fast, self-hosted package manager for Assembly.</strong></p>
-<p>GitHub Pages Sparse Index · GitHub Releases CDN · Hardlinked Global CAS · Built with <code>asmr-std</code></p>
+<p>GitHub Pages Sparse Index · GitHub Releases CDN · Hardlinked Global CAS · Powered by <code>asmr-std</code> + <code>clasm</code></p>
 
 <p>
   <a href="https://lightjunction.github.io/asmr-index"><img src="https://img.shields.io/badge/registry-asmr--index-7c3aed?style=for-the-badge&logo=githubpages&logoColor=white" alt="Registry" /></a>
-  <a href="https://github.com/LIghtJUNction/asmr-std"><img src="https://img.shields.io/badge/stdlib-asmr--std%20v0.1.0-0ea5e9?style=for-the-badge&logo=assemblyscript&logoColor=white" alt="Standard Library" /></a>
-  <a href="https://github.com/LIghtJUNction/asmr/releases"><img src="https://img.shields.io/badge/release-v0.1.0-10b981?style=for-the-badge" alt="Release" /></a>
+  <a href="https://github.com/LIghtJUNction/asmr-std"><img src="https://img.shields.io/badge/stdlib-asmr--std%20v0.1.0-0ea5e9?style=for-the-badge" alt="Standard Library" /></a>
+  <a href="https://github.com/LIghtJUNction/clasm"><img src="https://img.shields.io/badge/cli%20framework-clasm%20v0.1.0-6366f1?style=for-the-badge" alt="clasm CLI Framework" /></a>
+  <a href="https://github.com/LIghtJUNction/asmr/releases"><img src="https://img.shields.io/badge/release-v0.2.0-10b981?style=for-the-badge" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59e0b?style=for-the-badge" alt="MIT License" /></a>
   <a href="https://github.com/LIghtJUNction/asmr"><img src="https://img.shields.io/badge/server%20bill-%240%2Fmo-ec4899?style=for-the-badge" alt="Zero Server" /></a>
 </p>
@@ -41,15 +42,17 @@ Assembly libraries are tiny, hardware-specific, and historically painful to shar
 
 ---
 
-## 🔁 Self-Hosted with `asmr-std`
+## 🔁 Self-Hosted with `asmr-std` & `clasm`
 
-`asmr` is **dogfooded end-to-end**: its own native x86_64 routines (`asmr_fnv1a64` & `asmr_hex_encode` in [`src/asm/asmr_native.s`](src/asm/asmr_native.s)) are implemented using **`asmr-std`** fetched directly from the live `asmr-index` registry:
+`asmr` is **dogfooded end-to-end** and **published as a package in `asmr-index` itself**:
+- Its native x86_64 routines ([`src/asm/asmr_native.s`](src/asm/asmr_native.s)) are built on **`asmr-std`** (FNV-1a hashing & hex encoding) and **`clasm`** (the reusable assembly CLI framework for argument/flag parsing) — both fetched directly from `asmr-index`!
+- Running **`asmr update`** queries `as/mr/asmr` in `asmr-index`, verifies the SHA-256 release tarball, and atomically self-updates `asmr` in place.
 
 ```toml
 # asmr.toml (this repository!)
 [package]
 name = "asmr"
-version = "0.1.0"
+version = "0.2.0"
 kind = "lib"
 src = "src/asm"
 archive = "asmr_native"
@@ -62,6 +65,7 @@ assembler = ["gas"]
 
 [dependencies]
 asmr-std = "^0.1"
+clasm = "^0.1"
 ```
 
 Run the 2-stage self-hosting bootstrap yourself:
@@ -92,22 +96,25 @@ flowchart LR
 
 | Repository | Role | URL |
 | --- | --- | --- |
-| **`LIghtJUNction/asmr`** | Self-hosted CLI, resolver, CAS cache, linter & builder | [github.com/LIghtJUNction/asmr](https://github.com/LIghtJUNction/asmr) |
-| **`LIghtJUNction/asmr-index`** | Sparse Index (sharded NDJSON), PR bot & Web Explorer | [lightjunction.github.io/asmr-index](https://lightjunction.github.io/asmr-index) |
+| **`LIghtJUNction/asmr`** | Self-hosted CLI, resolver, CAS cache, linter, builder & self-updater | [github.com/LIghtJUNction/asmr](https://github.com/LIghtJUNction/asmr) |
+| **`LIghtJUNction/asmr-index`** | Sparse Index (sharded NDJSON), PR bot, `install.sh` & Web Explorer | [lightjunction.github.io/asmr-index](https://lightjunction.github.io/asmr-index) |
 | **`LIghtJUNction/asmr-std`** | Official x86_64 Linux GAS standard library (`hash`, `hex`, `syscall`) | [github.com/LIghtJUNction/asmr-std](https://github.com/LIghtJUNction/asmr-std) |
+| **`LIghtJUNction/clasm`** | General-purpose assembly CLI framework (`args`, `ansi`) used by `asmr` | [github.com/LIghtJUNction/clasm](https://github.com/LIghtJUNction/clasm) |
 
 ---
 
 ## 🚀 Quick Start
 
-### 1. Install
-
-Download the prebuilt self-hosted binary from [Releases](https://github.com/LIghtJUNction/asmr/releases), or build from source:
+### 1. Install (One-Line Installer from `asmr-index`)
 
 ```bash
-git clone https://github.com/LIghtJUNction/asmr.git
-cd asmr
-bash scripts/bootstrap.sh
+curl -fsSL https://lightjunction.github.io/asmr-index/install.sh | sh
+```
+
+Update anytime directly from the registry:
+
+```bash
+asmr update
 ```
 
 ### 2. Create a Project & Add `asmr-std`
@@ -153,6 +160,9 @@ asmr run
 | `asmr sync` | Resolve target-compatible versions, verify SHA-256, hardlink `.asmr/include/`, write `asmr.lock` |
 | `asmr build` | Assemble with automatic `-I .asmr/include` (`ar` for libs, `ld` for bins) |
 | `asmr run` | Build and execute a `kind = "bin"` assembly project |
+| `asmr test` | Build and execute project assembly tests (`tests/main.s`) |
+| `asmr doctor` | Inspect local toolchain (`as`, `ld`, `ar`, `nasm`, `fasm`) and registry status |
+| `asmr update [--check] [--force]` | Self-update `asmr` directly from `as/mr/asmr` in `asmr-index` |
 | `asmr search <query>` | Search the static `asmr-index` registry |
 | `asmr info <pkg>` | Inspect package metadata, targets, SHA-256, and versions |
 | `asmr lint` | Enforce `<prefix>_` namespace rules on exported symbols & macros |

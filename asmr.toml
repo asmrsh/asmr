@@ -1,13 +1,13 @@
 [package]
 name = "asmr"
-version = "0.1.0"
+version = "0.2.0"
 kind = "lib"
 include = "include"
 src = "src/asm"
 archive = "asmr_native"
 license = "MIT"
 repository = "LIghtJUNction/asmr"
-description = "Self-hosted native x86_64 assembly routines for the asmr package manager"
+description = "Zero-server, uv-fast, self-hosted assembly package manager powered by asmr-std & clasm"
 
 [target]
 arch = ["x86_64"]
@@ -20,3 +20,4 @@ prefix = "asmr"
 
 [dependencies]
 asmr-std = "^0.1"
+clasm = "^0.1"

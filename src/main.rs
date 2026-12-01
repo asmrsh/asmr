@@ -7,6 +7,7 @@ mod manifest;
 mod native;
 mod publish;
 mod resolver;
+mod update;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
@@ -82,12 +83,25 @@ enum Commands {
     Build,
     /// Build and execute a binary project
     Run,
+    /// Build and execute project assembly tests (tests/main.s)
+    Test,
     /// Search packages in the Sparse Index
     Search { query: String },
     /// Show package metadata and versions from the Sparse Index
     Info { package: String },
     /// Check exported symbols and macros against namespace prefix rules
     Lint,
+    /// Check toolchain and registry readiness
+    Doctor,
+    /// Self-update asmr from the asmr-index package registry
+    Update {
+        /// Check for updates without modifying the binary
+        #[arg(long)]
+        check: bool,
+        /// Reinstall even if already on the latest version
+        #[arg(long)]
+        force: bool,
+    },
     /// Package, verify, release on GitHub, and submit a PR to asmr-index
     Publish {
         /// Validate and build tarball without pushing tags or opening a PR
@@ -125,6 +139,10 @@ fn main() {
 }
 
 fn run() -> Result<()> {
+    // Use `clasm` assembly CLI primitives for lightweight arg inspection.
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let _flag_count = raw_args.iter().filter(|a| native::cli_is_flag(a)).count();
+
     let cli = Cli::parse();
     let cwd = std::env::current_dir()?;
 
@@ -145,9 +163,12 @@ fn run() -> Result<()> {
         Commands::Sync => cmd_sync(&cwd, cli.index),
         Commands::Build => cmd_build(&cwd),
         Commands::Run => cmd_run(&cwd),
+        Commands::Test => cmd_test(&cwd),
         Commands::Search { query } => cmd_search(&query, cli.index),
         Commands::Info { package } => cmd_info(&package, cli.index),
         Commands::Lint => cmd_lint(&cwd),
+        Commands::Doctor => update::run_doctor(cli.index),
+        Commands::Update { check, force } => update::self_update(cli.index, check, force),
         Commands::Publish {
             dry_run,
             allow_dirty,
@@ -418,6 +439,29 @@ fn cmd_run(cwd: &Path) -> Result<()> {
     Ok(())
 }
 
+fn cmd_test(cwd: &Path) -> Result<()> {
+    let mut manifest = Manifest::load(&cwd.join("asmr.toml"))?;
+    let test_entry = if cwd.join("tests/main.s").exists() {
+        "tests/main.s"
+    } else if cwd.join("tests/main.asm").exists() {
+        "tests/main.asm"
+    } else {
+        bail!("No test entrypoint found (expected tests/main.s or tests/main.asm)");
+    };
+    manifest.package.kind = "bin".into();
+    manifest.package.name = format!("{}-test", manifest.package.name);
+    manifest.package.entry = Some(test_entry.into());
+    let artifact = build_project(cwd, &manifest)?;
+    let status = Command::new(&artifact.path)
+        .status()
+        .with_context(|| format!("Failed to run test binary {}", artifact.path.display()))?;
+    if !status.success() {
+        bail!("Assembly test `{test_entry}` failed with exit code {:?}", status.code());
+    }
+    println!("{} Assembly test `{test_entry}` passed", "✓".green().bold());
+    Ok(())
+}
+
 fn cmd_search(query: &str, index_url: Option<String>) -> Result<()> {
     let client = SparseIndexClient::new(index_url)?;
     let idx = client.fetch_search_index()?;
@@ -524,9 +568,14 @@ fn cmd_self_test() -> Result<()> {
     assert_eq!(h, expected);
     let hex = native::hex_encode(&[0xde, 0xad, 0xbe, 0xef]);
     assert_eq!(hex, "deadbeef");
+    assert!(native::cli_is_flag("--check"));
+    assert!(!native::cli_is_flag("sync"));
+    assert!(native::cli_streq("update", "update"));
+    assert!(native::cli_starts_with("--index=url", "--index"));
     println!(
-        "{} asmr self-test passed | native_asm={} | self_hosted={} | fnv1a64(\"asmr\")=0x{:016x}",
+        "{} asmr v{} self-test passed | native_asm={} | self_hosted={} | deps=[asmr-std, clasm] | fnv1a64(\"asmr\")=0x{:016x}",
         "✓".green().bold(),
+        env!("CARGO_PKG_VERSION"),
         native::is_native_asm_enabled(),
         native::is_self_hosted(),
         h

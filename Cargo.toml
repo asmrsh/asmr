@@ -1,6 +1,6 @@
 [package]
 name = "asmr"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Zero-server, uv-fast assembly package manager powered by GitHub Pages Sparse Index & Releases"
 license = "MIT"

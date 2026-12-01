@@ -1,9 +1,16 @@
-//! Native x86_64 assembly routines managed and built by `asmr` itself.
+//! Native x86_64 assembly routines managed and built by `asmr` itself
+//! using `asmr-std` and `clasm` from the official `asmr-index` registry.
+
+#[cfg(asmr_native_asm)]
+use std::ffi::CString;
 
 #[cfg(asmr_native_asm)]
 extern "C" {
     fn asmr_fnv1a64(ptr: *const u8, len: usize) -> u64;
     fn asmr_hex_encode(src: *const u8, len: usize, dst: *mut u8);
+    fn asmr_cli_is_flag(arg: *const i8) -> u32;
+    fn asmr_cli_streq(a: *const i8, b: *const i8) -> u32;
+    fn asmr_cli_starts_with(s: *const i8, prefix: *const i8) -> u32;
 }
 
 /// Returns true if the binary was linked against the `asmr`-assembled x86_64 native library.
@@ -56,6 +63,39 @@ pub fn hex_encode(bytes: &[u8]) -> String {
     }
 }
 
+/// Returns true if `arg` is a CLI flag (starts with '-' and has length > 1), backed by `clasm`.
+pub fn cli_is_flag(arg: &str) -> bool {
+    #[cfg(asmr_native_asm)]
+    {
+        if let Ok(c) = CString::new(arg) {
+            return unsafe { asmr_cli_is_flag(c.as_ptr()) != 0 };
+        }
+    }
+    arg.starts_with('-') && arg.len() > 1
+}
+
+/// Exact CLI argument string equality, backed by `clasm`.
+pub fn cli_streq(a: &str, b: &str) -> bool {
+    #[cfg(asmr_native_asm)]
+    {
+        if let (Ok(ca), Ok(cb)) = (CString::new(a), CString::new(b)) {
+            return unsafe { asmr_cli_streq(ca.as_ptr(), cb.as_ptr()) != 0 };
+        }
+    }
+    a == b
+}
+
+/// Prefix match for CLI arguments, backed by `clasm`.
+pub fn cli_starts_with(s: &str, prefix: &str) -> bool {
+    #[cfg(asmr_native_asm)]
+    {
+        if let (Ok(cs), Ok(cp)) = (CString::new(s), CString::new(prefix)) {
+            return unsafe { asmr_cli_starts_with(cs.as_ptr(), cp.as_ptr()) != 0 };
+        }
+    }
+    s.starts_with(prefix)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,5 +120,17 @@ mod tests {
     fn hex_encode_matches_reference() {
         let input = [0x00, 0x0f, 0xa5, 0xde, 0xad, 0xbe, 0xef];
         assert_eq!(hex_encode(&input), "000fa5deadbeef");
+    }
+
+    #[test]
+    fn clasm_cli_helpers_work() {
+        assert!(cli_is_flag("--check"));
+        assert!(cli_is_flag("-v"));
+        assert!(!cli_is_flag("-"));
+        assert!(!cli_is_flag("sync"));
+        assert!(cli_streq("update", "update"));
+        assert!(!cli_streq("update", "sync"));
+        assert!(cli_starts_with("--index=foo", "--index"));
+        assert!(!cli_starts_with("sync", "--index"));
     }
 }

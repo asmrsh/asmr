@@ -30,10 +30,12 @@ fn main() {
         return;
     }
 
-    // Stage-0 bootstrap path: if `.asmr/include/asmr-std` is synced, assemble directly;
+    // Stage-0 bootstrap path: if `.asmr/include/asmr-std` and `clasm` are synced, assemble directly;
     // otherwise fall back to pure Rust until Stage-1 (`asmr sync && asmr build`) runs.
     let dep_inc_dir = manifest_dir.join(".asmr/include");
-    if !dep_inc_dir.join("asmr-std/hash.inc").exists() {
+    if !dep_inc_dir.join("asmr-std/hash.inc").exists()
+        || !dep_inc_dir.join("clasm/args.inc").exists()
+    {
         return;
     }
 
