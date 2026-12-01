@@ -85,7 +85,7 @@ str_init_usage:    .asciz "usage: asmr init <name> [--lib|--bin]"
 str_init_ok:       .asciz "Initialized package "
 str_toml_p1:       .asciz "[package]\nname = \""
 str_toml_p2:       .asciz "\"\nversion = \"0.1.0\"\nkind = \""
-str_toml_p3:       .asciz "\"\narch = [\"x86_64\"]\nos = [\"linux\"]\nabi = \"sysv\"\nassembler = \"gas\"\n\n[dependencies]\nlinux = \"^0.1\"\nmem = \"^0.1\"\nstd = \"^0.3\"\n"
+str_toml_p3:       .asciz "\"\narch = [\"x86_64\"]\nos = [\"linux\"]\nabi = \"sysv\"\nassembler = \"gas\"\n\n[dependencies]\nlinux = \"^0.2\"\nmem = \"^0.3\"\nstd = \"^0.5\"\n"
 str_main_s_path:   .asciz "/src/main.s"
 str_main_s_body:
     .ascii ".include \"std/syscall.inc\"\n"
