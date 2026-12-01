@@ -9,7 +9,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.3.5"
+asmr_version_str:     .asciz "0.4.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -17,9 +17,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.3.5 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.4.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.3.5 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.4.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -27,9 +27,10 @@ str_help:
     .ascii "COMMANDS:\n"
     .ascii "  init <name> [--lib|--bin]   Scaffold a new assembly package (bin app or lib)\n"
     .ascii "  search [query]              Search [bin] tools & [lib] libraries in index\n"
-    .ascii "  add <lib>                   Add a library (kind=lib) to asmr.toml and sync\n"
-    .ascii "  sync                        Fetch, SHA-256 verify, and hardlink library deps\n"
-    .ascii "  build                       Assemble & link current project (-I .asmr/include)\n"
+    .ascii "  add <lib>[@ver]             Add or bump a library (kind=lib) in asmr.toml\n"
+    .ascii "  sync [--upgrade]            Restore deps strictly from asmr.lock (or resolve)\n"
+    .ascii "  upgrade [lib]               Upgrade deps within asmr.toml SemVer ranges\n"
+    .ascii "  build [--release] [--no-check] Zero-config incremental build -> build/<name>\n"
     .ascii "  run [args...]               Build & run current project's own binary (kind=bin)\n"
     .ascii "  x <tool> [args...]          Run a registry binary tool directly (like uvx; alias: exec)\n"
     .ascii "  install <tool>              Install a registry binary tool (kind=bin) into ~/.local/bin\n"
@@ -48,6 +49,7 @@ cmd_s_help2:          .asciz "-h"
 cmd_s_help3:          .asciz "help"
 cmd_s_init:           .asciz "init"
 cmd_s_search:         .asciz "search"
+cmd_s_upgrade:        .asciz "upgrade"
 cmd_s_add:            .asciz "add"
 cmd_s_sync:           .asciz "sync"
 cmd_s_build:          .asciz "build"
@@ -181,6 +183,12 @@ _start:
     jnz   .Ldo_sync
 
     movq  %r12, %rdi
+    leaq  cmd_s_upgrade(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_upgrade
+
+    movq  %r12, %rdi
     leaq  cmd_s_build(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -280,6 +288,12 @@ _start:
 
 .Ldo_sync:
     call  asmr_cmd_sync
+    movq  %rax, %rdi
+    movq  $ASMR_STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_upgrade:
+    call  asmr_cmd_upgrade
     movq  %rax, %rdi
     movq  $ASMR_STD_SYS_EXIT, %rax
     syscall

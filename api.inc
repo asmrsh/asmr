@@ -14,6 +14,7 @@
 .extern asmr_cmd_init                # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_search              # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_sync                # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern asmr_cmd_upgrade             # in: none | clobber: rax, rsi, rdi | ret: rax
 .extern asmr_cmd_add                 # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_build               # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_run                 # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
@@ -23,5 +24,9 @@
 .extern asmr_cmd_doctor              # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_update              # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_self_test           # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern asmr_semver_parse            # in: rdi | clobber: rax, rcx, rsi, r8, r9, r10 | ret: rax
+.extern asmr_semver_parse_range      # in: rdi, rsi, rdx | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern asmr_semver_in_range         # in: rdi, rsi, rdx | clobber: rax | ret: rax
+.extern asmr_resolve_and_sync        # in: rdi, rsi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 
 .endif
