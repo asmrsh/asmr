@@ -1,0 +1,17 @@
+name: CI (Self-Hosted Build & Test)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  self-hosted-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Stage-0 -> Stage-1 Self-Hosted Bootstrap via asmr-index
+        run: bash scripts/bootstrap.sh
+      - name: Run unit & E2E tests (self-hosted)
+        run: cargo test --verbose

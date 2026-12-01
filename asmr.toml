@@ -1,0 +1,22 @@
+[package]
+name = "asmr"
+version = "0.1.0"
+kind = "lib"
+include = "include"
+src = "src/asm"
+archive = "asmr_native"
+license = "MIT"
+repository = "LIghtJUNction/asmr"
+description = "Self-hosted native x86_64 assembly routines for the asmr package manager"
+
+[target]
+arch = ["x86_64"]
+abi = ["sysv"]
+os = ["linux"]
+assembler = ["gas"]
+
+[exports]
+prefix = "asmr"
+
+[dependencies]
+asmr-std = "^0.1"

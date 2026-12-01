@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build self-hosted release binary
+        run: bash scripts/bootstrap.sh
+      - name: Package release archive
+        run: |
+          tar -czf asmr-x86_64-unknown-linux-gnu.tar.gz -C target/release asmr
+          sha256sum asmr-x86_64-unknown-linux-gnu.tar.gz > asmr-x86_64-unknown-linux-gnu.tar.gz.sha256
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            asmr-x86_64-unknown-linux-gnu.tar.gz \
+            asmr-x86_64-unknown-linux-gnu.tar.gz.sha256 \
+            --title "asmr ${GITHUB_REF_NAME}" \
+            --generate-notes
