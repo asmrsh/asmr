@@ -18,6 +18,11 @@ jobs:
       - name: 3-Stage Self-Bootstrap & Reproducibility Check
         run: ./scripts/bootstrap.sh
       - name: Safety & Style Check
+        shell: bash
         run: |
-          asff check
-          asff format --check
+          # The Python payload uses .inc so changes invalidate incremental builds.
+          git ls-files -z -- '*.s' '*.inc' '*.asm' ':(exclude)include/asmr-docs.py.inc' |
+            while IFS= read -r -d '' path; do
+              asff check "./$path"
+              asff format --check "./$path"
+            done
