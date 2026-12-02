@@ -6,7 +6,7 @@
   "homepage": "https://asmrsh.github.io/asmr-index/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/asmrsh/asmr.git"
+    "url": "git+https://github.com/asmrsh/asmr.git"
   },
   "bugs": {
     "url": "https://github.com/asmrsh/asmr/issues"

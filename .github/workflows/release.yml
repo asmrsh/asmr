@@ -6,11 +6,13 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release-linux-x86_64:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,7 +43,9 @@ jobs:
   publish-pypi:
     needs: release-linux-x86_64
     runs-on: ubuntu-latest
+    environment: release
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -57,24 +61,17 @@ jobs:
             --binary build/asmr \
             --out-dir dist/pypi
       - name: Publish to PyPI (OIDC Trusted Publishing)
-        if: ${{ env.PYPI_API_TOKEN == '' }}
-        env:
-          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/pypi
-      - name: Publish to PyPI (API Token)
-        if: ${{ env.PYPI_API_TOKEN != '' }}
-        env:
-          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
           packages-dir: dist/pypi
 
   publish-cargo:
     needs: release-linux-x86_64
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -82,10 +79,7 @@ jobs:
         with:
           name: asmr-linux-x86_64
           path: build
-      - name: Stage & publish to crates.io
-        if: ${{ env.CARGO_REGISTRY_TOKEN != '' }}
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Stage Cargo package
         run: |
           chmod +x build/asmr
           VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' asmr.toml | head -n 1)"
@@ -94,26 +88,35 @@ jobs:
           install -m 755 build/asmr packaging/cargo/bin/asmr-linux-x86_64
           cp README.md packaging/cargo/README.md
           cp LICENSE packaging/cargo/LICENSE
-          cd packaging/cargo
-          cargo publish --allow-dirty
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish to crates.io
+        working-directory: packaging/cargo
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: cargo publish --allow-dirty
 
   publish-npm:
     needs: release-linux-x86_64
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+      - name: Install npm with trusted publishing support
+        run: npm install --global npm@11
       - uses: actions/download-artifact@v4
         with:
           name: asmr-linux-x86_64
           path: build
       - name: Stage & publish to npm
-        if: ${{ env.NODE_AUTH_TOKEN != '' }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           chmod +x build/asmr
           VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' asmr.toml | head -n 1)"
