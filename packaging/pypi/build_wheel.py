@@ -107,6 +107,7 @@ def build_wheel(repo_root: Path, binary: Path, out_dir: Path) -> Path:
     entry_points = (
         "[console_scripts]\n"
         f"asmr = {DIST_NAME}:main\n"
+        f"asmrsh = {DIST_NAME}:main\n"
         f"asmrx = {DIST_NAME}:main_x\n"
     ).encode("utf-8")
 

@@ -83,22 +83,28 @@ clasm = "^0.2"
 
 ---
 
-## Commands
+## Documentation
 
-| Command | Description |
-| --- | --- |
-| `asmr init <name> [--lib\|--bin]` | Scaffold a new pure-assembly package (`bin` executable or `lib` library) |
-| `asmr search [query]` | Search `[bin]` tools and `[lib]` libraries in the live sparse index |
-| `asmr add <lib>` | Add a library (`kind = "lib"`) to `asmr.toml` `[dependencies]` and sync |
-| `asmr sync` | Fetch shards, verify SHA-256 with `sha256`, hardlink into `.asmr/include/` |
-| `asmr build [--target T]` | Assemble `src/[T/]*.s` with target-aware `-I` paths and link (`-nostdlib -static`) or archive (`ar`) |
-| `asmr run [--target T] [args...]` | Build and run the **current project's** binary (`kind = "bin"`; auto-uses QEMU for cross targets) |
-| `asmr x <tool> [args...]` | Run a **registry binary tool** (`kind = "bin"`) directly without installing (like `uvx`; alias: `exec`, symlink: `asmrx`) |
-| `asmr install <tool>` | Verify and install a **registry binary tool** (`kind = "bin"`) into `~/.local/bin/<tool>` |
-| `asmr lint` | Check symbol namespace prefix rules |
-| `asmr doctor` | Verify local toolchain and live registry |
-| `asmr update [--check\|--force]` | Self-update `asmr` from `asmr-index` with SHA-256 verification & atomic rename |
-| `asmr self-test` | Verify all 5 pure-assembly library dependencies end-to-end |
+The [command and source reference](https://asmrsh.github.io/asmr/) is generated from the same help text, manifest and assembly sources as the CLI.
+
+```sh
+asmr docs                       # build/docs/index.html
+asmrsh docs --output out/docs   # same command via the package alias
+```
+
+The docs command uses Python 3.11+ and its standard library. Open the generated `index.html` directly or serve its directory as a static site.
+
+Use `#!` for an overview in the package entry file or another assembly module. Put `##` immediately before a public symbol, macro or constant to document it. In assembly that uses `//` comments, use `//!` and `///`. Exported labels and declarations in public headers appear automatically.
+
+```asm
+## Return the input byte in `rax`.
+.globl example_byte
+example_byte:
+    movzbl %dil, %eax
+    ret
+```
+
+To publish on GitHub Pages, add the [reusable docs workflow](https://github.com/asmrsh/docs-workflow).
 
 ---
 

@@ -101,6 +101,8 @@ sv_num_buf:       .space 32
 # ============================================================================
 # asmr_semver_parse(rdi=cstr) -> rax = packed u64: (major<<40)|(minor<<20)|patch
 # ============================================================================
+## Parse a semantic version from the NUL-terminated string in `rdi`.
+## Returns the packed version in `rax`: major << 40 | minor << 20 | patch.
 .globl asmr_semver_parse
 asmr_semver_parse:
     movq  %rdi, %rsi

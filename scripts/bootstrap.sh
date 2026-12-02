@@ -53,5 +53,6 @@ rm -f "$STAGE0" "$STAGE1"
 
 echo "==> [Verify] Pure-assembly static ELF binary (build/asmr, ${SIZE} bytes):"
 file build/asmr
+ln -sfn asmr build/asmrsh
 build/asmr --version
 build/asmr self-test

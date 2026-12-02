@@ -1,5 +1,7 @@
 # src/main.s — asmr v0.3.0 entry point & CLI router (100% pure x86_64 GAS, zero libc)
 # Powered by: std, clasm, sha256, toml, json
+#! Build, test, and distribute assembly packages with a self-hosted toolchain.
+#! Use `asmr docs` inside a project to generate its browsable source reference.
 
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -39,6 +41,7 @@ str_help:
     .ascii "  tree [--deps|--api]         Print dependency tree & live API register-contract map\n"
     .ascii "  dup [--min N] [dir...]      Scan assembly files for duplicate logic blocks\n"
     .ascii "  api [dir...]                Generate .inc interface header with register contracts\n"
+    .ascii "  docs [-o DIR]               Generate a static reference from assembly source\n"
     .ascii "  lint                        Check symbol namespace prefix rules\n"
     .ascii "  doctor                      Inspect local toolchain & live registry\n"
     .ascii "  update [--check] [--force]  Self-update asmr from asmr-index\n"
@@ -65,6 +68,7 @@ cmd_s_install:        .asciz "install"
 cmd_s_tree:           .asciz "tree"
 cmd_s_dup:            .asciz "dup"
 cmd_s_api:            .asciz "api"
+cmd_s_docs:           .asciz "docs"
 cmd_s_lint:           .asciz "lint"
 cmd_s_doctor:         .asciz "doctor"
 cmd_s_update:         .asciz "update"
@@ -255,6 +259,12 @@ _start:
     jnz   .Ldo_api
 
     movq  %r12, %rdi
+    leaq  cmd_s_docs(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_docs
+
+    movq  %r12, %rdi
     leaq  cmd_s_lint(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -376,6 +386,10 @@ _start:
     movq  %rax, %rdi
     movq  $STD_SYS_EXIT, %rax
     syscall
+
+.Ldo_docs:
+    call  asmr_cmd_docs
+    std_exit $1
 
 .Ldo_lint:
     call  asmr_cmd_lint

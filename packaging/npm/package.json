@@ -28,6 +28,7 @@
   ],
   "bin": {
     "asmr": "bin/asmr.js",
+    "asmrsh": "bin/asmr.js",
     "asmrx": "bin/asmrx.js"
   },
   "files": [
