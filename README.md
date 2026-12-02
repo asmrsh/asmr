@@ -109,6 +109,7 @@ clasm = "^0.2"
 - **Standard Library**: https://github.com/asmrsh/std
 - **CLI Framework**: https://github.com/asmrsh/clasm
 - **Crypto / Parsers**: [`sha256`](https://github.com/asmrsh/sha256) · [`toml`](https://github.com/asmrsh/toml) · [`json`](https://github.com/asmrsh/json)
+- **Tools**: [`amber`](https://github.com/asmrsh/amber) — single-slot terminal hibernation capsule (CRIU-backed, AUR: `yay -S amber-term`)
 
 ## License
 
