@@ -32,5 +32,7 @@
 .extern asmr_cmd_tree                # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_test                # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 .extern asmr_cmd_bench               # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern asmr_target_resolve          # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
+.extern asmr_target_doctor           # in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
 
 .endif

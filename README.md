@@ -91,14 +91,37 @@ clasm = "^0.2"
 | `asmr search [query]` | Search `[bin]` tools and `[lib]` libraries in the live sparse index |
 | `asmr add <lib>` | Add a library (`kind = "lib"`) to `asmr.toml` `[dependencies]` and sync |
 | `asmr sync` | Fetch shards, verify SHA-256 with `sha256`, hardlink into `.asmr/include/` |
-| `asmr build` | Assemble `src/*.s` with `-I .asmr/include` and link (`-nostdlib -static`) or archive (`ar`) |
-| `asmr run [args...]` | Build and run the **current project's** binary (`kind = "bin"`) |
+| `asmr build [--target T]` | Assemble `src/[T/]*.s` with target-aware `-I` paths and link (`-nostdlib -static`) or archive (`ar`) |
+| `asmr run [--target T] [args...]` | Build and run the **current project's** binary (`kind = "bin"`; auto-uses QEMU for cross targets) |
 | `asmr x <tool> [args...]` | Run a **registry binary tool** (`kind = "bin"`) directly without installing (like `uvx`; alias: `exec`, symlink: `asmrx`) |
 | `asmr install <tool>` | Verify and install a **registry binary tool** (`kind = "bin"`) into `~/.local/bin/<tool>` |
 | `asmr lint` | Check symbol namespace prefix rules |
 | `asmr doctor` | Verify local toolchain and live registry |
 | `asmr update [--check\|--force]` | Self-update `asmr` from `asmr-index` with SHA-256 verification & atomic rename |
 | `asmr self-test` | Verify all 5 pure-assembly library dependencies end-to-end |
+
+---
+
+## Cross-Compilation & Multi-Target Projects
+
+`asmr build` and `asmr run` support `--target <target>` (or `ASMR_TARGET=<target>`):
+
+- **Linux**: `x86_64-linux` (default), `aarch64-linux` (`arm64`), `riscv64-linux`
+- **macOS**: `aarch64-macos` (`arm64-macos`), `x86_64-macos`
+- **Windows**: `x86_64-windows`, `aarch64-windows`
+
+**Automatic target layout & toolchain selection:**
+- **Source resolution**: prefers `src/<arch>-<os>/` → `src/<arch>/` → `src/`.
+- **Include search order**: `include/<arch>-<os>`, `include/<arch>`, `include`, `.asmr/include/<arch>-<os>`, `.asmr/include/<arch>`, `.asmr/include`.
+- **Isolated outputs**: cross builds go to `build/<arch>-<os>/` (never clobbering native `build/`).
+- **Toolchains**: automatically uses GNU cross-binutils (`<arch>-linux-gnu-as/ld`) when installed, falling back to `clang -target ...` + `ld.lld` / `lld-link`.
+- **Run via QEMU**: `asmr run --target aarch64-linux` or `riscv64-linux` automatically executes the cross-compiled ELF with `qemu-aarch64` / `qemu-riscv64`.
+
+```sh
+asmr build --target aarch64-linux   # -> build/aarch64-linux/<name>
+asmr run   --target riscv64-linux   # cross-build + run via qemu-riscv64
+asmr doctor                         # inspect installed cross toolchains & QEMU
+```
 
 ---
 
