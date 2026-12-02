@@ -39,11 +39,11 @@ npm install -g asmrsh
 **Arch Linux (AUR):**
 
 ```sh
-# Prebuilt binary
-yay -S asmr-bin
+# Prebuilt binary (https://aur.archlinux.org/packages/asmr-bin)
+yay -S asmr-bin      # or: paru -S asmr-bin
 
-# Build from pure assembly source (3-stage self-hosting bootstrap)
-yay -S asmr-git
+# Build from pure assembly source — 3-stage self-hosting bootstrap (https://aur.archlinux.org/packages/asmr-git)
+yay -S asmr-git      # or: paru -S asmr-git
 ```
 
 Or bootstrap manually from pure assembly source (only requires GNU `as`, `ld`, `curl`, `tar`):
