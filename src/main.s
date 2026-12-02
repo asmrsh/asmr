@@ -11,7 +11,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.7.2"
+asmr_version_str:     .asciz "0.8.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -19,9 +19,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.7.2 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.8.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.7.2 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.8.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -34,6 +34,7 @@ str_help:
     .ascii "  upgrade [lib]               Upgrade deps within asmr.toml SemVer ranges\n"
     .ascii "  build [--target T] [--release] [--no-check] Incremental/cross build -> build/[T/]<name>\n"
     .ascii "  run [--target T] [args...]  Build & run current project's binary (uses QEMU for cross)\n"
+    .ascii "  task [name] [args...]       List or run [tasks] defined in asmr.toml (or `asmr <task>`)\n"
     .ascii "  test                        Build & run tests/run_test.sh or tests/test_*.s\n"
     .ascii "  bench [--iters N] [target]  Benchmark benches/bench_*.s or target (µs + RDTSC)\n"
     .ascii "  x <tool> [args...]          Run a registry binary tool directly (like uvx; alias: exec)\n"
@@ -43,6 +44,7 @@ str_help:
     .ascii "  api [dir...]                Generate .inc interface header with register contracts\n"
     .ascii "  docs [-o DIR]               Generate a static reference from assembly source\n"
     .ascii "  lint                        Check symbol namespace prefix rules\n"
+    .ascii "  yank [<pkg>@]<ver> [--undo] Yank (or unyank) a published version in asmr-index\n"
     .ascii "  doctor                      Inspect local toolchain & live registry\n"
     .ascii "  update [--check] [--force]  Self-update asmr from asmr-index\n"
     .ascii "  self-test                   Verify pure-asm stdlib, clasm, sha256, toml, json\n"
@@ -60,6 +62,7 @@ cmd_s_add:            .asciz "add"
 cmd_s_sync:           .asciz "sync"
 cmd_s_build:          .asciz "build"
 cmd_s_run:            .asciz "run"
+cmd_s_task:           .asciz "task"
 cmd_s_test:           .asciz "test"
 cmd_s_bench:          .asciz "bench"
 cmd_s_x:              .asciz "x"
@@ -70,6 +73,7 @@ cmd_s_dup:            .asciz "dup"
 cmd_s_api:            .asciz "api"
 cmd_s_docs:           .asciz "docs"
 cmd_s_lint:           .asciz "lint"
+cmd_s_yank:           .asciz "yank"
 cmd_s_doctor:         .asciz "doctor"
 cmd_s_update:         .asciz "update"
 cmd_s_selftest:       .asciz "self-test"
@@ -271,6 +275,18 @@ _start:
     jnz   .Ldo_lint
 
     movq  %r12, %rdi
+    leaq  cmd_s_yank(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_yank
+
+    movq  %r12, %rdi
+    leaq  cmd_s_task(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_task
+
+    movq  %r12, %rdi
     leaq  cmd_s_doctor(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -288,9 +304,22 @@ _start:
     testl %eax, %eax
     jnz   .Ldo_selftest
 
+    # Shorthand: check if argv[1] is a [tasks] entry in ./asmr.toml
+    movq  %r12, %rdi
+    call  asmr_try_run_task
+    cmpq  $0, %rax
+    jge   .Ldo_task_exit
+
     leaq  str_unknown_cmd(%rip), %rdi
     call  clasm_print_err
     std_exit $1
+
+.Ldo_task:
+    call  asmr_cmd_task
+.Ldo_task_exit:
+    movq  %rax, %rdi
+    movq  $STD_SYS_EXIT, %rax
+    syscall
 
 .Ldo_version:
     leaq  str_ver_out(%rip), %rdi
@@ -316,6 +345,12 @@ _start:
 
 .Ldo_add:
     call  asmr_cmd_add
+    movq  %rax, %rdi
+    movq  $STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_yank:
+    call  asmr_cmd_yank
     movq  %rax, %rdi
     movq  $STD_SYS_EXIT, %rax
     syscall

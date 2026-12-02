@@ -15,8 +15,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - name: Build self-hosted release binary
         run: bash scripts/bootstrap.sh
       - name: Package release archive
