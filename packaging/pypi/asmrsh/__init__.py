@@ -6,7 +6,7 @@ import stat
 import sys
 from pathlib import Path
 
-__version__ = "0.7.2"
+__version__ = "0.9.0"
 
 
 def _binary_path() -> Path:

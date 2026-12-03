@@ -48,15 +48,13 @@ sv_err_conflict2: .asciz "`: incompatible SemVer ranges (flat symbol space forbi
 sv_err_nomatch1:  .asciz "No compatible version found in index for `"
 sv_err_nomatch2:  .asciz "`"
 sv_err_cas:       .asciz "Failed to fetch/verify package in CAS"
-sv_ok_pre:        .asciz "  + "
-sv_ok_sp:         .asciz " "
-sv_ok_lock_tag:   .asciz " [locked]\n"
-sv_ok_res_tag:    .asciz " [resolved]\n"
-sv_ok_upg_tag:    .asciz " [upgraded]\n"
+sv_resolved_label:.asciz "Resolved: "
+sv_resolved_sep:  .asciz ", "
+sv_resolved_at:   .asciz "@"
+sv_resolved_end:  .asciz "\n"
 sv_sum_1:         .asciz "Synced "
 sv_sum_2:         .asciz " package(s) ("
 sv_sum_3:         .asciz " file(s) hardlinked, SHA-256 verified)"
-sv_sum_lock:      .asciz "Synced "
 sv_sum_lock2:     .asciz " package(s) strictly from asmr.lock ("
 
 .section .bss
@@ -479,7 +477,7 @@ sv_parse_json_deps:
     leaq  sv_dep_name(%rip), %rdi
     leaq  sv_dep_rng(%rip), %rsi
     call  sv_add_constraint
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lpjd_done
     jmp   .Lpjd_next_kv
 
@@ -645,7 +643,7 @@ sv_resolve_from_index:
 
     leaq  sv_url_buf(%rip), %rdi
     call  asmr_http_get
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lsri_fail
 
     leaq  asmr_http_buf(%rip), %r13
@@ -811,7 +809,7 @@ sv_hardlink_dir:
     movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
     xorq  %rdx, %rdx
     syscall
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lshd_zero
     movq  %rax, %r14            # fd
 
@@ -825,7 +823,7 @@ sv_hardlink_dir:
     leaq  sv_dent_buf(%rip), %rsi
     movq  $8192, %rdx
     syscall
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lshd_close
     movq  %rax, %rbx            # nread
     xorq  %rcx, %rcx            # off
@@ -919,7 +917,7 @@ asmr_resolve_and_sync:
     leaq  sv_toml_buf(%rip), %rsi
     movq  $65535, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lras_nomanifest
 
     # 2. Read existing asmr.lock if present
@@ -927,7 +925,7 @@ asmr_resolve_and_sync:
     leaq  sv_lock_buf(%rip), %rsi
     movq  $65535, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lras_no_lock
     movq  $1, sv_has_lock(%rip)
     jmp   .Lras_collect
@@ -998,7 +996,7 @@ asmr_resolve_and_sync:
     call  mem_strcpy
 
     call  asmr_ensure_cas_extracted
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lras_err_cas
 
     # Hardlink <ext>/include/<pkg>/* -> .asmr/include/<pkg>/*
@@ -1042,37 +1040,6 @@ asmr_resolve_and_sync:
     leaq  sv_dot_asmr_lib(%rip), %rsi
     call  sv_hardlink_dir
     addq  %rax, sv_total_files(%rip)
-
-    # Print status line: "  + <name> <vers> [locked|resolved|upgraded]\n"
-    leaq  sv_ok_pre(%rip), %rdi
-    call  std_print
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rdi
-    addq  %rax, %rdi
-    call  std_print
-    leaq  sv_ok_sp(%rip), %rdi
-    call  std_print
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_vers(%rip), %rdi
-    addq  %rax, %rdi
-    call  std_print
-
-    leaq  sv_pkg_resolved(%rip), %rcx
-    cmpq  $1, (%rcx,%rbx,8)
-    je    .Lras_tag_lock
-    cmpq  $1, sv_mode(%rip)
-    je    .Lras_tag_upg
-    leaq  sv_ok_res_tag(%rip), %rdi
-    jmp   .Lras_tag_pr
-.Lras_tag_lock:
-    leaq  sv_ok_lock_tag(%rip), %rdi
-    jmp   .Lras_tag_pr
-.Lras_tag_upg:
-    leaq  sv_ok_upg_tag(%rip), %rdi
-.Lras_tag_pr:
-    call  std_print
 
     incq  %rbx
     jmp   .Lras_mat
@@ -1153,6 +1120,43 @@ asmr_resolve_and_sync:
     jmp   .Lras_wl_loop
 
 .Lras_summary:
+    # Report indexed versions together. Locked packages already count in the total.
+    xorl  %ebx, %ebx
+    xorl  %r12d, %r12d
+.Lras_versions:
+    cmpq  sv_pkg_cnt(%rip), %rbx
+    jae   .Lras_versions_end
+    leaq  sv_pkg_resolved(%rip), %rcx
+    cmpq  $2, (%rcx,%rbx,8)
+    jne   .Lras_versions_next
+    leaq  sv_resolved_label(%rip), %rdi
+    testl %r12d, %r12d
+    jz    .Lras_version_print
+    leaq  sv_resolved_sep(%rip), %rdi
+.Lras_version_print:
+    call  std_print
+    movq  %rbx, %rax
+    shlq  $6, %rax
+    leaq  sv_pkg_names(%rip), %rdi
+    addq  %rax, %rdi
+    call  std_print
+    leaq  sv_resolved_at(%rip), %rdi
+    call  std_print
+    movq  %rbx, %rax
+    shlq  $6, %rax
+    leaq  sv_pkg_vers(%rip), %rdi
+    addq  %rax, %rdi
+    call  std_print
+    movl  $1, %r12d
+.Lras_versions_next:
+    incq  %rbx
+    jmp   .Lras_versions
+.Lras_versions_end:
+    testl %r12d, %r12d
+    jz    .Lras_totals
+    leaq  sv_resolved_end(%rip), %rdi
+    call  std_print
+.Lras_totals:
     leaq  sv_msg_buf(%rip), %rdi
     leaq  sv_sum_1(%rip), %rsi
     call  mem_strcpy

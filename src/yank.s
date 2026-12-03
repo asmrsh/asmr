@@ -191,7 +191,7 @@ asmr_cmd_yank:
     # Copy pkg [rbx..r12) -> yk_pkg, ver (r12+1..) -> yk_ver
     movq  %r12, %rdx
     subq  %rbx, %rdx
-    cmpq  $0, %rdx
+    testq %rdx, %rdx
     jle   .Lyk_usage
     cmpq  $127, %rdx
     jge   .Lyk_usage
@@ -214,7 +214,7 @@ asmr_cmd_yank:
     leaq  yk_toml_buf(%rip), %rsi
     movq  $16383, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lyk_err_toml
     leaq  yk_toml_buf(%rip), %rdi
     leaq  yk_sec_pkg(%rip), %rsi
@@ -247,7 +247,7 @@ asmr_cmd_yank:
 
     leaq  yk_url(%rip), %rdi
     call  asmr_http_get
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lyk_fail_ret
     movq  %rax, %r15           # http body len
 

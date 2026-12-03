@@ -77,10 +77,19 @@ tgt_str_dep_inc_sl:   .asciz ".asmr/include/"
 tgt_err_unknown:      .asciz "unsupported --target (expected: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows)"
 tgt_err_no_as:        .asciz "cross-assembler not found (install clang or <arch>-linux-gnu-as)"
 tgt_err_no_ld:        .asciz "cross-linker not found (install lld/clang or <arch>-linux-gnu-ld)"
-tgt_doc_cross_hdr:    .asciz "  • cross-compile toolchains:\n"
-tgt_doc_ok_pfx:       .asciz "      ✓ "
+tgt_doc_cross_hdr:    .asciz "Cross: "
+tgt_doc_comma:        .asciz ", "
 tgt_doc_nl:           .asciz "\n"
-tgt_doc_none:         .asciz "      (none installed — install clang + lld or <arch>-linux-gnu-binutils + qemu-user)\n"
+tgt_doc_none:         .asciz "none installed (clang + lld or <arch>-linux-gnu-binutils + qemu-user)"
+
+.align 4
+tgt_doc_paths:
+    .long tgt_path_clang - tgt_doc_paths, tgt_path_lld - tgt_doc_paths
+    .long tgt_path_lld_link - tgt_doc_paths
+    .long tgt_path_a64_as - tgt_doc_paths, tgt_path_a64_ld - tgt_doc_paths
+    .long tgt_path_rv64_as - tgt_doc_paths, tgt_path_rv64_ld - tgt_doc_paths
+    .long tgt_path_qemu_a64 - tgt_doc_paths, tgt_path_qemu_rv64 - tgt_doc_paths
+tgt_doc_paths_end:
 
 .section .bss
 .globl asmr_target_arch
@@ -665,69 +674,51 @@ asmr_target_resolve:
     popq  %r12
     ret
 
-# Helper for doctor: rdi = path -> prints "      ✓ <path>\n" if exists; rax = 1 if found else 0
-tgt_doc_probe:
-    pushq %r13
-    movq  %rdi, %r13
-    call  std_file_exists
-    testl %eax, %eax
-    jz    1f
-    leaq  tgt_doc_ok_pfx(%rip), %rdi
-    call  std_print
-    movq  %r13, %rdi
-    call  std_print
-    leaq  tgt_doc_nl(%rip), %rdi
-    call  std_print
-    movq  $1, %rax
-    jmp   2f
-1:
-    xorq  %rax, %rax
-2:
-    popq  %r13
-    ret
-
-# ============================================================================
 # asmr_target_doctor() — Print available cross-compilation toolchains & QEMU
-# ============================================================================
 .globl asmr_target_doctor
 asmr_target_doctor:
+    pushq %rbx
     pushq %r12
-    xorq  %r12, %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
     leaq  tgt_doc_cross_hdr(%rip), %rdi
     call  std_print
+    leaq  tgt_doc_paths(%rip), %r12
+    leaq  tgt_doc_paths_end(%rip), %r13
+    movq  %r12, %r14
+    xorl  %ebx, %ebx
+.Ltgt_doc_tool:
+    cmpq  %r13, %r14
+    jae   .Ltgt_doc_end
+    movslq (%r14), %r15
+    addq  %r12, %r15
+    addq  $4, %r14
+    movq  %r15, %rdi
+    call  std_file_exists
+    testl %eax, %eax
+    jz    .Ltgt_doc_tool
+    testl %ebx, %ebx
+    jz    .Ltgt_doc_print
+    leaq  tgt_doc_comma(%rip), %rdi
+    call  std_print
+.Ltgt_doc_print:
+    movl  $1, %ebx
+    movq  %r15, %rdi
+    call  std_print
+    jmp   .Ltgt_doc_tool
 
-    leaq  tgt_path_clang(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_lld(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_lld_link(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_a64_as(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_a64_ld(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_rv64_as(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_rv64_ld(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_qemu_a64(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-    leaq  tgt_path_qemu_rv64(%rip), %rdi
-    call  tgt_doc_probe
-    addq  %rax, %r12
-
-    testq %r12, %r12
-    jnz   1f
+.Ltgt_doc_end:
+    testl %ebx, %ebx
+    jnz   .Ltgt_doc_newline
     leaq  tgt_doc_none(%rip), %rdi
     call  std_print
-1:
+.Ltgt_doc_newline:
+    leaq  tgt_doc_nl(%rip), %rdi
+    call  std_print
+    popq  %r15
+    popq  %r14
+    popq  %r13
     popq  %r12
+    popq  %rbx
     ret

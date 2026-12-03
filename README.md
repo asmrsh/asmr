@@ -83,6 +83,22 @@ clasm = "^0.2"
 
 ---
 
+## Tool Management (`install`, `update`, `uninstall`)
+
+```sh
+asmr install asff                   # install latest non-yanked binary tool to ~/.local/bin
+asmr install asff@0.6.0             # install a specific version (or --version 0.6.0)
+asmr update                         # self-update asmr to latest
+asmr update --all                   # update all installed tools and asmr itself
+asmr update asff                    # update a specific installed tool to latest
+asmr update asff@0.6.0              # update/switch a tool to a specific version
+asmr update @0.9.0                  # update/switch asmr itself to a specific version
+asmr update --all --check           # check for available updates without installing
+asmr uninstall asff                 # remove an installed tool from ~/.local/bin (alias: remove)
+```
+
+---
+
 ## Documentation
 
 The [command and source reference](https://asmrsh.github.io/asmr/) is generated from the same help text, manifest and assembly sources as the CLI.

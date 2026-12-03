@@ -180,7 +180,7 @@ asmr_cmd_task:
     leaq  tsk_toml_buf(%rip), %rsi
     movq  $32767, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ltsk_no_toml
     leaq  tsk_toml_buf(%rip), %rcx
     movb  $0, (%rcx,%rax,1)
@@ -264,7 +264,7 @@ asmr_try_run_task:
     leaq  tsk_toml_buf(%rip), %rsi
     movq  $32767, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ltrt_none
     leaq  tsk_toml_buf(%rip), %rcx
     movb  $0, (%rcx,%rax,1)

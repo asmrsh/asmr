@@ -11,7 +11,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.8.0"
+asmr_version_str:     .asciz "0.9.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -19,9 +19,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.8.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.9.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.8.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.9.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -35,18 +35,19 @@ str_help:
     .ascii "  build [--target T] [--release] [--no-check] Incremental/cross build -> build/[T/]<name>\n"
     .ascii "  run [--target T] [args...]  Build & run current project's binary (uses QEMU for cross)\n"
     .ascii "  task [name] [args...]       List or run [tasks] defined in asmr.toml (or `asmr <task>`)\n"
-    .ascii "  test                        Build & run tests/run_test.sh or tests/test_*.s\n"
+    .ascii "  test                        Run project tests and report failures and totals\n"
     .ascii "  bench [--iters N] [target]  Benchmark benches/bench_*.s or target (µs + RDTSC)\n"
     .ascii "  x <tool> [args...]          Run a registry binary tool directly (like uvx; alias: exec)\n"
-    .ascii "  install <tool>              Install a registry binary tool (kind=bin) into ~/.local/bin\n"
+    .ascii "  install <tool>[@ver]        Install a registry binary tool (kind=bin) into ~/.local/bin\n"
+    .ascii "  uninstall <tool> [...]      Uninstall installed binary tool(s) from ~/.local/bin\n"
     .ascii "  tree [--deps|--api]         Print dependency tree & live API register-contract map\n"
-    .ascii "  dup [--min N] [dir...]      Scan assembly files for duplicate logic blocks\n"
+    .ascii "  dup [--min N] [--verbose] [dir...] Group duplicate blocks (verbose lists every match)\n"
     .ascii "  api [dir...]                Generate .inc interface header with register contracts\n"
     .ascii "  docs [-o DIR]               Generate a static reference from assembly source\n"
     .ascii "  lint                        Check symbol namespace prefix rules\n"
     .ascii "  yank [<pkg>@]<ver> [--undo] Yank (or unyank) a published version in asmr-index\n"
     .ascii "  doctor                      Inspect local toolchain & live registry\n"
-    .ascii "  update [--check] [--force]  Self-update asmr from asmr-index\n"
+    .ascii "  update [tool[@ver]|--all] [--version V] [--check] [--force] Update self, tool, or all\n"
     .ascii "  self-test                   Verify pure-asm stdlib, clasm, sha256, toml, json\n"
     .asciz "  --version | --help          Show version or help\n"
 
@@ -68,6 +69,8 @@ cmd_s_bench:          .asciz "bench"
 cmd_s_x:              .asciz "x"
 cmd_s_exec:           .asciz "exec"
 cmd_s_install:        .asciz "install"
+cmd_s_uninstall:      .asciz "uninstall"
+cmd_s_remove:         .asciz "remove"
 cmd_s_tree:           .asciz "tree"
 cmd_s_dup:            .asciz "dup"
 cmd_s_api:            .asciz "api"
@@ -245,6 +248,18 @@ _start:
     jnz   .Ldo_install
 
     movq  %r12, %rdi
+    leaq  cmd_s_uninstall(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_uninstall
+
+    movq  %r12, %rdi
+    leaq  cmd_s_remove(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_uninstall
+
+    movq  %r12, %rdi
     leaq  cmd_s_tree(%rip), %rsi
     call  clasm_streq
     testl %eax, %eax
@@ -307,7 +322,7 @@ _start:
     # Shorthand: check if argv[1] is a [tasks] entry in ./asmr.toml
     movq  %r12, %rdi
     call  asmr_try_run_task
-    cmpq  $0, %rax
+    testq %rax, %rax
     jge   .Ldo_task_exit
 
     leaq  str_unknown_cmd(%rip), %rdi
@@ -400,6 +415,12 @@ _start:
 
 .Ldo_install:
     call  asmr_cmd_install
+    movq  %rax, %rdi
+    movq  $STD_SYS_EXIT, %rax
+    syscall
+
+.Ldo_uninstall:
+    call  asmr_cmd_uninstall
     movq  %rax, %rdi
     movq  $STD_SYS_EXIT, %rax
     syscall

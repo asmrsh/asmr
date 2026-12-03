@@ -1,44 +1,38 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
-# Uses: std (syscall, mem, io, hash), clasm (ansi)
+# Uses: std (mem, io, hash)
 
-.include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
 .include "std/hash.inc"
-.include "clasm/ansi.inc"
 
 .equ DUP_MAX_FILES,     256
 .equ DUP_MAX_INSNS,     16384
 .equ DUP_HT_SIZE,       32768
 .equ DUP_HT_MASK,       32767
 .equ DUP_FILE_BUF_CAP,  262144
+.equ DUP_PAIR_EXAMPLES, 5
+.equ DUP_EXAMPLE_SIZE,  12
+.equ DUP_PAIR_SIZE,     8 + DUP_PAIR_EXAMPLES * DUP_EXAMPLE_SIZE
 
 .section .rodata
 dup_str_dot:       .asciz "."
-dup_str_dotdot:    .asciz ".."
-dup_str_slash:     .asciz "/"
-dup_str_skip_git:  .asciz ".git"
-dup_str_skip_asmr: .asciz ".asmr"
-dup_str_skip_ag:   .asciz ".agents"
-dup_str_skip_tgt:  .asciz "target"
-dup_str_ext_s:     .asciz ".s"
-dup_str_ext_inc:   .asciz ".inc"
 dup_flag_min:      .asciz "--min"
-dup_ansi_yellow:   .asciz "\033[1;33m"
-dup_ansi_reset:    .asciz "\033[0m"
-dup_str_hdr:       .asciz "  DUP  "
+dup_flag_verbose:  .asciz "--verbose"
+dup_str_arrow:     .asciz " ↔ "
 dup_str_colon:     .asciz ":"
-dup_str_arrow:     .asciz "  <->  "
-dup_str_lparen:    .asciz "  ("
-dup_str_insns:     .asciz " insns)\n"
-dup_str_prev1:     .asciz "       | "
+dup_str_items:     .asciz ": "
+dup_str_comma:     .asciz ", "
+dup_str_lparen:    .asciz " ("
+dup_str_insns:     .asciz " insns)"
+dup_str_more:      .asciz ", +"
+dup_str_more_end:  .asciz " more"
+dup_str_preview:   .asciz " | "
 dup_str_semi:      .asciz " ; "
 dup_str_nl:        .asciz "\n"
-dup_str_sum1:      .asciz "Scanned "
-dup_str_sum2:      .asciz " file(s) ("
-dup_str_sum3:      .asciz " insns, min="
-dup_str_sum4:      .asciz ") — "
-dup_str_sum5:      .asciz " duplicate logic block(s) found"
+dup_str_sum1:      .asciz " duplicate blocks ("
+dup_str_sum2:      .asciz " files, "
+dup_str_sum3:      .asciz " insns, min "
+dup_str_sum4:      .asciz ")\n"
 
 .section .bss
 dup_min_win:       .space 8
@@ -55,7 +49,9 @@ dup_ht_idx:        .space DUP_HT_SIZE * 4
 dup_file_buf:      .space DUP_FILE_BUF_CAP
 dup_norm_buf:      .space 256
 dup_num_buf:       .space 32
-dup_msg_buf:       .space 512
+dup_verbose:       .space 8
+# Per file pair: total matches, then up to five {line A, line B, length} examples.
+dup_pairs:         .space DUP_MAX_FILES * DUP_MAX_FILES * DUP_PAIR_SIZE
 
 .text
 
@@ -301,7 +297,7 @@ dup_ingest_file:
     leaq  dup_file_buf(%rip), %rsi
     movq  $DUP_FILE_BUF_CAP - 1, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ldif_ret
 
     incq  dup_file_cnt(%rip)
@@ -403,7 +399,76 @@ dup_window_hash:
 .Ldwh_ret:
     ret
 
-# Helper: dup_report_match(rdi=idxA, rsi=idxB, rdx=len)
+# rdi = integer
+dup_print_u64:
+    subq  $8, %rsp
+    leaq  dup_num_buf(%rip), %rsi
+    call  std_u64_to_dec
+    leaq  dup_num_buf(%rip), %rdi
+    addq  $8, %rsp
+    jmp   std_print
+
+# rdi = file index
+dup_print_path:
+    shlq  $8, %rdi
+    leaq  dup_file_paths(%rip), %rax
+    addq  %rax, %rdi
+    jmp   std_print
+
+# rdi = instruction index
+dup_print_location:
+    pushq %r12
+    movq  %rdi, %r12
+    leaq  dup_insn_file(%rip), %rcx
+    movl  (%rcx,%r12,4), %edi
+    call  dup_print_path
+    leaq  dup_str_colon(%rip), %rdi
+    call  std_print
+    leaq  dup_insn_line(%rip), %rcx
+    movl  (%rcx,%r12,4), %edi
+    popq  %r12
+    jmp   dup_print_u64
+
+# rdi = match length
+dup_print_length:
+    pushq %r12
+    movq  %rdi, %r12
+    leaq  dup_str_lparen(%rip), %rdi
+    call  std_print
+    movq  %r12, %rdi
+    call  dup_print_u64
+    leaq  dup_str_insns(%rip), %rdi
+    popq  %r12
+    jmp   std_print
+
+# rdi = earlier instruction index, rsi = later index, rdx = length
+dup_record_match:
+    cmpq  $0, dup_verbose(%rip)
+    jne   dup_report_match
+
+    leaq  dup_insn_file(%rip), %rcx
+    movl  (%rcx,%rsi,4), %eax
+    imulq $DUP_MAX_FILES, %rax, %rax
+    movl  (%rcx,%rdi,4), %r8d
+    addq  %r8, %rax
+    imulq $DUP_PAIR_SIZE, %rax, %rax
+    leaq  dup_pairs(%rip), %r8
+    addq  %rax, %r8
+    movq  (%r8), %rax
+    incq  (%r8)
+    cmpq  $DUP_PAIR_EXAMPLES, %rax
+    jae   .Ldrm_done
+
+    leaq  dup_insn_line(%rip), %rcx
+    movl  (%rcx,%rdi,4), %edi
+    movl  (%rcx,%rsi,4), %esi
+    imulq $DUP_EXAMPLE_SIZE, %rax, %rax
+    movl  %edi, 8(%r8,%rax)
+    movl  %esi, 12(%r8,%rax)
+    movl  %edx, 16(%r8,%rax)
+.Ldrm_done:
+    ret
+
 dup_report_match:
     pushq %r12
     pushq %r13
@@ -412,79 +477,24 @@ dup_report_match:
     movq  %rsi, %r13
     movq  %rdx, %r14
 
-    # Yellow "  DUP  "
-    leaq  dup_ansi_yellow(%rip), %rdi
-    call  std_print
-    leaq  dup_str_hdr(%rip), %rdi
-    call  std_print
-    leaq  dup_ansi_reset(%rip), %rdi
-    call  std_print
-
-    # fileA:lineA
-    leaq  dup_insn_file(%rip), %rcx
-    movl  (%rcx,%r12,4), %eax
-    shlq  $8, %rax
-    leaq  dup_file_paths(%rip), %rdi
-    addq  %rax, %rdi
-    call  std_print
-
-    leaq  dup_str_colon(%rip), %rdi
-    call  std_print
-
-    leaq  dup_insn_line(%rip), %rcx
-    movl  (%rcx,%r12,4), %edi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    leaq  dup_num_buf(%rip), %rdi
-    call  std_print
-
-    # "  <->  "
+    call  dup_print_location
     leaq  dup_str_arrow(%rip), %rdi
     call  std_print
-
-    # fileB:lineB
-    leaq  dup_insn_file(%rip), %rcx
-    movl  (%rcx,%r13,4), %eax
-    shlq  $8, %rax
-    leaq  dup_file_paths(%rip), %rdi
-    addq  %rax, %rdi
-    call  std_print
-
-    leaq  dup_str_colon(%rip), %rdi
-    call  std_print
-
-    leaq  dup_insn_line(%rip), %rcx
-    movl  (%rcx,%r13,4), %edi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    leaq  dup_num_buf(%rip), %rdi
-    call  std_print
-
-    # "  (<len> insns)\n"
-    leaq  dup_str_lparen(%rip), %rdi
-    call  std_print
+    movq  %r13, %rdi
+    call  dup_print_location
     movq  %r14, %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    leaq  dup_num_buf(%rip), %rdi
-    call  std_print
-    leaq  dup_str_insns(%rip), %rdi
-    call  std_print
+    call  dup_print_length
 
-    # Preview first 2 normalized instructions
-    leaq  dup_str_prev1(%rip), %rdi
+    shlq  $6, %r12
+    leaq  dup_insn_text(%rip), %r13
+    addq  %r12, %r13
+    leaq  dup_str_preview(%rip), %rdi
     call  std_print
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  dup_insn_text(%rip), %rdi
-    addq  %rax, %rdi
+    movq  %r13, %rdi
     call  std_print
     leaq  dup_str_semi(%rip), %rdi
     call  std_print
-    leaq  1(%r12), %rax
-    shlq  $6, %rax
-    leaq  dup_insn_text(%rip), %rdi
-    addq  %rax, %rdi
+    leaq  64(%r13), %rdi
     call  std_print
     leaq  dup_str_nl(%rip), %rdi
     call  std_print
@@ -494,9 +504,88 @@ dup_report_match:
     popq  %r12
     ret
 
-# ============================================================================
-# asmr dup [--min N] [dir1 dir2 ...]
-# ============================================================================
+# Print one line per file pair, in scan order.
+dup_print_pairs:
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    leaq  dup_pairs(%rip), %r14
+    xorl  %r12d, %r12d          # later file
+.Ldpp_file:
+    cmpq  dup_file_cnt(%rip), %r12
+    jae   .Ldpp_done
+    xorl  %r13d, %r13d          # earlier file
+.Ldpp_pair:
+    imulq $DUP_MAX_FILES, %r12, %rax
+    addq  %r13, %rax
+    imulq $DUP_PAIR_SIZE, %rax, %rax
+    leaq  (%r14,%rax), %rbx
+    cmpq  $0, (%rbx)
+    je    .Ldpp_next
+
+    movq  %r13, %rdi
+    call  dup_print_path
+    cmpq  %r12, %r13
+    je    .Ldpp_locations
+    leaq  dup_str_arrow(%rip), %rdi
+    call  std_print
+    movq  %r12, %rdi
+    call  dup_print_path
+
+.Ldpp_locations:
+    leaq  dup_str_items(%rip), %rdi
+    call  std_print
+    xorl  %r15d, %r15d
+.Ldpp_example:
+    imulq $DUP_EXAMPLE_SIZE, %r15, %rax
+    movl  8(%rbx,%rax), %edi
+    call  dup_print_u64
+    leaq  dup_str_arrow(%rip), %rdi
+    call  std_print
+    imulq $DUP_EXAMPLE_SIZE, %r15, %rax
+    movl  12(%rbx,%rax), %edi
+    call  dup_print_u64
+    imulq $DUP_EXAMPLE_SIZE, %r15, %rax
+    movl  16(%rbx,%rax), %edi
+    call  dup_print_length
+    incq  %r15
+    cmpq  (%rbx), %r15
+    jae   .Ldpp_newline
+    cmpq  $DUP_PAIR_EXAMPLES, %r15
+    jae   .Ldpp_more
+    leaq  dup_str_comma(%rip), %rdi
+    call  std_print
+    jmp   .Ldpp_example
+
+.Ldpp_more:
+    leaq  dup_str_more(%rip), %rdi
+    call  std_print
+    movq  (%rbx), %rdi
+    subq  %r15, %rdi
+    call  dup_print_u64
+    leaq  dup_str_more_end(%rip), %rdi
+    call  std_print
+
+.Ldpp_newline:
+    leaq  dup_str_nl(%rip), %rdi
+    call  std_print
+.Ldpp_next:
+    incq  %r13
+    cmpq  %r12, %r13
+    jbe   .Ldpp_pair
+    incq  %r12
+    jmp   .Ldpp_file
+.Ldpp_done:
+    popq  %r15
+    popq  %r14
+    popq  %r13
+    popq  %r12
+    popq  %rbx
+    ret
+
+# asmr dup [--min N] [--verbose] [dir...]
 .globl asmr_cmd_dup
 asmr_cmd_dup:
     pushq %rbx
@@ -527,6 +616,16 @@ asmr_cmd_dup:
     movq  asmr_g_argv(%rip), %rax
     movq  (%rax,%r12,8), %r14
 
+    movq  %r14, %rdi
+    leaq  dup_flag_verbose(%rip), %rsi
+    call  std_streq
+    testl %eax, %eax
+    jz    .Ldcd_arg_min
+    movq  $1, dup_verbose(%rip)
+    incq  %r12
+    jmp   .Ldcd_arg
+
+.Ldcd_arg_min:
     movq  %r14, %rdi
     leaq  dup_flag_min(%rip), %rsi
     call  std_streq
@@ -693,63 +792,33 @@ asmr_cmd_dup:
     movq  %r8, %rdi
     movq  %r12, %rsi
     movq  %rcx, %rdx
-    call  dup_report_match
+    call  dup_record_match
 
 .Ldcd_win_next:
     incq  %r12
     jmp   .Ldcd_win_loop
 
 .Ldcd_summary:
-    leaq  dup_msg_buf(%rip), %rdi
-    leaq  dup_str_sum1(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %r12
-
-    movq  dup_file_cnt(%rip), %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    movq  %r12, %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  dup_str_sum2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %r12
-
-    movq  dup_insn_cnt(%rip), %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    movq  %r12, %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  dup_str_sum3(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %r12
-
-    movq  dup_min_win(%rip), %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    movq  %r12, %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  dup_str_sum4(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %r12
-
+    cmpq  $0, dup_verbose(%rip)
+    jne   .Ldcd_totals
+    call  dup_print_pairs
+.Ldcd_totals:
     movq  dup_found_cnt(%rip), %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
-    movq  %r12, %rdi
-    leaq  dup_num_buf(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  dup_str_sum5(%rip), %rsi
-    call  std_strcpy
-
-    leaq  dup_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    call  dup_print_u64
+    leaq  dup_str_sum1(%rip), %rdi
+    call  std_print
+    movq  dup_file_cnt(%rip), %rdi
+    call  dup_print_u64
+    leaq  dup_str_sum2(%rip), %rdi
+    call  std_print
+    movq  dup_insn_cnt(%rip), %rdi
+    call  dup_print_u64
+    leaq  dup_str_sum3(%rip), %rdi
+    call  std_print
+    movq  dup_min_win(%rip), %rdi
+    call  dup_print_u64
+    leaq  dup_str_sum4(%rip), %rdi
+    call  std_print
 
     xorq  %rax, %rax
     popq  %r15

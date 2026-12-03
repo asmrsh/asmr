@@ -263,7 +263,7 @@ api_scan_regs_in_str:
     jne   .Lasr_next
     leaq  1(%r12), %rdi
     call  api_parse_reg
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lasr_next
     movq  $1, %rdx
     movq  %rax, %rcx
@@ -624,7 +624,7 @@ api_analyze_insn:
 .Laai_is_push:
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Laai_done
     movq  $1, %rdx
     movq  %rax, %rcx
@@ -652,7 +652,7 @@ api_analyze_insn:
 .Laai_is_pop:
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Laai_done
     movq  $1, %rdx
     movq  %rax, %rcx
@@ -715,7 +715,7 @@ api_analyze_insn:
 .Laai_try_zero:
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Laai_general
     movq  %rax, %r14
     leaq  api_op2_buf(%rip), %rdi
@@ -750,7 +750,7 @@ api_analyze_insn:
 
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Laai_done
     movq  $1, %rdx
     movq  %rax, %rcx
@@ -810,7 +810,7 @@ api_analyze_insn:
     # Check if op2 is a direct register or memory operand
     leaq  api_op2_buf(%rip), %rdi
     call  api_is_direct_reg
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Laai_op2_mem
     movq  %rax, %r14     # dst reg index
 
@@ -911,7 +911,7 @@ api_scan_file:
     leaq  api_file_buf(%rip), %rsi
     movq  $API_FILE_BUF_CAP - 1, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lasf_ret
 
     movq  $1, api_in_text(%rip)

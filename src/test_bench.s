@@ -14,6 +14,7 @@
 .equ TB_SYS_CLOCK_GETTIME, 228
 .equ TB_CLOCK_MONOTONIC,   1
 .equ TB_SYS_GETDENTS64,    217
+.equ TB_F_DUPFD_CLOEXEC,   1030
 
 .section .rodata
 tb_run_test_sh:   .asciz "tests/run_test.sh"
@@ -42,26 +43,24 @@ tb_arg_o:         .asciz "-o"
 tb_flag_iters:    .asciz "--iters"
 tb_flag_n:        .asciz "-n"
 tb_flag_ver:      .asciz "--version"
+tb_devnull:       .asciz "/dev/null"
 
-tb_str_pass:      .asciz "  ✓ PASS "
 tb_str_fail:      .asciz "  ✗ FAIL "
 tb_str_lparen:    .asciz " ("
 tb_str_ms_end:    .asciz " ms)\n"
-tb_str_us_end:    .asciz " µs)\n"
-tb_str_exit:      .asciz "exit "
-tb_str_comma:     .asciz ", "
+tb_str_exit:      .asciz " (exit "
+tb_str_exit_end:  .asciz ")\n"
 tb_str_no_tests:  .asciz "asmr test: no tests/run_test.sh or tests/test_*.s found\n"
 tb_str_no_bench:  .asciz "asmr bench: no benches/bench_*.s or runnable target found\n"
 tb_str_sum_1:     .asciz "Tests: "
 tb_str_sum_2:     .asciz " passed, "
 tb_str_sum_3:     .asciz " failed ("
 
-tb_str_b_hdr:     .asciz "asmr bench — "
-tb_str_b_iters:   .asciz " iters)\n"
-tb_str_b_min:     .asciz "  min: "
-tb_str_b_avg:     .asciz " µs   avg: "
-tb_str_b_max:     .asciz " µs   max: "
-tb_str_b_cyc:     .asciz " µs   avg_cycles: "
+tb_str_b_iters:   .asciz " iters):"
+tb_str_b_min:     .asciz " min "
+tb_str_b_avg:     .asciz " µs, avg "
+tb_str_b_max:     .asciz " µs, max "
+tb_str_b_cyc:     .asciz " µs, avg cycles "
 tb_str_nl:        .asciz "\n"
 tb_str_slash:     .asciz "/"
 tb_str_build_obj: .asciz "build/obj/"
@@ -110,43 +109,33 @@ tb_rdtsc:
 
 # Internal: tb_print_u64(rdi=val)
 tb_print_u64:
+    subq  $8, %rsp
+    leaq  tb_num_buf(%rip), %rsi
+    call  std_u64_to_dec
+    leaq  tb_num_buf(%rip), %rdi
+    addq  $8, %rsp
+    jmp   std_print
+
+# Internal: tb_test_failure(rdi=path, rsi=exit code)
+tb_test_failure:
     pushq %rbx
-    movq  %rdi, %rax
-    leaq  tb_num_buf(%rip), %r8
-    testq %rax, %rax
-    jnz   .Ltpu_conv
-    movb  $'0', (%r8)
-    movb  $0, 1(%r8)
-    jmp   .Ltpu_out
-.Ltpu_conv:
-    xorq  %rcx, %rcx
-    movq  $10, %rbx
-.Ltpu_div:
-    xorq  %rdx, %rdx
-    divq  %rbx
-    addb  $'0', %dl
-    movb  %dl, (%r8,%rcx,1)
-    incq  %rcx
-    testq %rax, %rax
-    jnz   .Ltpu_div
-    movb  $0, (%r8,%rcx,1)
-    xorq  %r9, %r9
-    leaq  -1(%rcx), %r10
-.Ltpu_rev:
-    cmpq  %r10, %r9
-    jae   .Ltpu_out
-    movb  (%r8,%r9,1), %bl
-    movb  (%r8,%r10,1), %r11b
-    movb  %r11b, (%r8,%r9,1)
-    movb  %bl, (%r8,%r10,1)
-    incq  %r9
-    decq  %r10
-    jmp   .Ltpu_rev
-.Ltpu_out:
-    movq  %r8, %rdi
+    pushq %r12
+    pushq %r13
+    movq  %rdi, %r12
+    movq  %rsi, %r13
+    leaq  tb_str_fail(%rip), %rdi
     call  std_print
+    movq  %r12, %rdi
+    call  std_print
+    leaq  tb_str_exit(%rip), %rdi
+    call  std_print
+    movq  %r13, %rdi
+    call  tb_print_u64
+    leaq  tb_str_exit_end(%rip), %rdi
+    popq  %r13
+    popq  %r12
     popq  %rbx
-    ret
+    jmp   std_print
 
 # Internal: tb_parse_u64(rdi=str) -> rax
 tb_parse_u64:
@@ -243,7 +232,7 @@ tb_load_manifest:
     leaq  tb_toml_buf(%rip), %rsi
     movq  $4096, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ltlm_done
 
     leaq  tb_toml_buf(%rip), %rdi
@@ -366,7 +355,7 @@ tb_compile_and_link_s:
     movq  %rbx, %rdi
     syscall
     popq  %rcx                  # nread
-    cmpq  $0, %rcx
+    testq %rcx, %rcx
     jle   .Ltcal_link
 
     xorq  %rbx, %rbx            # offset in tb_lib_dirents
@@ -448,7 +437,7 @@ asmr_cmd_test:
     pushq %r13
     pushq %r14
     pushq %r15
-    subq  $72, %rsp             # [rsp..31]=argv, [rsp+32]=passed, [rsp+40]=failed, [rsp+48]=total_t0
+    subq  $56, %rsp             # [rsp..31]=argv, [rsp+32]=passed, [rsp+40]=failed, [rsp+48]=total_t0
 
     call  asmr_cmd_build
     testq %rax, %rax
@@ -466,9 +455,6 @@ asmr_cmd_test:
     testq %rax, %rax
     jz    .Ltct_scan_dir
 
-    call  tb_now_ns
-    movq  %rax, %r12            # t0
-
     leaq  tb_bin_env(%rip), %rax
     movq  %rax, 0(%rsp)
     leaq  tb_arg_bash(%rip), %rax
@@ -481,48 +467,16 @@ asmr_cmd_test:
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
     call  std_spawn_wait
-    movq  %rax, %r13            # exit_code
-
-    call  tb_now_ns
-    subq  %r12, %rax
-    xorq  %rdx, %rdx
-    movq  $1000000, %rcx
-    divq  %rcx
-    movq  %rax, %r14            # elapsed_ms
-
-    testq %r13, %r13
+    testq %rax, %rax
     jnz   .Ltct_sh_fail
     incq  32(%rsp)
-    leaq  tb_str_pass(%rip), %rdi
-    call  std_print
-    leaq  tb_run_test_sh(%rip), %rdi
-    call  std_print
-    leaq  tb_str_lparen(%rip), %rdi
-    call  std_print
-    movq  %r14, %rdi
-    call  tb_print_u64
-    leaq  tb_str_ms_end(%rip), %rdi
-    call  std_print
     jmp   .Ltct_summary
 
 .Ltct_sh_fail:
     incq  40(%rsp)
-    leaq  tb_str_fail(%rip), %rdi
-    call  std_print
     leaq  tb_run_test_sh(%rip), %rdi
-    call  std_print
-    leaq  tb_str_lparen(%rip), %rdi
-    call  std_print
-    leaq  tb_str_exit(%rip), %rdi
-    call  std_print
-    movq  %r13, %rdi
-    call  tb_print_u64
-    leaq  tb_str_comma(%rip), %rdi
-    call  std_print
-    movq  %r14, %rdi
-    call  tb_print_u64
-    leaq  tb_str_ms_end(%rip), %rdi
-    call  std_print
+    movq  %rax, %rsi
+    call  tb_test_failure
     jmp   .Ltct_summary
 
 .Ltct_scan_dir:
@@ -545,7 +499,7 @@ asmr_cmd_test:
     movq  $STD_SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
-    cmpq  $0, %r12
+    testq %r12, %r12
     jle   .Ltct_none
 
     xorq  %r13, %r13            # offset
@@ -587,9 +541,6 @@ asmr_cmd_test:
     movq  %rbx, %rsi
     call  tb_strcpy
 
-    call  tb_now_ns
-    movq  %rax, 56(%rsp)        # t0
-
     leaq  tb_src_path(%rip), %rdi
     leaq  tb_bin_path(%rip), %rsi
     call  tb_compile_and_link_s
@@ -606,42 +557,14 @@ asmr_cmd_test:
     testq %rax, %rax
     jnz   .Ltct_one_fail
 
-    call  tb_now_ns
-    subq  56(%rsp), %rax
-    xorq  %rdx, %rdx
-    movq  $1000, %rcx
-    divq  %rcx
-    movq  %rax, %rcx            # elapsed_us
-    pushq %rcx
-
     incq  32(%rsp)
-    leaq  tb_str_pass(%rip), %rdi
-    call  std_print
-    leaq  tb_src_path(%rip), %rdi
-    call  std_print
-    leaq  tb_str_lparen(%rip), %rdi
-    call  std_print
-    popq  %rdi
-    call  tb_print_u64
-    leaq  tb_str_us_end(%rip), %rdi
-    call  std_print
     jmp   .Ltct_dnext
 
 .Ltct_one_fail:
-    pushq %rax
     incq  40(%rsp)
-    leaq  tb_str_fail(%rip), %rdi
-    call  std_print
     leaq  tb_src_path(%rip), %rdi
-    call  std_print
-    leaq  tb_str_lparen(%rip), %rdi
-    call  std_print
-    leaq  tb_str_exit(%rip), %rdi
-    call  std_print
-    popq  %rdi
-    call  tb_print_u64
-    leaq  tb_str_nl(%rip), %rdi
-    call  std_print
+    movq  %rax, %rsi
+    call  tb_test_failure
 
 .Ltct_dnext:
     addq  %r15, %r13
@@ -665,19 +588,19 @@ asmr_cmd_test:
     xorq  %rdx, %rdx
     movq  $1000000, %rcx
     divq  %rcx
-    pushq %rax                  # total_ms
+    movq  %rax, %r14            # total_ms
 
     leaq  tb_str_sum_1(%rip), %rdi
     call  std_print
-    movq  40(%rsp), %rdi        # passed (shifted +8 by push)
+    movq  32(%rsp), %rdi        # passed
     call  tb_print_u64
     leaq  tb_str_sum_2(%rip), %rdi
     call  std_print
-    movq  48(%rsp), %rdi        # failed (shifted +8 by push)
+    movq  40(%rsp), %rdi        # failed
     call  tb_print_u64
     leaq  tb_str_sum_3(%rip), %rdi
     call  std_print
-    popq  %rdi
+    movq  %r14, %rdi
     call  tb_print_u64
     leaq  tb_str_ms_end(%rip), %rdi
     call  std_print
@@ -688,13 +611,57 @@ asmr_cmd_test:
     movq  $1, %rax
 
 .Ltct_ret:
-    addq  $72, %rsp
+    addq  $56, %rsp
     popq  %r15
     popq  %r14
     popq  %r13
     popq  %r12
     popq  %rbx
     popq  %rbp
+    ret
+
+# Return a saved stdout fd after redirecting stdout, or -1 on failure.
+tb_quiet_stdout:
+    pushq %r12
+    pushq %r13
+    movq  $LINUX_FCNTL, %rax
+    movl  $1, %edi
+    movl  $TB_F_DUPFD_CLOEXEC, %esi
+    movl  $3, %edx
+    syscall
+    movq  %rax, %r12
+    testq %rax, %rax
+    js    .Ltbqs_return
+
+    movq  $STD_SYS_OPEN, %rax
+    leaq  tb_devnull(%rip), %rdi
+    movl  $STD_O_WRONLY, %esi
+    xorl  %edx, %edx
+    syscall
+    testq %rax, %rax
+    js    .Ltbqs_failed
+    movq  %rax, %r13
+
+    movq  $STD_SYS_DUP2, %rax
+    movq  %r13, %rdi
+    movl  $1, %esi
+    syscall
+    movq  %rax, %rdx
+    movq  $STD_SYS_CLOSE, %rax
+    movq  %r13, %rdi
+    syscall
+    testq %rdx, %rdx
+    jns   .Ltbqs_return
+
+.Ltbqs_failed:
+    movq  $STD_SYS_CLOSE, %rax
+    movq  %r12, %rdi
+    syscall
+    movq  $-1, %r12
+.Ltbqs_return:
+    movq  %r12, %rax
+    popq  %r13
+    popq  %r12
     ret
 
 # =============================================================================
@@ -722,6 +689,14 @@ tb_bench_one:
     movq  asmr_g_envp(%rip), %rdx
     call  std_spawn_wait
 
+    # The fallback --version benchmark shows its warmup output once.
+    movq  $-1, %r15
+    cmpq  $0, 8(%rsp)
+    je    .Ltbo_init
+    call  tb_quiet_stdout
+    movq  %rax, %r15
+
+.Ltbo_init:
     movq  $-1, 24(%rsp)         # min_ns = UINT64_MAX
     movq  $0, 32(%rsp)          # max_ns = 0
     movq  $0, 40(%rsp)          # sum_ns = 0
@@ -761,8 +736,17 @@ tb_bench_one:
     jmp   .Ltbo_loop
 
 .Ltbo_report:
-    leaq  tb_str_b_hdr(%rip), %rdi
-    call  std_print
+    testq %r15, %r15
+    js    .Ltbo_metrics
+    movq  $STD_SYS_DUP2, %rax
+    movq  %r15, %rdi
+    movl  $1, %esi
+    syscall
+    movq  $STD_SYS_CLOSE, %rax
+    movq  %r15, %rdi
+    syscall
+
+.Ltbo_metrics:
     movq  %r12, %rdi
     call  std_print
     leaq  tb_str_lparen(%rip), %rdi
@@ -941,7 +925,7 @@ asmr_cmd_bench:
     movq  $STD_SYS_CLOSE, %rax
     movq  %rbx, %rdi
     syscall
-    cmpq  $0, %r14
+    testq %r14, %r14
     jle   .Ltcb_fallback_bin
 
     xorq  %r15, %r15            # offset

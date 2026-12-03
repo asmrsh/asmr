@@ -168,7 +168,7 @@ tr_print_inc_list:
     leaq  tr_dent_buf(%rip), %rsi
     movq  $TREE_DENT_CAP, %rdx
     syscall
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ltpil_close
     movq  %rax, %r14            # nread
     xorq  %rbx, %rbx            # offset
@@ -243,7 +243,7 @@ tr_print_dep_api_inc:
     leaq  tr_api_buf(%rip), %rsi
     movq  $TREE_API_CAP - 1, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ltpd_none
 
     leaq  tr_api_buf(%rip), %r12
@@ -372,7 +372,7 @@ tr_print_dep_api:
     leaq  tr_dent_buf(%rip), %rsi
     movq  $TREE_DENT_CAP, %rdx
     syscall
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ltpda_close
     pushq %rax                  # nread
     xorq  %rcx, %rcx            # off
@@ -607,7 +607,7 @@ asmr_cmd_tree:
     leaq  tr_toml_buf(%rip), %rsi
     movq  $TREE_TOML_CAP - 1, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lact_no_toml
     leaq  tr_toml_buf(%rip), %rcx
     movb  $0, (%rcx,%rax,1)
@@ -617,7 +617,7 @@ asmr_cmd_tree:
     leaq  tr_lock_buf(%rip), %rsi
     movq  $TREE_LOCK_CAP - 1, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lact_meta
     leaq  tr_lock_buf(%rip), %rcx
     movb  $0, (%rcx,%rax,1)

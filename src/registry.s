@@ -30,6 +30,8 @@ str_j_kind:      .asciz "kind"
 str_j_dl:        .asciz "dl"
 str_j_cksum:     .asciz "cksum"
 str_j_asm:       .asciz "assembler"
+str_j_yanked:    .asciz "\"yanked\":true"
+str_j_yanked_sp: .asciz "\"yanked\": true"
 str_sha_err:     .asciz "SHA-256 mismatch for downloaded package!"
 str_fetch_err:   .asciz "failed to fetch from sparse index"
 str_dl_err:      .asciz "failed to download package tarball"
@@ -50,6 +52,7 @@ reg_dst_file:    .space 1024
 reg_hex_buf:     .space 80
 reg_dent_buf:    .space 8192
 reg_line_len:    .space 8
+reg_tmp_vers:    .space 64
 
 .globl asmr_pkg_vers
 asmr_pkg_vers:   .space 64
@@ -190,7 +193,7 @@ asmr_verify_file_sha256:
     movq  %r14, %rsi
     movq  $4194304, %rdx
     call  std_read_file
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lvsha_unmap_fail
     movq  %rax, %r15
 
@@ -225,12 +228,73 @@ asmr_verify_file_sha256:
     popq  %r12
     ret
 
-# Fetch latest shard metadata for pkg_name (rdi) into asmr_pkg_{vers,dl,cksum,asm}
-# -> rax = 1 on success, 0 on failure
-.globl asmr_fetch_latest_meta
-asmr_fetch_latest_meta:
+# Helper: reg_buf_contains(rdi=buf, rsi=len, rdx=needle_cstr) -> eax=1 if found else 0
+reg_buf_contains:
+    pushq %rbx
     pushq %r12
+    pushq %r13
+    pushq %r14
     movq  %rdi, %r12
+    movq  %rsi, %r13
+    movq  %rdx, %r14
+    movq  %rdx, %rdi
+    call  std_strlen
+    movq  %rax, %rbx          # needle len
+    testq %rbx, %rbx
+    jz    .Lrbc_yes
+    cmpq  %rbx, %r13
+    jb    .Lrbc_no
+    subq  %rbx, %r13          # max start offset
+    xorq  %rcx, %rcx
+.Lrbc_outer:
+    cmpq  %r13, %rcx
+    ja    .Lrbc_no
+    xorq  %rdx, %rdx
+.Lrbc_inner:
+    cmpq  %rbx, %rdx
+    jae   .Lrbc_yes
+    leaq  (%r12,%rcx,1), %r8
+    movzbl (%r8,%rdx,1), %eax
+    cmpb  (%r14,%rdx,1), %al
+    jne   .Lrbc_next
+    incq  %rdx
+    jmp   .Lrbc_inner
+.Lrbc_next:
+    incq  %rcx
+    jmp   .Lrbc_outer
+.Lrbc_yes:
+    movl  $1, %eax
+    jmp   .Lrbc_ret
+.Lrbc_no:
+    xorl  %eax, %eax
+.Lrbc_ret:
+    popq  %r14
+    popq  %r13
+    popq  %r12
+    popq  %rbx
+    ret
+
+# Fetch shard metadata for pkg_name (rdi), optionally matching exact target_ver (rsi, NULL/"" = latest non-yanked)
+# Populates asmr_pkg_{vers,dl,cksum,asm,kind} -> rax = 1 on success, 0 on failure
+.globl asmr_fetch_version_meta
+asmr_fetch_version_meta:
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    subq  $32, %rsp
+    # 0(%rsp) = target_ver (or 0), 8(%rsp) = best_ptr, 16(%rsp) = best_len
+    movq  %rdi, %r12
+    movq  $0, 0(%rsp)
+    testq %rsi, %rsi
+    jz    .Lfvm_no_ver
+    cmpb  $0, (%rsi)
+    je    .Lfvm_no_ver
+    movq  %rsi, 0(%rsp)
+.Lfvm_no_ver:
+    movq  $0, 8(%rsp)
+    movq  $0, 16(%rsp)
 
     movq  %r12, %rdi
     leaq  reg_shard_buf(%rip), %rsi
@@ -249,16 +313,100 @@ asmr_fetch_latest_meta:
 
     leaq  reg_url_buf(%rip), %rdi
     call  asmr_http_get
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Lmeta_fail
 
-    leaq  asmr_http_buf(%rip), %rdi
-    movq  %rax, %rsi
-    leaq  reg_line_len(%rip), %rdx
-    call  json_last_line
+    # Scan NDJSON lines in asmr_http_buf[0..rax)
+    leaq  asmr_http_buf(%rip), %r13
+    leaq  (%r13,%rax,1), %r14
+
+.Lfvm_line:
+    cmpq  %r14, %r13
+    jae   .Lfvm_done_scan
+    # Skip leading whitespace / empty lines
+    movzbl (%r13), %eax
+    cmpb  $'\n', %al
+    je    .Lfvm_skip_ch
+    cmpb  $'\r', %al
+    je    .Lfvm_skip_ch
+    cmpb  $' ', %al
+    je    .Lfvm_skip_ch
+    cmpb  $'\t', %al
+    je    .Lfvm_skip_ch
+
+    # Find end of line
+    movq  %r13, %rbx          # line start
+    movq  %r13, %r15
+.Lfvm_eol:
+    cmpq  %r14, %r15
+    jae   .Lfvm_got_line
+    cmpb  $'\n', (%r15)
+    je    .Lfvm_got_line
+    incq  %r15
+    jmp   .Lfvm_eol
+
+.Lfvm_got_line:
+    movq  %r15, %r13
+    cmpq  %r14, %r13
+    jae   1f
+    incq  %r13                # advance past '\n'
+1:
+    subq  %rbx, %r15          # r15 = line_len
+    cmpq  $2, %r15
+    jb    .Lfvm_line
+    cmpb  $'{', (%rbx)
+    jne   .Lfvm_line
+
+    # Branch on whether target_ver is specified
+    movq  0(%rsp), %rax
     testq %rax, %rax
+    jnz   .Lfvm_match_exact
+
+    # Latest mode: skip yanked lines
+    movq  %rbx, %rdi
+    movq  %r15, %rsi
+    leaq  str_j_yanked(%rip), %rdx
+    call  reg_buf_contains
+    testl %eax, %eax
+    jnz   .Lfvm_line
+    movq  %rbx, %rdi
+    movq  %r15, %rsi
+    leaq  str_j_yanked_sp(%rip), %rdx
+    call  reg_buf_contains
+    testl %eax, %eax
+    jnz   .Lfvm_line
+    movq  %rbx, 8(%rsp)
+    movq  %r15, 16(%rsp)
+    jmp   .Lfvm_line
+
+.Lfvm_match_exact:
+    movq  %rbx, %rdi
+    movq  %r15, %rsi
+    leaq  str_j_vers(%rip), %rdx
+    leaq  reg_tmp_vers(%rip), %rcx
+    movq  $64, %r8
+    call  json_get_str
+    testl %eax, %eax
+    jz    .Lfvm_line
+    leaq  reg_tmp_vers(%rip), %rdi
+    movq  0(%rsp), %rsi
+    call  std_streq
+    testl %eax, %eax
+    jz    .Lfvm_line
+    movq  %rbx, 8(%rsp)
+    movq  %r15, 16(%rsp)
+    jmp   .Lfvm_done_scan
+
+.Lfvm_skip_ch:
+    incq  %r13
+    jmp   .Lfvm_line
+
+.Lfvm_done_scan:
+    movq  8(%rsp), %r12
+    testq %r12, %r12
     jz    .Lmeta_fail
-    movq  %rax, %r12
+    movq  16(%rsp), %rax
+    movq  %rax, reg_line_len(%rip)
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
@@ -303,12 +451,24 @@ asmr_fetch_latest_meta:
     call  json_get_str
 
     movl  $1, %eax
-    popq  %r12
-    ret
+    jmp   .Lmeta_ret
 .Lmeta_fail:
     xorl  %eax, %eax
+.Lmeta_ret:
+    addq  $32, %rsp
+    popq  %r15
+    popq  %r14
+    popq  %r13
     popq  %r12
+    popq  %rbx
     ret
+
+# Fetch latest non-yanked shard metadata for pkg_name (rdi) into asmr_pkg_{vers,dl,cksum,asm,kind}
+# -> rax = 1 on success, 0 on failure
+.globl asmr_fetch_latest_meta
+asmr_fetch_latest_meta:
+    xorl  %esi, %esi
+    jmp   asmr_fetch_version_meta
 
 # Ensure current asmr_pkg_{dl,cksum} is downloaded, SHA-256 verified, and extracted in CAS
 # -> rax = 0 on success (path stored in asmr_pkg_extdir), -1 on failure
@@ -421,7 +581,7 @@ asmr_sync_one_pkg:
 
     # 2. Ensure tarball is downloaded, SHA-256 verified, and extracted in CAS
     call  asmr_ensure_cas_extracted
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lsync_err_cas
 
 .Lsync_project:
@@ -452,7 +612,7 @@ asmr_sync_one_pkg:
     movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
     xorq  %rdx, %rdx
     syscall
-    cmpq  $0, %rax
+    testq %rax, %rax
     jl    .Lsync_done_zero
     movq  %rax, %r13       # dir fd
     xorq  %r14, %r14       # linked file count
@@ -463,7 +623,7 @@ asmr_sync_one_pkg:
     leaq  reg_dent_buf(%rip), %rsi
     movq  $8192, %rdx
     syscall
-    cmpq  $0, %rax
+    testq %rax, %rax
     jle   .Ldents_close
     movq  %rax, %r15       # bytes in buf
     xorq  %rbx, %rbx       # offset
