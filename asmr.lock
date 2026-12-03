@@ -54,6 +54,6 @@ dl = "https://github.com/asmrsh/json/releases/download/v0.2.0/json-0.2.0.tar.gz"
 cksum = "561a79e808b33205f2fac79f90d7a96ff8aa1e855b14307776012e9c76f03356"
 
 [pkg.gas-macros]
-version = "0.1.4"
-dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.4/gas-macros-0.1.4.tar.gz"
-cksum = "f8c3648836ea90c422551b0c04983b01204912edf6f19c531ed83bf3ab0abb96"
+version = "0.1.5"
+dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.5/gas-macros-0.1.5.tar.gz"
+cksum = "7477d6deee505f7a81dd9590782bf1642b37bab22ddd5cb739b335372581e1bd"
