@@ -1,58 +1,95 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-INDEX_URL="${ASMR_INDEX:-https://asmrsh.github.io/asmr-index}"
-STAGE0="/tmp/asmr-stage0"
-STAGE1="/tmp/asmr-stage1"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/asmr-bootstrap.XXXXXXXX")"
+OUT_TMP=
+cleanup() {
+  if [[ -n "$OUT_TMP" ]]; then
+    rm -f -- "$OUT_TMP"
+  fi
+  rm -rf -- "$WORK"
+}
+trap cleanup EXIT
 
-echo "==> [Stage 0] Bootstrapping pure x86_64 assembly asmr (zero Rust, zero C, zero libc)..."
-if [ ! -d ".asmr/include/linux" ] || [ ! -d ".asmr/include/mem" ] || [ ! -d ".asmr/include/std" ] || [ ! -d ".asmr/include/sha256" ]; then
-  echo "    Fetching seed headers from $INDEX_URL..."
-  mkdir -p .asmr/include /tmp/asmr-seed
-  for spec in "li/nu/linux:linux" "3/m/mem:mem" "3/s/std:std" "cl/as/clasm:clasm" "sh/a2/sha256:sha256" "to/ml/toml:toml" "js/on/json:json"; do
-    shard="${spec%%:*}"
-    pkg="${spec##*:}"
-    dl=$(curl -fsSL "$INDEX_URL/$shard" | tail -n 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["dl"])')
-    curl -fsSL "$dl" | tar -xz -C /tmp/asmr-seed
-    cp -r "/tmp/asmr-seed/include/$pkg" ".asmr/include/"
-  done
-  rm -rf /tmp/asmr-seed
-fi
+SOURCE="$WORK/source"
+STAGE0="$WORK/asmr-stage0"
+STAGE1="$WORK/asmr-stage1"
+mkdir -p "$SOURCE"
+cp -a "$REPO_ROOT"/{asmr.toml,asmr.lock,include,src} "$SOURCE/"
+cd "$SOURCE"
 
-mkdir -p build/obj
+echo "==> [Stage 0] Fetching and verifying bootstrap headers from asmr.lock..."
+python3 - "$WORK" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+
+work = Path(sys.argv[1]).resolve()
+headers = work / "seed-headers"
+headers.mkdir()
+lock = tomllib.loads(Path("asmr.lock").read_text(encoding="utf-8"))
+local_lock = []
+for name, package in lock["pkg"].items():
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+        sys.exit(f"Invalid bootstrap package name: {name}")
+    checksum = package["cksum"]
+    if not re.fullmatch(r"[a-f0-9]{64}", checksum):
+        sys.exit(f"Invalid bootstrap checksum for {name}")
+    archive = work / f"{name}.tar.gz"
+    with archive.open("wb") as stream:
+        subprocess.run(["curl", "-fsSL", "--", package["dl"]], stdout=stream, check=True)
+    with archive.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual != checksum:
+        sys.exit(f"Bootstrap SHA-256 mismatch for {name}")
+
+    unpacked = work / f"{name}.unpacked"
+    unpacked.mkdir()
+    subprocess.run(["tar", "-xzf", archive, "--no-same-owner", "--no-same-permissions",
+                    "-C", unpacked], check=True)
+    shutil.copytree(unpacked / "include" / name, headers / name, symlinks=True)
+    # The isolated native build re-uses the same bytes with its own digest check.
+    local_lock.extend((f"[pkg.{name}]", f"version = {json.dumps(package['version'])}",
+                       f"dl = {json.dumps(archive.as_uri())}", f'cksum = "{checksum}"', ""))
+Path("asmr.lock").write_text("\n".join(local_lock), encoding="utf-8")
+PY
+
+mkdir -p "$WORK/obj"
 objs=()
 for f in src/*.s; do
-  base="$(basename "$f" .s)"
-  as -I include -I .asmr/include "$f" -o "build/obj/s0_${base}.o"
-  objs+=("build/obj/s0_${base}.o")
+  obj="$WORK/obj/$(basename "$f" .s).o"
+  as -I include -I "$WORK/seed-headers" "$f" -o "$obj"
+  objs+=("$obj")
 done
 ld -nostdlib -static -o "$STAGE0" "${objs[@]}"
-rm -f build/obj/s0_*.o
 
-echo "==> [Stage 1] Stage 0 pure-asm asmr syncing all deps & building Stage 1 asmr..."
-rm -rf .asmr/include build
+echo "==> [Stage 1] Building with the seed assembler package manager..."
 "$STAGE0" sync
 "$STAGE0" lint
 "$STAGE0" build --no-check
-cp build/asmr "$STAGE1"
+mv build/asmr "$STAGE1"
 
-echo "==> [Stage 2] Stage 1 pure-asm asmr rebuilding itself (bit-for-bit reproducibility check)..."
-rm -rf build
+echo "==> [Stage 2] Rebuilding and checking byte-for-byte reproducibility..."
+rm -rf -- "$SOURCE/build"
 "$STAGE1" build --no-check
-
-H1=$(sha256sum "$STAGE1" | awk '{print $1}')
-H2=$(sha256sum build/asmr | awk '{print $1}')
-SIZE=$(stat -c%s build/asmr)
-echo "    Stage 1 SHA-256: $H1"
-echo "    Stage 2 SHA-256: $H2"
-if [ "$H1" != "$H2" ]; then
-  echo "✗ Bootstrap mismatch!" >&2
+if ! cmp -s "$STAGE1" build/asmr; then
+  echo "Bootstrap binaries differ" >&2
   exit 1
 fi
-rm -f "$STAGE0" "$STAGE1"
-
-echo "==> [Verify] Pure-assembly static ELF binary (build/asmr, ${SIZE} bytes):"
+sha256sum build/asmr
 file build/asmr
-ln -sfn asmr build/asmrsh
 build/asmr --version
 build/asmr self-test
+
+mkdir -p "$REPO_ROOT/build"
+OUT_TMP="$(mktemp "$REPO_ROOT/build/.asmr.XXXXXXXX")"
+install -m 0755 build/asmr "$OUT_TMP"
+mv -fT -- "$OUT_TMP" "$REPO_ROOT/build/asmr"
+OUT_TMP=
+ln -sfn asmr "$REPO_ROOT/build/asmrsh"

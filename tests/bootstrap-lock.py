@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Check that bootstrap refuses a mismatched seed before touching the build."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+bootstrap = Path(__file__).resolve().parents[1] / "scripts/bootstrap.sh"
+
+with tempfile.TemporaryDirectory() as directory:
+    repo = Path(directory)
+    for subdir in ("src", "include", "scripts", "build"):
+        (repo / subdir).mkdir()
+    shutil.copyfile(bootstrap, repo / "scripts/bootstrap.sh")
+    (repo / "asmr.toml").write_text('[package]\nname="bootstrap-test"\n')
+    seed = repo / "seed.tar.gz"
+    seed.write_bytes(b"not the locked archive")
+    (repo / "asmr.lock").write_text(
+        f'[pkg.seed]\nversion="0.1.0"\ndl="{seed.as_uri()}"\ncksum="{"0" * 64}"\n'
+    )
+    sentinel = repo / "build/keep"
+    sentinel.write_text("existing build state")
+    result = subprocess.run(
+        ["bash", repo / "scripts/bootstrap.sh"], cwd=repo, capture_output=True, text=True
+    )
+    assert result.returncode != 0, result.stdout
+    assert "Bootstrap SHA-256 mismatch for seed" in result.stderr, result.stderr
+    assert sentinel.read_text() == "existing build state"
+
+print("Unverified bootstrap seed rejected; existing build state preserved.")

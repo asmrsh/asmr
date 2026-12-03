@@ -1,6 +1,6 @@
 [package]
 name = "asmr"
-version = "0.10.4"
+version = "0.10.5"
 kind = "bin"
 entry = "src/main.s"
 arch = ["x86_64"]
@@ -20,3 +20,4 @@ clasm = "^0.4"
 sha256 = "^0.2"
 toml = "^0.2"
 json = "^0.2"
+gas-macros = "^0.1.4"

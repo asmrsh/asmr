@@ -46,7 +46,7 @@ yay -S asmr-bin      # or: paru -S asmr-bin
 yay -S asmr-git      # or: paru -S asmr-git
 ```
 
-Or bootstrap manually from pure assembly source (only requires GNU `as`, `ld`, `curl`, `tar`):
+Or bootstrap manually from pure assembly source (requires GNU `as`, `ld`, `curl`, `tar` and Python 3.11+):
 
 ```sh
 git clone https://github.com/asmrsh/asmr
@@ -143,6 +143,12 @@ that export. Use the existing package-level `asmr add` when you want the whole p
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
 on PATH. Add `--apply` to write verified substitutions to the working tree. Review
 and stage the resulting changes before committing.
+
+### Bootstrap trust
+
+The source bootstrap reads archive locations and hashes from `asmr.lock`.
+It verifies the seeds before extraction, builds in a private temporary directory,
+and checks that the two native rebuilds agree before replacing the output binary.
 
 ### Sparse dependency trust
 
