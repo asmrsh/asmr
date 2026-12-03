@@ -14,6 +14,13 @@ path_curl:       .asciz "/usr/bin/curl"
 arg_curl_fssl:   .asciz "-fsSL"
 arg_curl_o:      .asciz "-o"
 path_tar:        .asciz "/usr/bin/tar"
+path_mktemp:     .asciz "/usr/bin/mktemp"
+path_rm:         .asciz "/usr/bin/rm"
+arg_temp_dir:    .asciz "-d"
+arg_rm_tree:     .asciz "-rf"
+arg_end_options: .asciz "--"
+.equ REG_SYS_FLOCK, 73
+.equ REG_LOCK_EX, 2
 arg_tar_xzf:     .asciz "-xzf"
 arg_tar_C:       .asciz "-C"
 
@@ -22,8 +29,11 @@ str_1s:          .asciz "1/"
 str_2s:          .asciz "2/"
 str_3s:          .asciz "3/"
 str_cache_cas:   .asciz "/.cache/asmr/cas/"
-str_tarball_fn:  .asciz "/pkg.tar.gz"
-str_extracted:   .asciz "/extracted"
+str_tarball_fn:  .asciz "/download-v2.tar.gz"
+str_extracted:   .asciz "/verified-v2"
+str_cas_lock:   .asciz "/install.lock"
+str_staging:    .asciz "/staging.XXXXXXXXXX"
+str_cas_err:    .asciz "failed to prepare or commit package cache"
 str_inc_pfx:     .asciz "/include/"
 str_dot_asmr:    .asciz ".asmr/include/"
 str_j_vers:      .asciz "vers"
@@ -45,6 +55,9 @@ reg_url_buf:     .space 1024
 reg_shard_buf:   .space 256
 reg_cas_dir:     .space 1024
 reg_tar_path:    .space 1024
+reg_cas_lock:    .space 1024
+reg_temp_arg:    .space 1024
+reg_temp_path:   .space 1024
 reg_ext_dir:     .space 1024
 reg_src_dir:     .space 1024
 reg_dst_dir:     .space 1024
@@ -180,49 +193,70 @@ asmr_verify_file_sha256:
     pushq %r13
     pushq %r14
     pushq %r15
-    movq  %rdi, %r12       # path
-    movq  %rsi, %r13       # expected hex
-
-    # Allocate 4MB via mmap for tarball verification
-    movq  $4194304, %rdi
-    call  std_alloc
+    subq  $152, %rsp
+    movq  %rsi, %r13
+    movq  $(STD_O_RDONLY | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
+    xorq  %rdx, %rdx
+    movq  $STD_SYS_OPEN, %rax
+    syscall
     testq %rax, %rax
-    jz    .Lvsha_fail
+    js    .Lvsha_fail
+    movq  %rax, %r12
+    movq  %r12, %rdi
+    movq  %rsp, %rsi
+    movq  $STD_SYS_FSTAT, %rax
+    syscall
+    testq %rax, %rax
+    js    .Lvsha_close_fail
+    movl  24(%rsp), %eax         # Linux x86-64 stat.st_mode
+    andl  $0170000, %eax
+    cmpl  $0100000, %eax
+    jne   .Lvsha_close_fail
+    movq  48(%rsp), %r15         # stat.st_size
+    testq %r15, %r15
+    js    .Lvsha_close_fail
+    movq  $0, %r14
+    jz    .Lvsha_close
+    xorq  %rdi, %rdi
+    movq  %r15, %rsi
+    movq  $STD_PROT_READ, %rdx
+    movq  $STD_MAP_PRIVATE, %r10
+    movq  %r12, %r8
+    xorq  %r9, %r9
+    movq  $STD_SYS_MMAP, %rax
+    syscall
+    cmpq  $-4095, %rax
+    jae   .Lvsha_close_fail
     movq  %rax, %r14
 
+.Lvsha_close:
     movq  %r12, %rdi
-    movq  %r14, %rsi
-    movq  $4194304, %rdx
-    call  std_read_file
-    testq %rax, %rax
-    jl    .Lvsha_unmap_fail
-    movq  %rax, %r15
-
-    # Compute SHA-256 hex in pure x86_64 assembly!
+    movq  $STD_SYS_CLOSE, %rax
+    syscall
     movq  %r14, %rdi
     movq  %r15, %rsi
     leaq  reg_hex_buf(%rip), %rdx
     call  sha256_hex
-
-    # munmap(r14, 4MB)
-    movq  $STD_SYS_MUNMAP, %rax
+    testq %r15, %r15
+    jz    .Lvsha_compare
     movq  %r14, %rdi
-    movq  $4194304, %rsi
+    movq  %r15, %rsi
+    movq  $STD_SYS_MUNMAP, %rax
     syscall
-
+.Lvsha_compare:
     leaq  reg_hex_buf(%rip), %rdi
     movq  %r13, %rsi
     call  std_streq
     jmp   .Lvsha_done
 
-.Lvsha_unmap_fail:
-    movq  $STD_SYS_MUNMAP, %rax
-    movq  %r14, %rdi
-    movq  $4194304, %rsi
+.Lvsha_close_fail:
+    movq  %r12, %rdi
+    movq  $STD_SYS_CLOSE, %rax
     syscall
 .Lvsha_fail:
     xorl  %eax, %eax
 .Lvsha_done:
+    addq  $152, %rsp
     popq  %r15
     popq  %r14
     popq  %r13
@@ -470,13 +504,32 @@ asmr_fetch_latest_meta:
 # -> rax = 0 on success (path stored in asmr_pkg_extdir), -1 on failure
 .globl asmr_ensure_cas_extracted
 asmr_ensure_cas_extracted:
-    subq  $56, %rsp
+    pushq %r12
+    subq  $48, %rsp
+    movq  $-1, %r12
+
+    # Validate the digest before using it as a path component.
+    leaq  asmr_pkg_cksum(%rip), %rsi
+    xorl  %ecx, %ecx
+.Lcas_hex_digit:
+    movzbl (%rsi,%rcx,1), %eax
+    subl  $'0', %eax
+    cmpl  $9, %eax
+    jbe   .Lcas_hex_next
+    subl  $('a' - '0'), %eax
+    cmpl  $5, %eax
+    ja    .Lcas_err_sha
+.Lcas_hex_next:
+    incq  %rcx
+    cmpq  $64, %rcx
+    jb    .Lcas_hex_digit
+    cmpb  $0, (%rsi,%rcx,1)
+    jne   .Lcas_err_sha
 
     leaq  reg_cas_dir(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
     append_str str_cache_cas, asmr_pkg_cksum
-
     copy_str asmr_pkg_extdir, reg_cas_dir
     append_str str_extracted
 
@@ -485,12 +538,35 @@ asmr_ensure_cas_extracted:
     testl %eax, %eax
     jnz   .Lcas_ok
 
-    leaq  asmr_pkg_extdir(%rip), %rdi
+    leaq  reg_cas_dir(%rip), %rdi
     call  std_mkdir_p
+    copy_str reg_cas_lock, reg_cas_dir
+    append_str str_cas_lock
+    leaq  reg_cas_lock(%rip), %rdi
+    movq  $(STD_O_WRONLY | STD_O_CREAT | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
+    movq  $0600, %rdx
+    movq  $STD_SYS_OPEN, %rax
+    syscall
+    testq %rax, %rax
+    js    .Lcas_err_cache
+    movq  %rax, %r12
+.Lcas_flock:
+    movq  %r12, %rdi
+    movq  $REG_LOCK_EX, %rsi
+    movq  $REG_SYS_FLOCK, %rax
+    syscall
+    cmpq  $-4, %rax
+    je    .Lcas_flock
+    testq %rax, %rax
+    js    .Lcas_err_cache
+
+    leaq  asmr_pkg_extdir(%rip), %rdi
+    call  std_file_exists
+    testl %eax, %eax
+    jnz   .Lcas_ok
 
     copy_str reg_tar_path, reg_cas_dir
     append_str str_tarball_fn
-
     leaq  asmr_pkg_dl(%rip), %rdi
     leaq  reg_tar_path(%rip), %rsi
     call  asmr_http_download
@@ -503,43 +579,70 @@ asmr_ensure_cas_extracted:
     testl %eax, %eax
     jz    .Lcas_err_sha
 
-    leaq  path_tar(%rip), %rax
-    movq  %rax, 0(%rsp)
-    leaq  arg_tar_xzf(%rip), %rax
-    movq  %rax, 8(%rsp)
-    leaq  reg_tar_path(%rip), %rax
-    movq  %rax, 16(%rsp)
-    leaq  arg_tar_C(%rip), %rax
-    movq  %rax, 24(%rsp)
-    leaq  asmr_pkg_extdir(%rip), %rax
-    movq  %rax, 32(%rsp)
-    movq  $0, 40(%rsp)
-
+    copy_str reg_temp_arg, reg_cas_dir
+    append_str str_staging
+    xorl  %ecx, %ecx
+    argv_append %rsp, %rcx, path_mktemp, arg_temp_dir, reg_temp_arg
+    movq  $0, (%rsp,%rcx,8)
+    leaq  path_mktemp(%rip), %rdi
+    movq  %rsp, %rsi
+    movq  asmr_g_envp(%rip), %rdx
+    leaq  reg_temp_path(%rip), %rcx
+    movq  $1024, %r8
+    call  std_spawn_capture
+    testq %rax, %rax
+    jle   .Lcas_err_cache
+    leaq  reg_temp_path(%rip), %rdx
+    cmpb  $'\n', -1(%rdx,%rax,1)
+    jne   .Lcas_err_cache
+    movb  $0, -1(%rdx,%rax,1)
+    xorl  %ecx, %ecx
+    argv_append %rsp, %rcx, path_tar, arg_tar_xzf, reg_tar_path, arg_tar_C, reg_temp_path
+    movq  $0, (%rsp,%rcx,8)
     spawn_stack_argv path_tar
     testq %rax, %rax
-    jnz   .Lcas_err_tar
+    jnz   .Lcas_err_stage
+
+    # Publish only a verified, fully extracted directory. Both paths share a mount.
+    leaq  reg_temp_path(%rip), %rdi
+    leaq  asmr_pkg_extdir(%rip), %rsi
+    movq  $STD_SYS_RENAME, %rax
+    syscall
+    testq %rax, %rax
+    js    .Lcas_err_stage
 
 .Lcas_ok:
-    xorq  %rax, %rax
-    addq  $56, %rsp
-    ret
+    xorl  %eax, %eax
+    jmp   .Lcas_done
+.Lcas_err_stage:
+    xorl  %ecx, %ecx
+    argv_append %rsp, %rcx, path_rm, arg_rm_tree, arg_end_options, reg_temp_path
+    movq  $0, (%rsp,%rcx,8)
+    spawn_stack_argv path_rm
+    leaq  str_tar_err(%rip), %rdi
+    jmp   .Lcas_error
 .Lcas_err_dl:
     leaq  str_dl_err(%rip), %rdi
-    call  clasm_print_err
-    movq  $-1, %rax
-    addq  $56, %rsp
-    ret
+    jmp   .Lcas_error
 .Lcas_err_sha:
     leaq  str_sha_err(%rip), %rdi
+    jmp   .Lcas_error
+.Lcas_err_cache:
+    leaq  str_cas_err(%rip), %rdi
+.Lcas_error:
     call  clasm_print_err
     movq  $-1, %rax
-    addq  $56, %rsp
-    ret
-.Lcas_err_tar:
-    leaq  str_tar_err(%rip), %rdi
-    call  clasm_print_err
-    movq  $-1, %rax
-    addq  $56, %rsp
+.Lcas_done:
+    testq %r12, %r12
+    js    .Lcas_return
+    movq  %rax, 0(%rsp)
+    movq  %r12, %rdi
+    movq  $STD_SYS_CLOSE, %rax
+    syscall
+    movq  0(%rsp), %rax
+.Lcas_return:
+    addq  $48, %rsp
+    popq  %r12
     ret
 
 # Sync one package: rdi = pkg_name -> rax = number of files hardlinked (or <0 on error)

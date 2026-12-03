@@ -147,7 +147,8 @@ ASMR index serves sparse artifacts from matching `asmrsh/<package>` GitHub
 releases. Custom HTTP registries serve their objects on the configured origin.
 Redirects stay on that origin, with an exception for GitHub's release CDN.
 Review lockfile changes during upgrades. First installs still trust the registry
-and its release owners.
+and its release owners. Whole-package restores hash the complete archive
+before extraction and publish the cache directory only after extraction succeeds.
 
 ### Publish sparse artifacts
 

@@ -249,6 +249,9 @@ def validate_sources(lock):
         if "gzip" in file:
             variants.append((file["gzip"], ".gz"))
         for artifact, extension in variants:
+            if (type(artifact["size"]) is not int or artifact["size"] < 0
+                    or not HASH.fullmatch(artifact["sha256"])):
+                raise Error(f"invalid artifact size or digest: {file['name']}")
             url = artifact["url"]
             if base == DEFAULT:
                 expected = (f"https://github.com/asmrsh/{package}/releases/download/v{selected}/"
