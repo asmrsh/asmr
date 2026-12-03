@@ -29,15 +29,21 @@ objects for partial imports.
    ```sh
    git tag -f v0.1.0 && git push origin v0.1.0
    ```
-2. Build deterministic tarball (excluding `.git`, `.asmr`, `target`) and compute SHA-256:
+2. Build the library before packaging. For a library with `src/*.s`, stage
+   `build/lib<name>.a` at `lib/lib<name>.a` in the archive root. Use a regular
+   static archive. Header-only libraries only need their public headers.
+   Build the deterministic tarball (excluding `.git`, `.asmr`, `target`) and compute SHA-256:
    ```sh
    tar -czf /tmp/<name>-<version>.tar.gz --exclude=.git --exclude=.asmr --exclude=target .
    sha256sum /tmp/<name>-<version>.tar.gz
    ```
 3. Create GitHub Release with `gh release create v<version> /tmp/<name>-<version>.tar.gz` (plus `<name>-linux-x86_64` for `kind = "bin"`).
-4. Append the NDJSON line to `asmrsh/asmr-index` at its crates.io shard path:
+4. For compiled libraries, test a fresh whole-package import and link against
+   the static archive delivered by the release before making the version
+   selectable in the index.
+5. Append the NDJSON line to `asmrsh/asmr-index` at its crates.io shard path:
    - 1 char: `1/<name>`
    - 2 chars: `2/<name>`
    - 3 chars: `3/<first>/<name>`
    - 4+ chars: `<name[0:2]>/<name[2:4]>/<name>`
-5. Run `python3 scripts/build_search_index.py` in `asmr-index`, commit, and push (or open a PR).
+6. Run `python3 scripts/build_search_index.py` in `asmr-index`, commit, and push (or open a PR).
