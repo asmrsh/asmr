@@ -40,6 +40,11 @@ the chosen export. Use normal GAS calls and the reported macro include path
 with `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
 This workflow uses ASMR 0.10 or later.
 
+Use the default index for public dependencies unless the project has an explicit
+trusted registry. Commit and review changes to `asmr.lock` and
+`asmr.reuse.lock`. A locked release must keep its source and digest. If its
+metadata or bytes change in place, have the publisher issue a new version.
+
 ## Prefer GNU as macros for repetition
 
 - Reuse the registry package [`gas-macros`](https://github.com/asmrsh/gas-macros) before defining another shared macro.

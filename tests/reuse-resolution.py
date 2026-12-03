@@ -76,6 +76,21 @@ with tempfile.TemporaryDirectory() as temp:
     assert installed.read_text() == "# new\n"
 
     original = lock.read_bytes()
+    # Valid hashes from the same registry cannot rewrite a locked release.
+    publish("sample", "probe", "2.0.0", [("peer::stable", "=1.0.0")], content="# new\n")
+    cli("upgrade", "sample", error="registry changed locked sparse metadata")
+    assert lock.read_bytes() == original and installed.read_text() == "# new\n"
+
+    legacy = json.loads(original)
+    del legacy["records"]
+    lock.write_text(json.dumps(legacy))
+    legacy_bytes = lock.read_bytes()
+    publish("sample", "probe", "2.0.0", content="# replacement\n")
+    cli("add", "sample::probe", error="registry changed locked sparse artifact")
+    assert lock.read_bytes() == legacy_bytes and installed.read_text() == "# new\n"
+    publish("sample", "probe", "2.0.0", content="# new\n")
+    lock.write_bytes(original)
+
     cli("add", "sample::probe@=3.0.0", error="SHA-256")
     assert lock.read_bytes() == original and installed.read_text() == "# new\n"
 

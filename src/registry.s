@@ -13,6 +13,20 @@
 path_curl:       .asciz "/usr/bin/curl"
 arg_curl_fssl:   .asciz "-fsSL"
 arg_curl_o:      .asciz "-o"
+arg_curl_no_rc:  .asciz "-q"
+arg_curl_max:    .asciz "--max-redirs"
+arg_zero:        .asciz "0"
+arg_curl_glob:   .asciz "--globoff"
+arg_curl_proto:  .asciz "--proto"
+arg_curl_schemes:.asciz "=http,https,file"
+arg_curl_redir:  .asciz "--proto-redir"
+arg_curl_tls:    .asciz "=https"
+str_release_url: .asciz "https://github.com/asmrsh/"
+str_release_tag: .asciz "/releases/download/v"
+str_dash:        .asciz "-"
+str_tar_suffix:  .asciz ".tar.gz"
+str_old_suffix:  .asciz "-x86_64-linux.tar.gz"
+str_source_err:  .asciz "package source does not match the configured registry policy"
 path_tar:        .asciz "/usr/bin/tar"
 path_mktemp:     .asciz "/usr/bin/mktemp"
 path_rm:         .asciz "/usr/bin/rm"
@@ -52,6 +66,7 @@ str_tar_err:     .asciz "failed to extract package tarball"
 .globl asmr_http_buf
 asmr_http_buf:   .space 262144    # 256 KB HTTP response buffer
 reg_url_buf:     .space 1024
+reg_release_buf: .space 512
 reg_shard_buf:   .space 256
 reg_cas_dir:     .space 1024
 reg_tar_path:    .space 1024
@@ -147,13 +162,11 @@ asmr_shard_path:
 # HTTP GET url (rdi) into asmr_http_buf -> rax = bytes read (or <=0)
 .globl asmr_http_get
 asmr_http_get:
-    subq  $40, %rsp
-    leaq  path_curl(%rip), %rax
-    movq  %rax, 0(%rsp)
-    leaq  arg_curl_fssl(%rip), %rax
-    movq  %rax, 8(%rsp)
-    movq  %rdi, 16(%rsp)
-    movq  $0, 24(%rsp)
+    subq  $88, %rsp
+    xorl  %ecx, %ecx
+    argv_append %rsp, %rcx, path_curl, arg_curl_no_rc, arg_curl_fssl, arg_curl_glob, arg_curl_proto, arg_curl_schemes, arg_curl_max, arg_zero, arg_end_options
+    movq  %rdi, (%rsp,%rcx,8)
+    movq  $0, 8(%rsp,%rcx,8)
 
     leaq  path_curl(%rip), %rdi
     movq  %rsp, %rsi
@@ -161,28 +174,139 @@ asmr_http_get:
     leaq  asmr_http_buf(%rip), %rcx
     movq  $262144, %r8
     call  std_spawn_capture
-    addq  $40, %rsp
+    addq  $88, %rsp
     ret
 
 # HTTP download url (rdi) to file path (rsi) -> rax = curl exit code
 .globl asmr_http_download
 asmr_http_download:
-    subq  $56, %rsp
-    leaq  path_curl(%rip), %rax
-    movq  %rax, 0(%rsp)
-    leaq  arg_curl_fssl(%rip), %rax
-    movq  %rax, 8(%rsp)
-    leaq  arg_curl_o(%rip), %rax
-    movq  %rax, 16(%rsp)
-    movq  %rsi, 24(%rsp)
-    movq  %rdi, 32(%rsp)
-    movq  $0, 40(%rsp)
+    subq  $104, %rsp
+    xorl  %ecx, %ecx
+    argv_append %rsp, %rcx, path_curl, arg_curl_no_rc, arg_curl_fssl, arg_curl_glob, arg_curl_proto, arg_curl_schemes, arg_curl_redir, arg_curl_tls, arg_curl_o
+    movq  %rsi, (%rsp,%rcx,8)
+    incq  %rcx
+    argv_append %rsp, %rcx, arg_end_options
+    movq  %rdi, (%rsp,%rcx,8)
+    movq  $0, 8(%rsp,%rcx,8)
+    spawn_stack_argv path_curl
+    addq  $104, %rsp
+    ret
 
-    leaq  path_curl(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
-    addq  $56, %rsp
+# Public releases must match the requested package and version before using the
+# archive or its cache entry. An explicit custom index has its own trust policy.
+# rdi = package, rsi = version, rdx = archive URL -> eax = 1 if allowed.
+.globl asmr_release_source_allowed
+asmr_release_source_allowed:
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    movq  %rdi, %r12
+    movq  %rsi, %r13
+    movq  %rdx, %r14
+    movq  asmr_g_index(%rip), %rdi
+    test_str asmr_default_index
+    jz    .Lsource_custom
+    movq  %r12, %rdi
+    xorl  %esi, %esi
+    call  reg_release_component
+    testl %eax, %eax
+    jz    .Lsource_denied
+    movq  %r13, %rdi
+    movl  $1, %esi
+    call  reg_release_component
+    testl %eax, %eax
+    jz    .Lsource_denied
+
+    copy_str reg_release_buf, str_release_url
+    movq  %rax, %rdi
+    movq  %r12, %rsi
+    call  std_strcpy
+    append_str str_release_tag
+    movq  %rax, %rdi
+    movq  %r13, %rsi
+    call  std_strcpy
+    append_str str_slash
+    movq  %rax, %rdi
+    movq  %r12, %rsi
+    call  std_strcpy
+    append_str str_dash
+    movq  %rax, %rdi
+    movq  %r13, %rsi
+    call  std_strcpy
+    movq  %rax, %r12
+    append_str str_tar_suffix
+    movq  %r14, %rdi
+    test_str reg_release_buf
+    jnz   .Lsource_allowed
+    movq  %r12, %rax
+    append_str str_old_suffix
+    movq  %r14, %rdi
+    test_str reg_release_buf
+    jnz   .Lsource_allowed
+    jmp   .Lsource_denied
+.Lsource_custom:
+    movq  asmr_g_index(%rip), %rax
+    cmpl  $0x656c6966, (%rax)  # file
+    jne   1f
+    cmpb  $':', 4(%rax)
+    je    .Lsource_allowed
+1:
+    cmpl  $0x70747468, (%r14)  # http
+    jne   .Lsource_denied
+    cmpb  $':', 4(%r14)
+    je    .Lsource_allowed
+    cmpw  $0x3a73, 4(%r14)    # s:
+    je    .Lsource_allowed
+.Lsource_denied:
+    print_error str_source_err
+    xorl  %eax, %eax
+    jmp   .Lsource_return
+.Lsource_allowed:
+    movl  $1, %eax
+.Lsource_return:
+    popq  %r14
+    popq  %r13
+    popq  %r12
+    ret
+
+# Accept bounded URL components. Only version fields may contain dots or plus.
+reg_release_component:
+    xorl  %ecx, %ecx
+.Lcomponent_next:
+    movzbl (%rdi,%rcx,1), %eax
+    testb %al, %al
+    jz    .Lcomponent_end
+    cmpq  $63, %rcx
+    jae   .Lcomponent_fail
+    cmpb  $'-', %al
+    je    .Lcomponent_advance
+    cmpb  $'_', %al
+    je    .Lcomponent_advance
+    testl %esi, %esi
+    jz    .Lcomponent_alnum
+    cmpb  $'.', %al
+    je    .Lcomponent_advance
+    cmpb  $'+', %al
+    je    .Lcomponent_advance
+.Lcomponent_alnum:
+    subl  $'0', %eax
+    cmpl  $9, %eax
+    jbe   .Lcomponent_advance
+    addl  $'0', %eax
+    orl   $32, %eax
+    subl  $'a', %eax
+    cmpl  $25, %eax
+    ja    .Lcomponent_fail
+.Lcomponent_advance:
+    incq  %rcx
+    jmp   .Lcomponent_next
+.Lcomponent_end:
+    xorl  %eax, %eax
+    testq %rcx, %rcx
+    setnz %al
+    ret
+.Lcomponent_fail:
+    xorl  %eax, %eax
     ret
 
 # Verify file SHA-256 using pure-asm sha256!
@@ -321,6 +445,7 @@ asmr_fetch_version_meta:
     subq  $32, %rsp
     # 0(%rsp) = target_ver (or 0), 8(%rsp) = best_ptr, 16(%rsp) = best_len
     movq  %rdi, %r12
+    movq  %rdi, 24(%rsp)
     movq  $0, 0(%rsp)
     testq %rsi, %rsi
     jz    .Lfvm_no_ver
@@ -453,6 +578,13 @@ asmr_fetch_version_meta:
     leaq  asmr_pkg_dl(%rip), %rcx
     movq  $512, %r8
     call  json_get_str
+    testl %eax, %eax
+    jz    .Lmeta_fail
+
+    movq  24(%rsp), %rdi
+    leaq  asmr_pkg_vers(%rip), %rsi
+    leaq  asmr_pkg_dl(%rip), %rdx
+    call  asmr_release_source_allowed
     testl %eax, %eax
     jz    .Lmeta_fail
 

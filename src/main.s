@@ -32,6 +32,7 @@ asmr_version_str:     .asciz "0.10.9"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
+str_default_index_slash: .asciz "https://asmrsh.github.io/asmr-index/"
 env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
@@ -127,10 +128,15 @@ _start:
     leaq  env_index(%rip), %rsi
     call  clasm_getenv
     testq %rax, %rax
-    jnz   1f
-    leaq  asmr_default_index(%rip), %rax
-1:
+    jz    1f
     movq  %rax, asmr_g_index(%rip)
+    movq  %rax, %rdi
+    test_str str_default_index_slash
+    jz    2f
+1:
+    leaq  asmr_default_index(%rip), %rax
+    movq  %rax, asmr_g_index(%rip)
+2:
 
     # Resolve HOME
     movq  asmr_g_envp(%rip), %rdi

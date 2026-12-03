@@ -57,6 +57,7 @@ sv_err_conflict1: .asciz "Version conflict for `"
 sv_err_conflict2: .asciz "`: incompatible SemVer ranges (flat symbol space forbids multi-version linking)"
 sv_err_nomatch1:  .asciz "No compatible version found in index for `"
 sv_err_nomatch2:  .asciz "`"
+sv_err_replaced:  .asciz "Registry changed the source or SHA-256 of a locked package version"
 sv_err_cas:       .asciz "Failed to fetch/verify package in CAS"
 sv_resolved_label:.asciz "Resolved: "
 sv_resolved_sep:  .asciz ", "
@@ -616,14 +617,8 @@ sv_try_lock:
     jnz   .Ltl_no
 
 .Ltl_lookup:
-    # Build section name "pkg.<name>"
-    copy_str sv_sec_buf, sv_pkg_pfx, mem_strcpy
-    movq  %rax, %rdi
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rsi
-    addq  %rax, %rsi
-    call  mem_strcpy
+    movq  %r12, %rdi
+    call  sv_lock_section
 
     # Read version from sv_lock_buf
     read_toml sv_lock_buf, sv_sec_buf, sv_k_vers, sv_tmp_vers, 64
@@ -679,11 +674,29 @@ sv_try_lock:
     movq  $1, (%rcx,%r12,8)
 
     movq  %r12, %rdi
+    call  sv_collect_locked_deps
+    popq  %r13
+    popq  %r12
+    ret
+
+.Ltl_no:
+    xorl  %eax, %eax
+    popq  %r13
+    popq  %r12
+    ret
+
+# Read v2 lock edges or recover legacy edges from the verified archive.
+# rdi = package index and sv_sec_buf = its lock table, rax = 1 or -1.
+sv_collect_locked_deps:
+    pushq %r12
+    pushq %r13
+    subq  $8, %rsp
+    movq  %rdi, %r12
     call  sv_deps_slot
     movq  %rax, %r13
     movb  $0, (%rax)
     cmpq  $0, sv_lock_has_deps(%rip)
-    je    .Ltl_legacy
+    je    .Llocked_legacy
 
     leaq  sv_sec_buf(%rip), %rdi
     call  mem_strlen
@@ -693,14 +706,13 @@ sv_try_lock:
     call  mem_strcpy
     leaq  sv_lock_buf(%rip), %rdi
     leaq  sv_sec_buf(%rip), %rsi
-    jmp   .Ltl_deps
+    jmp   .Llocked_deps
 
-.Ltl_legacy:
-    # Recover legacy edges from the exact SHA-256 verified package on disk.
+.Llocked_legacy:
     movq  %r12, %rdi
     call  sv_cache_package
     testq %rax, %rax
-    js    .Ltl_fatal
+    js    .Llocked_error
     movq  $1, sv_lock_dirty(%rip)
     copy_str sv_src_f, asmr_pkg_extdir
     append_str sv_archive_meta
@@ -709,28 +721,22 @@ sv_try_lock:
     movq  $65535, %rdx
     call  std_read_file
     testq %rax, %rax
-    jle   .Ltl_done
+    jle   .Llocked_ok
     leaq  sv_dep_manifest(%rip), %rdi
     leaq  sv_sec_deps(%rip), %rsi
-.Ltl_deps:
+.Llocked_deps:
     leaq  sv_record_dep(%rip), %rdx
     movq  %r13, %rcx
     call  toml_iter_section
     cmpq  $0, sv_err_flag(%rip)
-    jne   .Ltl_fatal
-.Ltl_done:
+    jne   .Llocked_error
+.Llocked_ok:
     movl  $1, %eax
-    popq  %r13
-    popq  %r12
-    ret
-.Ltl_fatal:
+    jmp   .Llocked_return
+.Llocked_error:
     movq  $-1, %rax
-    popq  %r13
-    popq  %r12
-    ret
-
-.Ltl_no:
-    xorl  %eax, %eax
+.Llocked_return:
+    addq  $8, %rsp
     popq  %r13
     popq  %r12
     ret
@@ -878,6 +884,12 @@ sv_resolve_from_index:
     testl %eax, %eax
     jz    .Lsri_fail
 
+    movq  %r12, %rdi
+    call  sv_check_unchanged_release
+    testl %eax, %eax
+    jz    .Lsri_replaced
+
+    movl  %eax, %edx
     leaq  sv_pkg_ver_pack(%rip), %rcx
     movq  0(%rsp), %rax
     movq  %rax, (%rcx,%r12,8)
@@ -885,6 +897,15 @@ sv_resolve_from_index:
     movq  $2, (%rcx,%r12,8)
     movq  $1, sv_lock_dirty(%rip)
 
+    # Keep the trusted dependency edges when the selected release is unchanged.
+    cmpl  $2, %edx
+    jne   .Lsri_new_deps
+    movq  %r12, %rdi
+    call  sv_collect_locked_deps
+    testq %rax, %rax
+    js    .Lsri_fail
+    jmp   .Lsri_ok
+.Lsri_new_deps:
     # Collect and retain transitive deps from the winning line.
     movq  %r12, %rdi
     call  sv_deps_slot
@@ -894,9 +915,14 @@ sv_resolve_from_index:
     movq  %r15, %rsi
     call  sv_parse_json_deps
 
+.Lsri_ok:
     movl  $1, %eax
     jmp   .Lsri_ret
 
+.Lsri_replaced:
+    print_error sv_err_replaced
+    xorl  %eax, %eax
+    jmp   .Lsri_ret
 .Lsri_fail:
     copy_str sv_msg_buf, sv_err_nomatch1, mem_strcpy
     movq  %rax, %rdi
@@ -1016,10 +1042,80 @@ sv_hardlink_dir:
     popq  %rbx
     ret
 
+# Write the lock table name for package index rdi.
+sv_lock_section:
+    pushq %r12
+    movq  %rdi, %r12
+    copy_str sv_sec_buf, sv_pkg_pfx, mem_strcpy
+    movq  %rax, %rdi
+    shlq  $6, %r12
+    leaq  sv_pkg_names(%rip), %rsi
+    addq  %r12, %rsi
+    call  mem_strcpy
+    popq  %r12
+    ret
+
+# A fresh resolution must never replace a locked release in place.
+# rdi = package index, eax = 2 for a known release, 1 for a new release, 0 if replaced.
+sv_check_unchanged_release:
+    pushq %r12
+    movq  %rdi, %r12
+    cmpq  $0, sv_has_lock(%rip)
+    je    .Lunchanged
+    call  sv_lock_section
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_vers, sv_tmp_vers, 64
+    testl %eax, %eax
+    jz    .Lunchanged
+    movq  %r12, %rax
+    shlq  $6, %rax
+    leaq  sv_pkg_vers(%rip), %rdi
+    addq  %rax, %rdi
+    test_str sv_tmp_vers, mem_streq
+    jz    .Lunchanged
+
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_dl, sv_tmp_dl, 512
+    testl %eax, %eax
+    jz    .Lrelease_changed
+    movq  %r12, %rax
+    shlq  $9, %rax
+    leaq  sv_pkg_dl(%rip), %rdi
+    addq  %rax, %rdi
+    test_str sv_tmp_dl, mem_streq
+    jz    .Lrelease_changed
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, sv_tmp_cksum, 80
+    testl %eax, %eax
+    jz    .Lrelease_changed
+    imulq $80, %r12, %rax
+    leaq  sv_pkg_cksum(%rip), %rdi
+    addq  %rax, %rdi
+    test_str sv_tmp_cksum, mem_streq
+    jz    .Lrelease_changed
+    movl  $2, %eax
+    jmp   .Lrelease_changed
+.Lunchanged:
+    movl  $1, %eax
+.Lrelease_changed:
+    popq  %r12
+    ret
+
 # rdi=index -> 0 if its verified archive is present in the cache.
 sv_cache_package:
     pushq %rbx
     movq  %rdi, %rbx
+    movq  %rbx, %rax
+    shlq  $6, %rax
+    leaq  sv_pkg_names(%rip), %rdi
+    leaq  sv_pkg_vers(%rip), %rsi
+    addq  %rax, %rdi
+    addq  %rax, %rsi
+    movq  %rbx, %rax
+    shlq  $9, %rax
+    leaq  sv_pkg_dl(%rip), %rdx
+    addq  %rax, %rdx
+    call  asmr_release_source_allowed
+    testl %eax, %eax
+    jz    .Lcache_bad_source
+
     # Populate global asmr_pkg_{dl,cksum} for asmr_ensure_cas_extracted
     leaq  asmr_pkg_dl(%rip), %rdi
     movq  %rbx, %rax
@@ -1036,6 +1132,10 @@ sv_cache_package:
 
     popq  %rbx
     jmp   asmr_ensure_cas_extracted
+.Lcache_bad_source:
+    movq  $-1, %rax
+    popq  %rbx
+    ret
 
 # ============================================================================
 # asmr_resolve_and_sync(rdi=mode [0=sync, 1=upgrade], rsi=target_pkg or NULL)

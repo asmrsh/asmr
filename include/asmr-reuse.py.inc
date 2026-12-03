@@ -326,16 +326,17 @@ class Resolver:
                 problem = exc
                 continue
             remember(versions, package, selected)
-            remember(seen, entry, True)
+            remember(seen, entry, available[selected])
             required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
             pending = prepend(required, pending)
-        return versions, files, bundle_indices
+        return versions, files, bundle_indices, seen
 
     def plan(self, roots):
         pending = prepend([(*parse_spec(s), "project") for s in roots])
-        versions, files, bundle_indices = self.visit(pending)
+        versions, files, bundle_indices, records = self.visit(pending)
         lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
-                "versions": versions, "files": [files[k] for k in sorted(files)]}
+                "versions": versions, "records": dict(sorted(records.items())),
+                "files": [files[k] for k in sorted(files)]}
         groups = {}
         for file in lock["files"]:
             if file["kind"] == "o":
@@ -352,6 +353,25 @@ class Resolver:
             lock["bundles"] = bundles
         validate_sources(lock)
         return lock
+
+def check_unchanged_releases(old, new):
+    unchanged = {k for k, v in old["versions"].items() if v == new["versions"].get(k)}
+    previous = old.get("records", {})
+    for export, pointer in new["records"].items():
+        package = export.split("::", 1)[0]
+        if package in unchanged and previous.get(export, pointer) != pointer:
+            raise Error(f"registry changed locked sparse metadata: {export}@{new['versions'][package]}")
+
+    # Locks created before records were stored still pin overlapping artifact bytes.
+    def artifacts(lock):
+        return {(file["kind"], file["name"]): (file["sha256"], file["size"]) for file in lock["files"]}
+
+    earlier = artifacts(old)
+    for key, fingerprint in artifacts(new).items():
+        kind, name = key
+        package = name.split("::" if kind == "o" else "/", 1)[0]
+        if package in unchanged and earlier.get(key, fingerprint) != fingerprint:
+            raise Error(f"registry changed locked sparse artifact: {name}@{new['versions'][package]}")
 
 def check_versions(lock, full):
     for name, selected in lock["versions"].items():
@@ -612,6 +632,7 @@ def main():
             pinned = {k: v for k, v in pinned.items() if opts.package and k != opts.package}
         pinned.update((k, v["version"]) for k, v in full.items())
         new = Resolver(Index(), pinned).plan(roots.values())
+        check_unchanged_releases(old, new)
         describe(new)
         if opts.mode != "plan":
             install(new)

@@ -38,12 +38,19 @@ local_lock = ["asmr_lock_version = 2", ""] if lock.get("asmr_lock_version") == 2
 for name, package in lock["pkg"].items():
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         sys.exit(f"Invalid bootstrap package name: {name}")
+    version = package["version"]
+    if not re.fullmatch(r"[0-9A-Za-z_.+-]+", version):
+        sys.exit(f"Invalid bootstrap version for {name}")
+    release = f"https://github.com/asmrsh/{name}/releases/download/v{version}/{name}-{version}"
+    if package["dl"] not in {release + ".tar.gz", release + "-x86_64-linux.tar.gz"}:
+        sys.exit(f"Bootstrap source does not match {name}@{version}")
     checksum = package["cksum"]
     if not re.fullmatch(r"[a-f0-9]{64}", checksum):
         sys.exit(f"Invalid bootstrap checksum for {name}")
     archive = work / f"{name}.tar.gz"
     with archive.open("wb") as stream:
-        subprocess.run(["curl", "-fsSL", "--", package["dl"]], stdout=stream, check=True)
+        subprocess.run(["curl", "-q", "-fsSL", "--globoff", "--proto", "=https",
+                        "--proto-redir", "=https", "--", package["dl"]], stdout=stream, check=True)
     with archive.open("rb") as stream:
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
     if actual != checksum:
@@ -78,7 +85,7 @@ done
 ld -nostdlib -static -o "$STAGE0" "${objs[@]}"
 
 echo "==> [Stage 1] Building with the seed assembler package manager..."
-"$STAGE0" sync
+ASMR_INDEX="file://$WORK" "$STAGE0" sync
 "$STAGE0" lint
 "$STAGE0" build --no-check
 mv build/asmr "$STAGE1"

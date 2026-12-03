@@ -157,15 +157,22 @@ The source bootstrap reads archive locations and hashes from `asmr.lock`.
 It verifies the seeds before extraction, builds in a private temporary directory,
 and checks that the two native rebuilds agree before replacing the output binary.
 
-### Sparse dependency trust
+### Dependency trust
 
-New sparse lockfiles bind dependencies to their registry URL. The default
-ASMR index serves sparse artifacts from matching `asmrsh/<package>` GitHub
-releases. Custom HTTP registries serve their objects on the configured origin.
-Redirects stay on that origin, with an exception for GitHub's release CDN.
-Review lockfile changes during upgrades. First installs still trust the registry
-and its release owners. Whole-package restores hash the complete archive
-before extraction and publish the cache directory only after extraction succeeds.
+For the public index, the package and version must match the GitHub release
+path for whole archives, bootstrap seeds and sparse artifacts. Native index
+requests reject redirects. Sparse metadata and objects use the configured
+registry origin, with an exception for GitHub's release CDN. Setting
+`ASMR_INDEX` explicitly selects a registry you trust.
+
+Whole-package restores hash the complete archive before extracting it. An
+upgrade of a locked version preserves its dependency edges and rejects changes
+to its URL or SHA-256. Sparse locks bind the registry URL, export metadata and
+artifact hashes. A fresh resolution rejects changed metadata for an already
+locked export of the same version. Older sparse locks still protect overlapping
+artifacts. Commit and review both lockfiles. First installs trust the registry
+and its release owners.
+
 The public registry omits withdrawn releases from new resolution. Existing
 locks can restore the pinned bytes as long as the release assets are available.
 

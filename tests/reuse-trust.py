@@ -69,3 +69,67 @@ with tempfile.TemporaryDirectory() as directory:
             thread.join()
 
 print("registry mismatch, foreign artifacts and cross-origin redirect rejected")
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    index = root / "index"
+    shard = index / "de/mo/demo"
+    shard.parent.mkdir(parents=True)
+    (root / "asmr.toml").write_text(
+        '[package]\nname="trust-test"\nversion="0.1.0"\n[dependencies]\ndemo="^1"\n'
+    )
+    lock = root / "asmr.lock"
+    digest = "a" * 64
+    trusted = "https://github.com/asmrsh/demo/releases/download/v1.0.0/demo-1.0.0.tar.gz"
+    foreign = trusted.replace("/asmrsh/", "/outside/")
+    cached = root / "home/.cache/asmr/cas" / digest / "verified-v2/include/demo"
+    cached.mkdir(parents=True)
+    (cached / "demo.inc").write_text("# cache fixture\n")
+    projected = root / ".asmr/include/demo/demo.inc"
+
+    def native(base, *args):
+        env = os.environ | {"ASMR_INDEX": base, "HOME": str(root / "home")}
+        return subprocess.run([asmr, *args], cwd=root, env=env, capture_output=True, text=True)
+
+    def write_lock(url):
+        lock.write_text(
+            f'asmr_lock_version = 2\n[pkg.demo]\nversion="1.0.0"\ndl="{url}"\ncksum="{digest}"\n'
+        )
+
+    for url in (foreign, trusted.replace("v1.0.0", "v2.0.0"), "--help", (root / "local").as_uri()):
+        write_lock(url)
+        before = lock.read_bytes()
+        result = native(canonical + "/", "sync")
+        assert result.returncode and "configured registry policy" in result.stderr, result
+        assert lock.read_bytes() == before and not projected.exists()
+    for url in (trusted, trusted.replace(".tar.gz", "-x86_64-linux.tar.gz")):
+        write_lock(url)
+        result = native(canonical, "sync")
+        assert not result.returncode and projected.read_text() == "# cache fixture\n", result
+
+    write_lock(trusted)
+    before = lock.read_bytes()
+    for url, checksum in ((foreign, digest), (trusted, "b" * 64)):
+        shard.write_text(json.dumps({"name": "demo", "vers": "1.0.0", "dl": url, "cksum": checksum}))
+        result = native(index.as_uri(), "upgrade", "demo")
+        assert result.returncode and "changed the source or SHA-256" in result.stderr, result
+        assert lock.read_bytes() == before and projected.read_text() == "# cache fixture\n"
+
+    shard.write_text(json.dumps({"name": "demo", "vers": "1.0.0", "dl": trusted, "cksum": digest,
+                                 "deps": {"untrusted-new-dependency": "^1"}}))
+    result = native(index.as_uri(), "upgrade", "demo")
+    assert not result.returncode and "untrusted-new-dependency" not in lock.read_text(), result
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Handler.requests.clear()
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = native(f"http://127.0.0.1:{server.server_port}", "upgrade", "demo")
+            assert result.returncode, result
+            assert Handler.requests == ["/de/mo/demo"], Handler.requests
+        finally:
+            server.shutdown()
+            thread.join()
+
+print("Native package identities and same-version pins verified before cache or download.")
