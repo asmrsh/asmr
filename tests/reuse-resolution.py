@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Exercise explicit pin changes, version backtracking and deep cyclic graphs."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+asmr = Path(sys.argv[1]).resolve()
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    schema = root / "reuse/v1"
+    project = root / "project"
+    project.mkdir()
+    (project / "asmr.toml").write_text('[package]\nname = "consumer"\nversion = "1.0.0"\n')
+    env = dict(os.environ, ASMR_INDEX=root.as_uri(), XDG_CACHE_HOME=str(root / "cache"))
+
+    def publish(package, symbol, version, requires=(), content=None, damage=None):
+        files = []
+        if content is not None:
+            data = content.encode()
+            sha = digest(data)
+            path = root / "assets" / package / version / f"{sha}.inc"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"corrupt" if damage == "asset" else data)
+            files = [{"kind": "inc", "name": f"{package}/{symbol}", "url": path.as_uri(),
+                      "size": len(data), "sha256": sha}]
+        data = json.dumps({"files": files, "requires": requires}).encode()
+        sha = digest(data)
+        record = schema / "packages" / package / version / f"{sha}.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_bytes(b"corrupt" if damage == "metadata" else data)
+        key = digest(f"{package}::{symbol}".encode())
+        index = schema / "exports" / key[:2] / f"{key}.json"
+        index.parent.mkdir(parents=True, exist_ok=True)
+        versions = json.loads(index.read_bytes()) if index.exists() else {}
+        versions[version] = sha
+        index.write_text(json.dumps(versions))
+
+    def cli(*args, error=None):
+        proc = subprocess.run([asmr, "reuse", *args], cwd=project, env=env,
+                              text=True, capture_output=True)
+        if error:
+            assert proc.returncode != 0 and error in proc.stderr, proc
+        else:
+            assert proc.returncode == 0, proc.stderr
+        return proc.stdout
+
+    lock = project / "asmr.reuse.lock"
+    installed = project / ".asmr/include/asmr-reuse/sample/probe.inc"
+    publish("sample", "probe", "1.0.0", content="# old\n")
+    publish("sample", "probe", "2.0.0", content="# new\n")
+    publish("sample", "probe", "3.0.0", content="# damaged\n", damage="asset")
+    publish("client", "check", "1.0.0", [("sample::probe", "=1.0.0")])
+    publish("peer", "stable", "1.0.0")
+    publish("peer", "stable", "2.0.0")
+    cli("add", "sample::probe@=1.0.0", "client::check", "peer::stable@=1.0.0")
+    cli("add", "peer::stable")
+    original = lock.read_bytes()
+    cli("add", "sample::probe@=2.0.0", error="already selected")
+    assert lock.read_bytes() == original and installed.read_text() == "# old\n"
+    cli("remove", "client::check")
+    original = lock.read_bytes()
+    cli("plan", "sample::probe@=2.0.0")
+    assert lock.read_bytes() == original and installed.read_text() == "# old\n"
+    cli("add", "sample::probe@=2.0.0")
+    assert json.loads(lock.read_bytes())["versions"] == {"peer": "1.0.0", "sample": "2.0.0"}
+    assert installed.read_text() == "# new\n"
+
+    original = lock.read_bytes()
+    cli("add", "sample::probe@=3.0.0", error="SHA-256")
+    assert lock.read_bytes() == original and installed.read_text() == "# new\n"
+
+    publish("choice", "pick", "1.0.0", [("peer::stable", "=1.0.0")], content="# chosen\n")
+    publish("choice", "pick", "2.0.0", [("peer::stable", "=2.0.0")], content="# rejected\n")
+    cli("add", "choice::pick")
+    assert json.loads(lock.read_bytes())["versions"]["choice"] == "1.0.0"
+    assert (project / ".asmr/include/asmr-reuse/choice/pick.inc").read_text() == "# chosen\n"
+
+    publish("choice", "pick", "3.0.0", damage="metadata")
+    original = lock.read_bytes()
+    cli("upgrade", "choice", error="metadata SHA-256 mismatch")
+    assert lock.read_bytes() == original
+
+    for i in range(1200):
+        publish(f"layer{i:04}", "entry", "1.0.0",
+                [(f"layer{(i + 1) % 1200:04}::entry", "=1.0.0")])
+    cli("add", "layer0000::entry")
+    chosen_layers = {name: version for name, version in json.loads(lock.read_bytes())["versions"].items()
+                     if name.startswith("layer")}
+    assert len(chosen_layers) == 1200 and set(chosen_layers.values()) == {"1.0.0"}
+
+    (project / "asmr.lock").write_text('[pkg.sample]\nversion = "2.0.0"\n')
+    original = lock.read_bytes()
+    cli("add", "sample::probe@=1.0.0", error="already selected at 2.0.0")
+    assert lock.read_bytes() == original
+
+print("Verified pin replacement, conflict and corruption rollback, and a 1,200-package cycle.")

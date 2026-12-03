@@ -125,8 +125,10 @@ Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requ
 exports, resolved package versions, and the hashes of the required objects.
 `asmr sync` restores both dependency sets. `asmr reuse upgrade [package]` updates the
 selected version within the declared constraints. Specify a range with
-`asmr reuse add 'mem::mem_strlen@^0.3'`. Use `asmr reuse remove package::export` to
-drop a direct request.
+`asmr reuse add 'mem::mem_strlen@^0.3'`. When an explicit constraint excludes the
+current sparse pin, `add` or `plan` resolves that package again. Every selected
+version must still meet the other requests and any whole-package pin in
+`asmr.lock`. Use `asmr reuse remove package::export` to drop a direct request.
 
 Discovery matches the start of a symbol or a part after an underscore or period.
 `asmr reuse search strlen` reads one page of up to 32 results. The returned

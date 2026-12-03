@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Resolve, lock and fetch individual ASMR exports."""
 import argparse
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+from dataclasses import dataclass
 import fcntl
 import gzip
 import hashlib
@@ -34,6 +36,9 @@ class Error(Exception):
     pass
 
 class Missing(Error):
+    pass
+
+class Conflict(Error):
     pass
 
 def digest(data):
@@ -230,47 +235,97 @@ class Index:
             self.objects[cache_key] = json.loads(data)
         return self.objects[cache_key]
 
+def prepend(requests, pending=None):
+    for request in reversed(requests):
+        pending = (request, pending)
+    return pending
+
+
+@dataclass
+class Alternatives:
+    entry: str
+    package: str
+    available: dict
+    choices: Iterator[str]
+    pending: tuple | None
+    checkpoint: int
+
+
 class Resolver:
     def __init__(self, index, pinned):
         self.index = index
         self.pinned = pinned
 
-    def visit(self, pending, versions, files, seen):
-        if not pending:
-            return versions, files
-        (entry, rule, via), *rest = pending
-        package, symbol = entry.split("::")
-        fixed = versions.get(package, self.pinned.get(package))
-        if fixed and not allows(fixed, rule):
-            raise Error(f"{via} requires {entry}@{rule}; {package} already selected at {fixed}")
-        if entry in seen:
-            return self.visit(rest, versions, files, seen)
-        available = self.index.versions(package, symbol)
-        choices = sorted((v for v in available if allows(v, rule) and (not fixed or fixed == v)),
-                         key=version, reverse=True)
-        if not choices:
-            raise Error(f"{via}: no independently published object for {entry}@{fixed or rule or '*'}")
-        failures = []
-        for selected in choices:
+    def visit(self, pending):
+        versions, files, seen = {}, {}, {}
+        alternatives, undo = [], []
+        problem = None
+
+        def remember(mapping, key, value):
+            previous = mapping.get(key)
+            if previous != value:
+                undo.append((mapping, key, previous))
+                mapping[key] = value
+
+        while pending is not None or problem is not None:
+            if problem is not None:
+                if not alternatives:
+                    raise problem
+                branch = alternatives[-1]
+                while len(undo) > branch.checkpoint:
+                    mapping, key, value = undo.pop()
+                    if value is None:
+                        del mapping[key]
+                    else:
+                        mapping[key] = value
+                selected = next(branch.choices, None)
+                if selected is None:
+                    alternatives.pop()
+                    continue
+                entry, package = branch.entry, branch.package
+                available, pending = branch.available, branch.pending
+                problem = None
+            else:
+                (entry, rule, via), pending = pending
+                package, symbol = entry.split("::")
+                fixed = versions.get(package, self.pinned.get(package))
+                if fixed and not allows(fixed, rule):
+                    problem = Conflict(f"{via} requires {entry}@{rule}; {package} already selected at {fixed}")
+                    continue
+                if entry in seen:
+                    continue
+                available = self.index.versions(package, symbol)
+                choices = sorted((v for v in available if allows(v, rule) and (not fixed or fixed == v)),
+                                 key=version, reverse=True)
+                if not choices:
+                    problem = Conflict(f"{via}: no independently published object for {entry}@{fixed or rule or '*'}")
+                    continue
+                selected = choices[0]
+                if len(choices) > 1:
+                    alternatives.append(Alternatives(entry, package, available, iter(choices[1:]),
+                                                     pending, len(undo)))
+
+            # Integrity errors are fatal. Only dependency conflicts can try another version.
             meta = self.index.object(package, selected, available[selected])
-            tree = [(target, constraint, f"{via} -> {entry}@{selected}")
-                    for target, constraint in meta["requires"]]
-            updated = dict(files)
-            for file in meta["files"]:
-                key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
-                previous = updated.get(key)
-                if previous and previous["sha256"] != file["sha256"]:
-                    raise Error(f"conflicting include file {file['name']}")
-                updated[key] = file
             try:
-                return self.visit(tree + rest, versions | {package: selected}, updated, seen | {entry})
-            except Error as exc:
-                failures.append(str(exc))
-        raise Error(failures[-1])
+                for file in meta["files"]:
+                    key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
+                    previous = files.get(key)
+                    if previous and previous["sha256"] != file["sha256"]:
+                        raise Conflict(f"conflicting include file {file['name']}")
+                    remember(files, key, file)
+            except Conflict as exc:
+                problem = exc
+                continue
+            remember(versions, package, selected)
+            remember(seen, entry, True)
+            required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
+            pending = prepend(required, pending)
+        return versions, files
 
     def plan(self, roots):
-        pending = [(*parse_spec(s), "project") for s in roots]
-        versions, files = self.visit(pending, {}, {}, set())
+        pending = prepend([(*parse_spec(s), "project") for s in roots])
+        versions, files = self.visit(pending)
         lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
                 "versions": versions, "files": [files[k] for k in sorted(files)]}
         validate_sources(lock)
@@ -450,12 +505,18 @@ def main():
         if LOCK.exists():
             validate_sources(old)
         roots = {parse_spec(s)[0]: s for s in old["roots"]}
+        pinned = dict(old["versions"])
         if opts.mode in ("add", "plan"):
-            roots.update((parse_spec(s)[0], s) for s in opts.exports)
+            requested = {parse_spec(s)[0]: s for s in opts.exports}
+            roots.update(requested)
+            for spec in requested.values():
+                entry, rule = parse_spec(spec)
+                package = entry.split("::")[0]
+                if package in pinned and not allows(pinned[package], rule):
+                    del pinned[package]
         if opts.mode == "remove":
             for spec in opts.exports:
                 roots.pop(parse_spec(spec)[0], None)
-        pinned = dict(old["versions"])
         if opts.mode == "upgrade":
             pinned = {k: v for k, v in pinned.items() if opts.package and k != opts.package}
         pinned.update((k, v["version"]) for k, v in full.items())
