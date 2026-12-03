@@ -34,7 +34,7 @@ work = Path(sys.argv[1]).resolve()
 headers = work / "seed-headers"
 headers.mkdir()
 lock = tomllib.loads(Path("asmr.lock").read_text(encoding="utf-8"))
-local_lock = []
+local_lock = ["asmr_lock_version = 2", ""] if lock.get("asmr_lock_version") == 2 else []
 for name, package in lock["pkg"].items():
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         sys.exit(f"Invalid bootstrap package name: {name}")
@@ -57,6 +57,14 @@ for name, package in lock["pkg"].items():
     # The isolated native build re-uses the same bytes with its own digest check.
     local_lock.extend((f"[pkg.{name}]", f"version = {json.dumps(package['version'])}",
                        f"dl = {json.dumps(archive.as_uri())}", f'cksum = "{checksum}"', ""))
+    deps = package.get("deps", {})
+    if deps:
+        local_lock.append(f"[pkg.{name}.deps]")
+        for dep, requirement in deps.items():
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+", dep):
+                sys.exit(f"Invalid bootstrap dependency name: {dep}")
+            local_lock.append(f"{dep} = {json.dumps(requirement)}")
+        local_lock.append("")
 Path("asmr.lock").write_text("\n".join(local_lock), encoding="utf-8")
 PY
 
