@@ -51,6 +51,7 @@ metadata or bytes change in place, have the publisher issue a new version.
   - `gas-macros/elf.inc` provides `.gas_comdat symbol` and `.gas_rodata_comdat symbol`. Keep `.globl` and the entry label visible for source tools.
   - `gas-macros/equ.inc` provides `gas_equ PREFIX_, "NAME, value", ...` and `gas_enum PREFIX_, first, NAME, ...`. Keep ABI values explicit when grouping obscures them.
   - `gas-macros/nop.inc` provides `gas_nop5` and `gas_nop8` for exact 5- and 8-byte padding.
+  - From 0.1.6, `gas-macros/branch.inc` provides `gas_je_any width, value, target, immediates...` for comparing one register against several immediates in order. The verified scanner detects this pattern automatically.
   - From 0.1.5, `gas-macros/mmap.inc` provides `gas_mmap_rw length` for a private anonymous read/write mapping on Linux x86-64. Use an operand independent of `%rax` and `%rdi`, and handle the raw kernel result in `%rax`.
 - Check existing package APIs too. `linux/syscall.inc` has `linux_syscall0` through `linux_syscall3`, `std/syscall.inc` has `std_write` and `std_exit`, and `clasm/args.inc` has `clasm_parse_argc_argv`.
 - Extract repeated setup, dispatch and declarations into named GAS `.macro` definitions. Use `.irp` for short lists of identical expansions. Keep ordinary instructions, distinct control flow and register effects readable at the call site. Use GAS syntax directly.

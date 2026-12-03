@@ -1,18 +1,15 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
 # Uses: std (mem, io, hash)
 
+.include "gas-macros/branch.inc"
+.include "gas-macros/equ.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
 .include "std/hash.inc"
 .include "include/asmr_ops.inc"
 
-.equ DUP_MAX_FILES,     256
-.equ DUP_MAX_INSNS,     16384
-.equ DUP_HT_SIZE,       32768
-.equ DUP_HT_MASK,       32767
-.equ DUP_FILE_BUF_CAP,  262144
-.equ DUP_PAIR_EXAMPLES, 5
-.equ DUP_EXAMPLE_SIZE,  12
+gas_equ DUP_, "MAX_FILES, 256", "MAX_INSNS, 16384", "HT_SIZE, 32768", "HT_MASK, 32767"
+gas_equ DUP_, "FILE_BUF_CAP, 262144", "PAIR_EXAMPLES, 5", "EXAMPLE_SIZE, 12"
 .equ DUP_PAIR_SIZE,     8 + DUP_PAIR_EXAMPLES * DUP_EXAMPLE_SIZE
 
 .section .rodata
@@ -81,12 +78,7 @@ dup_normalize_line:
     movzbl (%r12), %eax
     testb %al, %al
     jz    .Ldnl_skip
-    cmpb  $'#', %al
-    je    .Ldnl_skip
-    cmpb  $'\n', %al
-    je    .Ldnl_skip
-    cmpb  $'\r', %al
-    je    .Ldnl_skip
+    gas_je_any b, %al, .Ldnl_skip, $'#', $'\n', $'\r'
 
     # Check if line starts with a label (colon before whitespace/comment/EOL)
     movq  %r12, %rcx
@@ -94,16 +86,7 @@ dup_normalize_line:
     movzbl (%rcx), %eax
     testb %al, %al
     jz    .Ldnl_no_lbl
-    cmpb  $'\n', %al
-    je    .Ldnl_no_lbl
-    cmpb  $'\r', %al
-    je    .Ldnl_no_lbl
-    cmpb  $'#', %al
-    je    .Ldnl_no_lbl
-    cmpb  $' ', %al
-    je    .Ldnl_no_lbl
-    cmpb  $'\t', %al
-    je    .Ldnl_no_lbl
+    gas_je_any b, %al, .Ldnl_no_lbl, $'\n', $'\r', $'#', $' ', $'\t'
     cmpb  $':', %al
     je    .Ldnl_has_lbl
     incq  %rcx
@@ -124,18 +107,10 @@ dup_normalize_line:
     movzbl (%r12), %eax
     testb %al, %al
     jz    .Ldnl_done
-    cmpb  $'\n', %al
-    je    .Ldnl_done
-    cmpb  $'\r', %al
-    je    .Ldnl_done
-    cmpb  $'#', %al
-    je    .Ldnl_done
+    gas_je_any b, %al, .Ldnl_done, $'\n', $'\r', $'#'
 
     # Whitespace collapse
-    cmpb  $' ', %al
-    je    .Ldnl_sp
-    cmpb  $'\t', %al
-    je    .Ldnl_sp
+    gas_je_any b, %al, .Ldnl_sp, $' ', $'\t'
 
     # Normalize .L<ident> -> .L
     cmpb  $'.', %al
@@ -203,16 +178,7 @@ dup_normalize_line:
     movzbl 1(%rcx), %r8d
     testb %r8b, %r8b
     jz    .Ldnl_emit_L
-    cmpb  $' ', %r8b
-    je    .Ldnl_emit_L
-    cmpb  $'\t', %r8b
-    je    .Ldnl_emit_L
-    cmpb  $'\n', %r8b
-    je    .Ldnl_emit_L
-    cmpb  $'\r', %r8b
-    je    .Ldnl_emit_L
-    cmpb  $'#', %r8b
-    je    .Ldnl_emit_L
+    gas_je_any b, %r8b, .Ldnl_emit_L, $' ', $'\t', $'\n', $'\r', $'#'
     jmp   .Ldnl_emit
 .Ldnl_emit_L:
     leaq  60(%r13), %r8

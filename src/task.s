@@ -4,6 +4,7 @@
 #   asmr task <name> [args...] # run [tasks].<name> via /bin/sh -c (forwards args)
 #   asmr <name> [args...]      # shorthand fallback when <name> is a [tasks] entry
 
+.include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -70,12 +71,7 @@ tsk_has_pos_ref:
     cmpl  $'$', %eax
     jne   11f
     movzbl 1(%rdi), %ecx
-    cmpl  $'@', %ecx
-    je    3f
-    cmpl  $'*', %ecx
-    je    3f
-    cmpl  $'1', %ecx
-    je    3f
+    gas_je_any l, %ecx, 3f, $'@', $'*', $'1'
 11:
     incq  %rdi
     jmp   1b

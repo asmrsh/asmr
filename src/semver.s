@@ -1,6 +1,7 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -121,12 +122,7 @@ asmr_semver_parse:
     # Skip leading spaces or 'v' or '^'
 .Lsp_skip:
     movzbl (%rsi), %eax
-    cmpb  $' ', %al
-    je    .Lsp_adv
-    cmpb  $'v', %al
-    je    .Lsp_adv
-    cmpb  $'^', %al
-    je    .Lsp_adv
+    gas_je_any b, %al, .Lsp_adv, $' ', $'v', $'^'
     jmp   .Lsp_m
 .Lsp_adv:
     incq  %rsi
@@ -406,10 +402,7 @@ sv_record_dep:
 .Lsrd_key_other:
     testq %rcx, %rcx
     jz    .Lsrd_bad
-    cmpb  $'-', %al
-    je    .Lsrd_key_next
-    cmpb  $'_', %al
-    je    .Lsrd_key_next
+    gas_je_any b, %al, .Lsrd_key_next, $'-', $'_'
     subl  $'0', %eax
     cmpl  $9, %eax
     ja    .Lsrd_bad
@@ -431,10 +424,7 @@ sv_record_dep:
     jb    .Lsrd_bad
     cmpb  $126, %al
     ja    .Lsrd_bad
-    cmpb  $'"', %al
-    je    .Lsrd_bad
-    cmpb  $92, %al
-    je    .Lsrd_bad
+    gas_je_any b, %al, .Lsrd_bad, $'"', $92
     incq  %rcx
     jmp   .Lsrd_range
 .Lsrd_write:

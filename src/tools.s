@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -249,12 +250,7 @@ tls_read_installed_ver:
     testq %rax, %rax
     jz    .Lriv_no
     movzbl -1(%r12,%rax,1), %ecx
-    cmpb  $'\n', %cl
-    je    .Lriv_chop
-    cmpb  $'\r', %cl
-    je    .Lriv_chop
-    cmpb  $' ', %cl
-    je    .Lriv_chop
+    gas_je_any b, %cl, .Lriv_chop, $'\n', $'\r', $' '
     jmp   .Lriv_yes
 .Lriv_chop:
     decq  %rax

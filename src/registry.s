@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -278,16 +279,10 @@ reg_release_component:
     jz    .Lcomponent_end
     cmpq  $63, %rcx
     jae   .Lcomponent_fail
-    cmpb  $'-', %al
-    je    .Lcomponent_advance
-    cmpb  $'_', %al
-    je    .Lcomponent_advance
+    gas_je_any b, %al, .Lcomponent_advance, $'-', $'_'
     testl %esi, %esi
     jz    .Lcomponent_alnum
-    cmpb  $'.', %al
-    je    .Lcomponent_advance
-    cmpb  $'+', %al
-    je    .Lcomponent_advance
+    gas_je_any b, %al, .Lcomponent_advance, $'.', $'+'
 .Lcomponent_alnum:
     subl  $'0', %eax
     cmpl  $9, %eax
@@ -480,14 +475,7 @@ asmr_fetch_version_meta:
     jae   .Lfvm_done_scan
     # Skip leading whitespace / empty lines
     movzbl (%r13), %eax
-    cmpb  $'\n', %al
-    je    .Lfvm_skip_ch
-    cmpb  $'\r', %al
-    je    .Lfvm_skip_ch
-    cmpb  $' ', %al
-    je    .Lfvm_skip_ch
-    cmpb  $'\t', %al
-    je    .Lfvm_skip_ch
+    gas_je_any b, %al, .Lfvm_skip_ch, $'\n', $'\r', $' ', $'\t'
 
     # Find end of line
     movq  %r13, %rbx          # line start
