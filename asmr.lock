@@ -21,14 +21,15 @@ linux = "^0.2"
 mem = "^0.3"
 
 [pkg.clasm]
-version = "0.4.0"
-dl = "https://github.com/asmrsh/clasm/releases/download/v0.4.0/clasm-0.4.0.tar.gz"
-cksum = "8e684ebed91fd53364ed039565d41b7894bde626cdea87c2d8156cdbf85e7460"
+version = "0.4.1"
+dl = "https://github.com/asmrsh/clasm/releases/download/v0.4.1/clasm-0.4.1.tar.gz"
+cksum = "81e7003bbcfc7fba82921c4fd333701af152161eea4d15815ff2d2457d77ecca"
 
 [pkg.clasm.deps]
 linux = "^0.2"
 mem = "^0.3"
 std = "^0.5"
+gas-macros = "^0.1.2"
 
 [pkg.sha256]
 version = "0.2.1"
