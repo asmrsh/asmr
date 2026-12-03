@@ -174,6 +174,12 @@ to those references, and `[reuse.aliases]` for explicit alternate names.
 Section groups and shared local data travel as linkable units. Inspect reported
 group sizes during review.
 
+Set `split_local_sections = true` under `[reuse]` to publish shared private
+code and data sections as separate objects. An export lists only the private
+objects it can reach through relocations. Multiple imported exports share the
+same copy of each private object. Keep code and data in named GAS sections to
+give the publisher boundaries to split.
+
 Registry maintainers can run `python3 scripts/stage-reuse-registry.py WORKSPACE INDEX OUT`
 to stage artifacts from the published tags. Upload the generated objects to their
 versioned release URLs, verify their SHA-256, and then publish the text records

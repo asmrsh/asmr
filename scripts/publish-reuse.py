@@ -126,6 +126,15 @@ def write_export(out, pkg, symbol, files, required):
     rows.setdefault(pkg.name, {})[pkg.version] = key
     reuse.atomic(index, reuse.encode(rows))
 
+def section_closure(start, edges):
+    pending = [start]
+    visited = {start}
+    while pending:
+        for unit in sorted(edges[pending.pop()] - visited):
+            visited.add(unit)
+            pending.append(unit)
+    return [start] + sorted(visited - {start})
+
 def emit(out, packages, url, only=None, compress=False):
     owners = {}
     macro_owners = {}
@@ -149,26 +158,41 @@ def emit(out, packages, url, only=None, compress=False):
         names = 0
         if pkg.elf:
             init = []
-            units = list(pkg.elf.partition())
-            for alloc in units:
-                exports = [name for name, section in pkg.exports.items() if section in alloc]
+            split_locals = pkg.settings.get("split_local_sections", False)
+            units = list(pkg.elf.partition(split_locals))
+            # Names for hidden relocations must match across all files of the package.
+            namespace = reuse.digest(pkg.path.encode())[:24]
+            edges, promoted = (pkg.elf.local_units(units, namespace) if split_locals else
+                               ([set() for _ in units], {}))
+            exports_by_unit = [sorted(name for name, section in pkg.exports.items() if section in alloc)
+                               for alloc in units]
+            for alloc, exports in zip(units, exports_by_unit):
                 initializes = any(pkg.elf.names[s].startswith((b".init_array", b".fini_array",
                                                                  b".preinit_array")) for s in alloc)
                 if initializes and not exports:
                     raise reuse.Error(f"{pkg.name}: initialization needs an explicit export anchor")
                 if initializes:
                     init.append(exports[0])
-            for alloc in units:
-                exports = sorted(name for name, section in pkg.exports.items() if section in alloc)
+            artifacts = {}
+            for i, exports in enumerate(exports_by_unit):
                 if not exports:
                     continue
-                obj, strong, weak = pkg.elf.extract(alloc)
-                need = [dependency(name) for name in strong if name not in exports]
-                need += [dependency(name) for name in weak if name in owners]
-                need += [(f"{pkg.name}::{name}", "") for name in init if name not in exports]
-                file = pkg.assets(out, f"{pkg.name}::{exports[0]}", "o", obj, url, compress)
+                files = []
+                need = [(f"{pkg.name}::{name}", "") for name in init if name not in exports]
+                for section in section_closure(i, edges):
+                    if section not in artifacts:
+                        section_exports = exports_by_unit[section]
+                        obj, strong, weak = pkg.elf.extract(units[section], promoted)
+                        artifact_name = section_exports[0] if section_exports else f".support.{section}"
+                        file = pkg.assets(out, f"{pkg.name}::{artifact_name}", "o", obj, url, compress)
+                        deps = [dependency(name) for name in strong if name not in section_exports]
+                        deps += [dependency(name) for name in weak if name in owners]
+                        artifacts[section] = file, deps
+                    file, deps = artifacts[section]
+                    files.append(file)
+                    need.extend(deps)
                 for name in exports:
-                    write_export(out, pkg, name, [file], need + declared(name))
+                    write_export(out, pkg, name, files, need + declared(name))
                     names += 1
         for name, macro in sorted(pkg.macros.items()):
             needed = []

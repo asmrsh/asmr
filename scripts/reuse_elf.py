@@ -6,6 +6,10 @@ HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
 SECTION = struct.Struct("<IIQQQQIIQQ")
 SYMBOL = struct.Struct("<IBBHQQ")
 RELA = struct.Struct("<QQq")
+ORDINARY_SECTIONS = (b".text", b".rodata", b".data", b".bss")
+SHF_MERGE = 0x10
+SHF_STRINGS = 0x20
+SHF_TLS = 0x400
 
 def records(layout, data):
     return list(layout.iter_unpack(data))
@@ -47,12 +51,13 @@ class Object:
                 self.relocations[section[7]].append(i)
             if section[1] == 9 and section[7] in self.alloc:
                 raise ValueError("unsupported ELF REL relocation")
+        self.group_signatures = {self.sections[group][7] for group in self.groups}
         self.exports = {
             self.symbol_names[i].decode(): s[3] for i, s in enumerate(self.symbols)
             if s[1] >> 4 in (1, 2) and s[3] in self.alloc and s[2] & 3 != 1
         }
 
-    def partition(self):
+    def partition(self, split_locals=False):
         links = {i: set() for i in self.alloc}
 
         def tie(sections):
@@ -69,8 +74,12 @@ class Object:
                 tie((i, section[6]))
             for reloc in self.relocations[i]:
                 for _, info, _ in records(RELA, self.data[reloc]):
-                    symbol = self.symbols[info >> 32]
-                    if symbol[1] >> 4 == 0 or symbol[2] & 3 in (1, 2):
+                    index = info >> 32
+                    symbol = self.symbols[index]
+                    if symbol[1] >> 4 == 0:
+                        if not (split_locals and self.can_split_local(i, index)):
+                            tie((i, symbol[3]))
+                    elif symbol[2] & 3 in (1, 2):
                         tie((i, symbol[3]))
         pending = set(self.alloc)
         while pending:
@@ -84,7 +93,38 @@ class Object:
                     todo.extend(links[i])
             yield component
 
-    def extract(self, alloc):
+    def can_split_local(self, source, symbol):
+        target = self.symbols[symbol][3]
+        if target not in self.alloc or symbol in self.group_signatures:
+            return False
+        return all(not (self.sections[i][2] & (SHF_MERGE | SHF_STRINGS | SHF_TLS)) and
+                   any(self.names[i] == prefix or self.names[i].startswith(prefix + b".")
+                       for prefix in ORDINARY_SECTIONS)
+                   for i in (source, target))
+
+    def local_references(self, alloc):
+        for section in sorted(alloc):
+            for relocation in self.relocations[section]:
+                for _, info, _ in records(RELA, self.data[relocation]):
+                    index = info >> 32
+                    symbol = self.symbols[index]
+                    if symbol[1] >> 4 == 0 and self.can_split_local(section, index):
+                        yield index
+
+    def local_units(self, units, namespace):
+        section_unit = {section: i for i, unit in enumerate(units) for section in unit}
+        edges = [set() for _ in units]
+        promoted = {}
+        for i, unit in enumerate(units):
+            for symbol in self.local_references(unit):
+                target = section_unit[self.symbols[symbol][3]]
+                if target != i:
+                    edges[i].add(target)
+                    promoted[symbol] = f"__asmr_private_{namespace}_{symbol}".encode()
+        return edges, promoted
+
+    def extract(self, alloc, promoted=None):
+        promoted = promoted or {}
         relocs = {reloc for i in alloc for reloc in self.relocations[i]}
         groups = {i for i, members in self.groups.items() if alloc.intersection(members[1:])}
         selected = sorted(alloc | relocs | groups)
@@ -92,8 +132,9 @@ class Object:
         used = {info >> 32 for i in relocs for _, info, _ in records(RELA, self.data[i])}
         used.update(self.sections[i][7] for i in groups)
         used.update(i for i, s in enumerate(self.symbols) if s[1] >> 4 and s[3] in alloc)
+        used.update(i for i in promoted if self.symbols[i][3] in alloc)
         used.discard(0)
-        ids = sorted(used, key=lambda i: (self.symbols[i][1] >> 4 != 0,
+        ids = sorted(used, key=lambda i: (i in promoted or self.symbols[i][1] >> 4 != 0,
                                           self.symbol_names[i], self.symbols[i][3]))
         symbol_map = {old: new for new, old in enumerate(ids, 1)}
         symbol_map[0] = 0
@@ -106,6 +147,11 @@ class Object:
         for i in ids:
             _, info, visibility, section, value, size = self.symbols[i]
             name = self.symbol_names[i]
+            if i in promoted:
+                name = promoted[i]
+                # Use a hidden STB_GLOBAL alias for relocations between files.
+                info = 0x10
+                visibility = 2
             if info >> 4 == 0:
                 locals_count += 1
             if section in section_map:
@@ -114,7 +160,8 @@ class Object:
                 if info >> 4 == 0:
                     raise ValueError("unresolved local ELF symbol")
                 section, value, size = 0, 0, 0
-                (weak if info >> 4 == 2 else unresolved).add(name.decode())
+                if i not in promoted:
+                    (weak if info >> 4 == 2 else unresolved).add(name.decode())
             symbols.extend(SYMBOL.pack(strings.add(name), info, visibility, section, value, size))
         payload = bytearray(HEADER.size)
         headers = [bytes(SECTION.size)]
