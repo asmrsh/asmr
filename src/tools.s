@@ -340,16 +340,13 @@ asmr_fetch_bin_tool_ver:
     popq  %r12
     ret
 .Lfbtv_nf:
-    leaq  tls_err_pkg_nf(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_err_pkg_nf
     jmp   .Lfbtv_fail
 .Lfbtv_not_bin:
-    leaq  tls_err_not_bin(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_err_not_bin
     jmp   .Lfbtv_fail
 .Lfbtv_miss:
-    leaq  tls_err_bin_miss(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_err_bin_miss
 .Lfbtv_fail:
     movq  $1, %rax
     popq  %r13
@@ -511,13 +508,10 @@ asmr_cmd_install:
     jmp   .Lci_ret
 
 .Lci_bad_name:
-    leaq  tls_err_bad_name(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_err_bad_name
     jmp   .Lci_ret
 .Lci_usage:
-    leaq  tls_inst_usage(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_inst_usage
 .Lci_fail:
     movq  $1, %rax
 .Lci_ret:
@@ -638,9 +632,7 @@ tls_update_self:
     jmp   .Lus_ret
 
 .Lus_fail:
-    leaq  tls_err_upd_self(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_err_upd_self
 .Lus_ret:
     popq  %r14
     popq  %r13
@@ -768,33 +760,23 @@ tls_update_tool:
     jmp   .Lut_ret
 
 .Lut_bad_name:
-    leaq  tls_err_bad_name(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_err_bad_name
     jmp   .Lut_ret
 .Lut_nf:
-    leaq  tls_err_pkg_nf(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_err_pkg_nf
     jmp   .Lut_ret
 .Lut_not_bin:
-    leaq  tls_err_not_bin(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_err_not_bin
     jmp   .Lut_ret
 .Lut_miss:
-    leaq  tls_err_bin_miss(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_err_bin_miss
     jmp   .Lut_ret
 .Lut_fail:
     copy_str tls_msg_buf, tls_err_upd_tool
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_msg_buf
 .Lut_ret:
     popq  %r15
     popq  %r14
@@ -1020,39 +1002,27 @@ asmr_cmd_update:
     movq  (%rax,%rbx,8), %r12
 
     movq  %r12, %rdi
-    leaq  tls_flag_all(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tls_flag_all, clasm_streq
     jnz   .Lcu_set_all
 
     movq  %r12, %rdi
-    leaq  tls_flag_a(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tls_flag_a, clasm_streq
     jnz   .Lcu_set_all
 
     movq  %r12, %rdi
-    leaq  tls_flag_check(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tls_flag_check, clasm_streq
     jnz   .Lcu_set_check
 
     movq  %r12, %rdi
-    leaq  tls_flag_force(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tls_flag_force, clasm_streq
     jnz   .Lcu_set_force
 
     movq  %r12, %rdi
-    leaq  tls_flag_ver(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tls_flag_ver, clasm_streq
     jnz   .Lcu_take_ver
 
     movq  %r12, %rdi
-    leaq  tls_flag_v(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tls_flag_v, clasm_streq
     jnz   .Lcu_take_ver
 
     # Positional argument
@@ -1267,8 +1237,7 @@ asmr_cmd_uninstall:
     jmp   .Lun_next
 
 .Lun_bad:
-    leaq  tls_err_bad_name(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_err_bad_name
     movq  $1, %r15
     jmp   .Lun_next
 .Lun_not_inst:
@@ -1276,24 +1245,20 @@ asmr_cmd_uninstall:
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_msg_buf
     movq  $1, %r15
     jmp   .Lun_next
 .Lun_unlink_err:
     copy_str tls_msg_buf, tls_err_unlink
     append_str tls_dst_path
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_err
+    print_error tls_msg_buf
     movq  $1, %r15
 .Lun_next:
     incq  %rbx
     jmp   .Lun_loop
 
 .Lun_usage:
-    leaq  tls_uninst_usage(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tls_uninst_usage
     jmp   .Lun_ret
 .Lun_done:
     movq  %r15, %rax

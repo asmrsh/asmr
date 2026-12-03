@@ -423,9 +423,7 @@ asmr_cmd_init:
     ret
 
 .Linit_usage:
-    leaq  str_init_usage(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_init_usage
     popq  %r13
     popq  %r12
     ret
@@ -541,9 +539,7 @@ asmr_cmd_search:
     popq  %r12
     ret
 .Lsearch_err:
-    leaq  str_err_search(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_search
     popq  %r15
     popq  %r14
     popq  %r13
@@ -762,27 +758,21 @@ asmr_cmd_add:
     jmp   asmr_cmd_sync
 
 .Ladd_usage:
-    leaq  str_add_usage(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_add_usage
     popq  %r14
     popq  %r13
     popq  %r12
     popq  %rbx
     ret
 .Ladd_nf:
-    leaq  str_err_pkg_nf(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_pkg_nf
     popq  %r14
     popq  %r13
     popq  %r12
     popq  %rbx
     ret
 .Ladd_is_bin:
-    leaq  str_err_add_bin(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_add_bin
     popq  %r14
     popq  %r13
     popq  %r12
@@ -827,27 +817,21 @@ cmd_run_prebuild_asff:
     leaq  cmd_path_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  mem_strcpy
-    movq  %rax, %rdi
-    leaq  str_asff_local(%rip), %rsi
-    call  mem_strcpy
+    append_mem str_asff_local
     leaq  cmd_path_buf(%rip), %rdi
     call  std_file_exists
     testl %eax, %eax
     jnz   .Lasff_run
 
     # Check /usr/local/bin/asff
-    leaq  cmd_path_buf(%rip), %rdi
-    leaq  str_asff_usrlocal(%rip), %rsi
-    call  mem_strcpy
+    copy_str cmd_path_buf, str_asff_usrlocal, mem_strcpy
     leaq  cmd_path_buf(%rip), %rdi
     call  std_file_exists
     testl %eax, %eax
     jnz   .Lasff_run
 
     # Check /usr/bin/asff
-    leaq  cmd_path_buf(%rip), %rdi
-    leaq  str_asff_usr(%rip), %rsi
-    call  mem_strcpy
+    copy_str cmd_path_buf, str_asff_usr, mem_strcpy
     leaq  cmd_path_buf(%rip), %rdi
     call  std_file_exists
     testl %eax, %eax
@@ -911,9 +895,7 @@ asmr_cmd_build:
     jz    .Lbld_reuse_error
     jmp   .Lbld_reuse_ready
 .Lbld_reuse_error:
-    leaq  str_reuse_sync(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_reuse_sync
     jmp   .Lbld_ret
 .Lbld_reuse_ready:
     # Read package name & kind via toml
@@ -1228,9 +1210,7 @@ asmr_cmd_build:
     pushq %rdi
     leaq  str_asmr_lib(%rip), %rsi
     call  mem_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  mem_strcpy
+    append_mem str_slash2
     movq  %rax, %rdi
     movq  8(%rsp), %rsi
     call  mem_strcpy
@@ -1315,14 +1295,10 @@ asmr_cmd_build:
     jmp   .Lbld_ret
 
 .Lbld_err_asff:
-    leaq  str_err_asff(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_asff
     jmp   .Lbld_ret
 .Lbld_nomanifest:
-    leaq  str_err_manifest(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_manifest
     jmp   .Lbld_ret
 .Lbld_no_objects:
     cmpq  $0, cmd_have_headers(%rip)
@@ -1348,22 +1324,16 @@ asmr_cmd_build:
     xorq  %rax, %rax
     jmp   .Lbld_ret
 .Lbld_nosrc:
-    leaq  str_err_nosrc(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_nosrc
     jmp   .Lbld_ret
 .Lbld_err_as:
     movq  $STD_SYS_CLOSE, %rax
     movq  %r12, %rdi
     syscall
-    leaq  str_err_as(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_as
     jmp   .Lbld_ret
 .Lbld_err_ld:
-    leaq  str_err_ld(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_ld
 .Lbld_script:
     cmpw  $0x2f2e, cmd_build_script(%rip)   # "./"
     jne   .Lbld_script_bad_path
@@ -1512,15 +1482,11 @@ asmr_cmd_run:
     jmp   .Lrun_ret
 
 .Lrun_no_qemu:
-    leaq  str_err_no_qemu(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_no_qemu
     jmp   .Lrun_ret
 
 .Lrun_is_lib:
-    leaq  str_err_run_lib(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_run_lib
 .Lrun_ret:
     popq  %r13
     popq  %r12
@@ -1566,16 +1532,13 @@ cmd_fetch_bin_tool:
     popq  %r12
     ret
 .Lcfbt_nf:
-    leaq  str_err_pkg_nf(%rip), %rdi
-    call  clasm_print_err
+    print_error str_err_pkg_nf
     jmp   .Lcfbt_fail
 .Lcfbt_not_bin:
-    leaq  str_err_not_bin(%rip), %rdi
-    call  clasm_print_err
+    print_error str_err_not_bin
     jmp   .Lcfbt_fail
 .Lcfbt_bin_miss:
-    leaq  str_err_bin_miss(%rip), %rdi
-    call  clasm_print_err
+    print_error str_err_bin_miss
 .Lcfbt_fail:
     movq  $1, %rax
     popq  %r12
@@ -1634,8 +1597,7 @@ asmr_cmd_x:
     jmp   .Lx_ret
 
 .Lx_usage:
-    leaq  str_x_usage(%rip), %rdi
-    call  clasm_print_err
+    print_error str_x_usage
 .Lx_fail:
     movq  $1, %rax
 .Lx_ret:
@@ -1663,9 +1625,7 @@ asmr_cmd_lint:
     xorq  %rax, %rax
     ret
 1:
-    leaq  str_err_manifest(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status str_err_manifest
     ret
 
 # ============================================================================
@@ -1745,9 +1705,7 @@ asmr_cmd_self_test:
     testl %eax, %eax
     jz    .Lst_fail
     leaq  cmd_name_buf(%rip), %rdi
-    leaq  str_pkg_asmr(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str str_pkg_asmr, clasm_streq
     jz    .Lst_fail
 
     # 3. json
@@ -1770,7 +1728,5 @@ asmr_cmd_self_test:
     xorq  %rax, %rax
     ret
 .Lst_fail:
-    leaq  st_fail(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status st_fail
     ret

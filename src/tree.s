@@ -530,23 +530,17 @@ asmr_cmd_tree:
     movq  (%rax,%r12,8), %r13
 
     movq  %r13, %rdi
-    leaq  tr_flag_deps(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tr_flag_deps, clasm_streq
     jz    .Lact_chk_api1
     movq  $1, tr_opt_deps_only(%rip)
     jmp   .Lact_next_arg
 
 .Lact_chk_api1:
     movq  %r13, %rdi
-    leaq  tr_flag_api1(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tr_flag_api1, clasm_streq
     jnz   .Lact_set_api
     movq  %r13, %rdi
-    leaq  tr_flag_api2(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tr_flag_api2, clasm_streq
     jz    .Lact_next_arg
 .Lact_set_api:
     movq  $1, tr_opt_show_api(%rip)
@@ -650,9 +644,7 @@ asmr_cmd_tree:
     ret
 
 .Lact_no_toml:
-    leaq  tr_err_toml(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tr_err_toml
     popq  %r13
     popq  %r12
     ret

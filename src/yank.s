@@ -416,28 +416,22 @@ asmr_cmd_yank:
     jmp   .Lyk_done
 
 .Lyk_usage:
-    leaq  yk_err_usage(%rip), %rdi
-    call  clasm_print_err
+    print_error yk_err_usage
     jmp   .Lyk_fail_ret
 .Lyk_err_toml:
-    leaq  yk_err_toml(%rip), %rdi
-    call  clasm_print_err
+    print_error yk_err_toml
     jmp   .Lyk_fail_ret
 .Lyk_err_notfound:
-    leaq  yk_err_notfound(%rip), %rdi
-    call  clasm_print_err
+    print_error yk_err_notfound
     jmp   .Lyk_fail_ret
 .Lyk_err_already_y:
-    leaq  yk_err_already_y(%rip), %rdi
-    call  clasm_print_err
+    print_error yk_err_already_y
     jmp   .Lyk_fail_ret
 .Lyk_err_not_y:
-    leaq  yk_err_not_y(%rip), %rdi
-    call  clasm_print_err
+    print_error yk_err_not_y
     jmp   .Lyk_fail_ret
 .Lyk_err_pr:
-    leaq  yk_err_pr(%rip), %rdi
-    call  clasm_print_err
+    print_error yk_err_pr
 .Lyk_fail_ret:
     movq  $1, %rax
 .Lyk_done:

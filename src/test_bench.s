@@ -293,9 +293,7 @@ tb_compile_and_link_s:
 
     # If kind == "lib", include build/lib<name>.a
     leaq  tb_pkg_kind(%rip), %rdi
-    leaq  tb_val_lib(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tb_val_lib, clasm_streq
     jz    .Ltcal_deps
 
     leaq  tb_own_lib(%rip), %rdi
@@ -800,15 +798,11 @@ asmr_cmd_bench:
     cmpq  %r14, %rbx
     jae   .Ltcb_arg_done
     movq  (%r15,%rbx,8), %rdi
-    leaq  tb_flag_iters(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tb_flag_iters, clasm_streq
     jnz   .Ltcb_get_n
 
     movq  (%r15,%rbx,8), %rdi
-    leaq  tb_flag_n(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tb_flag_n, clasm_streq
     jnz   .Ltcb_get_n
 
     movq  (%r15,%rbx,8), %r13
@@ -953,9 +947,7 @@ asmr_cmd_bench:
 .Ltcb_fallback_bin:
     # 3. Fallback: if kind == "bin", benchmark build/<name> --version
     leaq  tb_pkg_kind(%rip), %rdi
-    leaq  tb_val_bin(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str tb_val_bin, clasm_streq
     jz    .Ltcb_no_bench
 
     leaq  tb_bin_path(%rip), %rdi

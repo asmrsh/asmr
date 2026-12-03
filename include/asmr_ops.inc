@@ -2,10 +2,10 @@
 .equ ASMR_OPS_INC, 1
 
 # Copy into a static buffer. %rax points to the terminating NUL.
-.macro copy_str dst, src
+.macro copy_str dst, src, copy=std_strcpy
     leaq  \dst(%rip), %rdi
     leaq  \src(%rip), %rsi
-    call  std_strcpy
+    call  \copy
 .endm
 
 # Append static strings in order at the cursor in %rax.
@@ -17,11 +17,31 @@
     .endr
 .endm
 
+# Append static strings using the direct mem entry point.
+.macro append_mem sources:vararg
+    .irp src, \sources
+        movq  %rax, %rdi
+        leaq  \src(%rip), %rsi
+        call  mem_strcpy
+    .endr
+.endm
+
 # Compare the string in %rdi with a static string. ZF means no match.
-.macro test_str src
+.macro test_str src, compare=std_streq
     leaq  \src(%rip), %rsi
-    call  std_streq
+    call  \compare
     testl %eax, %eax
+.endm
+
+.macro print_error message
+    leaq  \message(%rip), %rdi
+    call  clasm_print_err
+.endm
+
+# Print to stderr and leave the failing command status in %rax.
+.macro fail_status message
+    print_error \message
+    movq  $1, %rax
 .endm
 
 .macro print_str sources:vararg

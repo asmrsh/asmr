@@ -218,22 +218,17 @@ asmr_cmd_task:
     call  toml_iter_section
     testq %rax, %rax
     jnz   1f
-    leaq  tsk_err_notasks(%rip), %rdi
-    call  clasm_print_err
+    print_error tsk_err_notasks
 1:
     xorq  %rax, %rax
     jmp   .Ltsk_ret
 
 .Ltsk_no_toml:
-    leaq  tsk_err_notoml(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tsk_err_notoml
     jmp   .Ltsk_ret
 
 .Ltsk_not_found:
-    leaq  tsk_err_notfound(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tsk_err_notfound
 
 .Ltsk_ret:
     popq  %r14

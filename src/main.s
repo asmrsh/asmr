@@ -185,8 +185,7 @@ _start:
     testq %rax, %rax
     jge   .Ldo_task_exit
 
-    leaq  str_unknown_cmd(%rip), %rdi
-    call  clasm_print_err
+    print_error str_unknown_cmd
     std_exit $1
 
 .Ldo_task:

@@ -747,8 +747,7 @@ asmr_sync_one_pkg:
     xorq  %rax, %rax
     jmp   .Lsync_ret
 .Lsync_err_fetch:
-    leaq  str_fetch_err(%rip), %rdi
-    call  clasm_print_err
+    print_error str_fetch_err
 .Lsync_err_cas:
     movq  $-1, %rax
 .Lsync_ret:

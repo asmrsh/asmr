@@ -345,9 +345,7 @@ asmr_target_resolve:
     test_str tgt_s_a64_win_msvc
     jnz   .Ltgt_a64_windows
 
-    leaq  tgt_err_unknown(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tgt_err_unknown
     jmp   .Ltgt_ret
 
 # ---- Target configurations ----
@@ -560,15 +558,11 @@ asmr_target_resolve:
     jmp   .Ltgt_ret
 
 .Ltgt_err_as:
-    leaq  tgt_err_no_as(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tgt_err_no_as
     jmp   .Ltgt_ret
 
 .Ltgt_err_ld:
-    leaq  tgt_err_no_ld(%rip), %rdi
-    call  clasm_print_err
-    movq  $1, %rax
+    fail_status tgt_err_no_ld
 
 .Ltgt_ret:
     popq  %r13
