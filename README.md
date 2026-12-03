@@ -131,12 +131,23 @@ The symbol index is fetched one name at a time. `asmr reuse api` reads the symbo
 index entry and one versioned API record. It reports direct requirements, object
 sizes and available GAS signatures or published register contracts in JSON. The resolver traverses the required
 objects before downloading; objects with an identical SHA-256 share a machine-wide
-cache. A legacy release with no sparse index entry produces an explicit error for
+cache. A publisher can add a smaller gzip transfer variant with
+`publish-reuse.py --compress`. ASMR verifies both the transfer and the exact
+decoded object. A legacy release with no sparse index entry produces an explicit error for
 that export. Use the existing package-level `asmr add` when you want the whole package.
 
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
 on PATH. Add `--apply` to write verified substitutions to the working tree. Review
 and stage the resulting changes before committing.
+
+### Sparse dependency trust
+
+New sparse lockfiles bind dependencies to their registry URL. The default
+ASMR index serves sparse artifacts from matching `asmrsh/<package>` GitHub
+releases. Custom HTTP registries serve their objects on the configured origin.
+Redirects stay on that origin, with an exception for GitHub's release CDN.
+Review lockfile changes during upgrades. First installs still trust the registry
+and its release owners.
 
 ### Publish sparse artifacts
 

@@ -4,7 +4,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import fcntl
+import gzip
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -16,7 +18,7 @@ import tempfile
 import tomllib
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, build_opener, url2pathname
 
 DEFAULT = "https://asmrsh.github.io/asmr-index"
 SCHEMA = "reuse/v1"
@@ -88,13 +90,31 @@ def index_file(symbol):
     key = digest(identity(symbol).encode())
     return f"{SCHEMA}/symbols/{key[:2]}/{symbol}.json"
 
+def origin(url):
+    parts = urlsplit(url)
+    if parts.username is not None or parts.password is not None:
+        raise Error(f"credentials are not permitted in source URLs: {parts.hostname}")
+    return parts.scheme, parts.hostname, parts.port
+
+class RegistryRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        source, destination = origin(req.full_url), origin(newurl)
+        release_cdn = (source == ("https", "github.com", None) and
+                       destination in {("https", "release-assets.githubusercontent.com", None),
+                                       ("https", "objects.githubusercontent.com", None)})
+        if source != destination and not release_cdn:
+            raise Error(f"cross-origin registry redirect rejected: {destination[1]}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+OPENER = build_opener(RegistryRedirect())
+
 def get(url, limit):
     if urlsplit(url).scheme not in ("https", "http", "file"):
         raise Error(f"unsupported URL {url}")
     if urlsplit(url).scheme == "file" and urlsplit(registry()).scheme != "file":
         raise Error("registry cannot reference a local file")
     try:
-        with urlopen(url, timeout=25) as response:
+        with OPENER.open(url, timeout=25) as response:
             data = response.read(limit + 1)
     except (HTTPError, FileNotFoundError) as exc:
         if getattr(exc, "code", 404) == 404:
@@ -204,8 +224,10 @@ class Resolver:
     def plan(self, roots):
         pending = [(*parse_spec(s), "project") for s in roots]
         versions, files = self.visit(pending, {}, {}, set())
-        return {"schema": 1, "roots": sorted(set(roots)), "versions": versions,
-                "files": [files[k] for k in sorted(files)]}
+        lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
+                "versions": versions, "files": [files[k] for k in sorted(files)]}
+        validate_sources(lock)
+        return lock
 
 def check_versions(lock, full):
     for name, selected in lock["versions"].items():
@@ -213,24 +235,63 @@ def check_versions(lock, full):
         if installed and installed != selected:
             raise Error(f"{name}: asmr.lock uses {installed}, asmr.reuse.lock uses {selected}")
 
+def validate_sources(lock):
+    base = registry()
+    if lock.get("registry", base) != base:
+        raise Error("dependency lock belongs to a different ASMR registry")
+    for file in lock["files"]:
+        kind = file["kind"]
+        if kind not in ("o", "inc") or not HASH.fullmatch(file["sha256"]):
+            raise Error("invalid sparse artifact identity")
+        package = identity(file["name"].split("::" if kind == "o" else "/", 1)[0])
+        selected = identity(lock["versions"][package])
+        variants = [(file, "")]
+        if "gzip" in file:
+            variants.append((file["gzip"], ".gz"))
+        for artifact, extension in variants:
+            url = artifact["url"]
+            if base == DEFAULT:
+                expected = (f"https://github.com/asmrsh/{package}/releases/download/v{selected}/"
+                            f"reuse-{file['sha256']}.{kind}{extension}")
+                if url != expected:
+                    raise Error(f"artifact source does not match {package}@{selected}")
+            elif origin(url) != origin(base):
+                raise Error(f"artifact source is outside the configured registry: {file['name']}")
+            elif origin(base)[0] == "file":
+                path = Path(url2pathname(urlsplit(url).path)).resolve()
+                base_path = Path(url2pathname(urlsplit(base).path)).resolve()
+                if not path.is_relative_to(base_path) and not path.is_relative_to(base_path.parent / "assets"):
+                    raise Error(f"artifact source is outside the local registry: {file['name']}")
+
+def transfer(file):
+    return file.get("gzip", file)
+
 def describe(lock):
-    missing = {x["sha256"]: x["size"] for x in lock["files"] if not cached(x["sha256"], x["size"])}
+    missing = {x["sha256"]: transfer(x)["size"] for x in lock["files"]
+               if not cached(x["sha256"], x["size"])}
     for file in lock["files"]:
         status = "fetch" if file["sha256"] in missing else "cached"
-        print(f"{status:6} {file['size']:8} {file['name']}")
+        print(f"{status:6} {transfer(file)['size']:8} {file['name']}")
     print(f"{len(missing)} objects, {sum(missing.values())} implementation bytes to download")
 
 def fetch(file):
     key, size = file["sha256"], file["size"]
     path = cache_path(key)
     if not cached(key, size):
-        data = get(file["url"], size)
+        wire = transfer(file)
+        data = get(wire["url"], wire["size"])
+        if len(data) != wire["size"] or digest(data) != wire["sha256"]:
+            raise Error(f"transfer size or SHA-256 mismatch for {file['name']}")
+        if "gzip" in file:
+            with gzip.GzipFile(fileobj=BytesIO(data)) as packed:
+                data = packed.read(size + 1)
         if len(data) != size or digest(data) != key:
-            raise Error(f"size or SHA-256 mismatch for {file['name']}")
+            raise Error(f"implementation size or SHA-256 mismatch for {file['name']}")
         atomic(path, data)
     return path
 
 def install(lock):
+    validate_sources(lock)
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
@@ -330,6 +391,8 @@ def main():
                 check_versions(old, full)
                 install(old)
             return
+        if LOCK.exists():
+            validate_sources(old)
         roots = {parse_spec(s)[0]: s for s in old["roots"]}
         if opts.mode in ("add", "plan"):
             roots.update((parse_spec(s)[0], s) for s in opts.exports)
@@ -349,6 +412,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Error, OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+    except (Error, OSError, EOFError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"asmr-reuse: {exc}", file=sys.stderr)
         sys.exit(1)

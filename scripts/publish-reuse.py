@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Stage sparse ASMR releases from assembly packages and their build dependencies."""
 import argparse
+import gzip
+from io import BytesIO
 import importlib.machinery
 import importlib.util
 import json
@@ -81,14 +83,24 @@ class Package:
             return ""
         return rule if rule.startswith(("^", "=")) else "^" + rule
 
-    def assets(self, out, name, kind, data, url):
+    def assets(self, out, name, kind, data, url, compress):
         key = reuse.digest(data)
         asset = f"reuse-{key}.{kind}"
         file = out / "assets" / self.path / asset
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data)
-        return {"kind": kind, "name": name, "sha256": key, "size": len(data),
-                "url": url.format(package=quote(self.name), version=self.version, asset=asset)}
+        record = {"kind": kind, "name": name, "sha256": key, "size": len(data),
+                  "url": url.format(package=quote(self.name), version=self.version, asset=asset)}
+        if compress:
+            buffer = BytesIO()
+            with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed:
+                packed.write(data)
+            payload = buffer.getvalue()
+            if len(payload) < len(data):
+                file.with_name(asset + ".gz").write_bytes(payload)
+                record["gzip"] = {"url": record["url"] + ".gz", "size": len(payload),
+                                  "sha256": reuse.digest(payload)}
+        return record
 
 def write_export(out, pkg, symbol, files, required):
     required = sorted(set(required))
@@ -114,7 +126,7 @@ def write_export(out, pkg, symbol, files, required):
     rows.setdefault(pkg.name, {})[pkg.version] = key
     reuse.atomic(index, reuse.encode(rows))
 
-def emit(out, packages, url, only=None):
+def emit(out, packages, url, only=None, compress=False):
     owners = {}
     macro_owners = {}
     for pkg in packages:
@@ -154,7 +166,7 @@ def emit(out, packages, url, only=None):
                 need = [dependency(name) for name in strong if name not in exports]
                 need += [dependency(name) for name in weak if name in owners]
                 need += [(f"{pkg.name}::{name}", "") for name in init if name not in exports]
-                file = pkg.assets(out, f"{pkg.name}::{exports[0]}", "o", obj, url)
+                file = pkg.assets(out, f"{pkg.name}::{exports[0]}", "o", obj, url, compress)
                 for name in exports:
                     write_export(out, pkg, name, [file], need + declared(name))
                     names += 1
@@ -176,7 +188,7 @@ def emit(out, packages, url, only=None):
                               for key, value in sorted(pkg.constants.items()) if key in tokens)
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{name}".encode())[:24]
             text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{macro}\n.endif\n"
-            file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url)
+            file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url, compress)
             write_export(out, pkg, name, [file], needed + declared(name))
             names += 1
         for alias, target in sorted(pkg.settings.get("aliases", {}).items()):
@@ -189,6 +201,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--url", help="URL template with {package}, {version}, {asset}")
+    parser.add_argument("--compress", action="store_true", help="also publish smaller gzip variants")
     parser.add_argument("--only", help="emit only this package using the others as providers")
     parser.add_argument("packages", nargs="+", type=Path)
     args = parser.parse_args()
@@ -196,7 +209,7 @@ def main():
     packages = [Package(p.resolve()) for p in args.packages]
     for pkg in packages:
         pkg.build()
-    emit(out, packages, args.url or (out / "assets").as_uri() + "/{package}/{version}/{asset}", args.only)
+    emit(out, packages, args.url or (out / "assets").as_uri() + "/{package}/{version}/{asset}", args.only, args.compress)
 
 if __name__ == "__main__":
     main()

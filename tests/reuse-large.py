@@ -45,7 +45,7 @@ huge_leaf:
 huge_payload:
     .fill {padding}, 1, 0x7f
 ''')
-        subprocess.run([sys.executable, publisher, "--out", root, "--url",
+        subprocess.run([sys.executable, publisher, "--compress", "--out", root, "--url",
                         base + "/assets/{package}/{version}/{asset}", source], check=True)
     def command(*args):
         return subprocess.check_output([asmr, "reuse", *args], cwd=consumer, env=env, text=True)
@@ -59,7 +59,9 @@ huge_payload:
     lock = json.loads((consumer / "asmr.reuse.lock").read_text())
     assert lock["versions"] == {"huge": "1.0.0"}
     assert len(lock["files"]) == 1 and lock["files"][0]["size"] < 1024, output
-    assert len([p for p in Handler.requests if p.startswith("/assets/")]) == 1
+    requests = [p for p in Handler.requests if p.startswith("/assets/")]
+    assert len(requests) == 1 and requests[0].endswith(".o.gz"), requests
+    assert lock["files"][0]["gzip"]["size"] < lock["files"][0]["size"]
     assert any(p.stat().st_size >= 10 * 1024 * 1024 for p in (root / "assets").rglob("*.o"))
     publish("1.1.0", 11 * 1024 * 1024)
     Handler.requests.clear()
