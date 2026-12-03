@@ -60,13 +60,13 @@ class Package:
         self.contracts = dict(CONTRACT.findall(api.read_text())) if api.is_file() else {}
         self.path = f"{self.name}/{self.version}"
 
-    def assemble(self, temp):
-        sources = sorted((self.root / "src").glob("*.s"))
-        if not sources and self.headers:
-            header_source = temp / "headers.s"
-            header_source.write_text("".join(f'.include "{p.relative_to(self.root / "include")}"\n'
-                                             for p in self.headers))
-            sources = [header_source]
+    def header_source(self, temp):
+        source = temp / "headers.s"
+        source.write_text("".join(f'.include "{p.relative_to(self.root / "include")}"\n'
+                                  for p in self.headers))
+        return source
+
+    def assemble(self, temp, sources):
         if not sources:
             return None
         objects = []
@@ -78,17 +78,30 @@ class Package:
         run(["ld", "-m", "elf_x86_64", "-r", "--unique", "-o", combined, *objects], self.root)
         return Object(combined.read_bytes())
 
+    @staticmethod
+    def absolutes(obj):
+        if obj is None:
+            return {}
+        return {name.decode(): sym[4] for name, sym in zip(obj.symbol_names, obj.symbols)
+                if sym[3] == 0xfff1 and name and not name.startswith(b".")}
+
     def build(self):
+        sources = sorted((self.root / "src").glob("*.s"))
         with tempfile.TemporaryDirectory() as directory:
-            self.elf = self.assemble(Path(directory))
+            temp = Path(directory)
+            header_only = not sources and self.headers
+            if header_only:
+                sources = [self.header_source(temp)]
+            self.elf = self.assemble(temp, sources)
+            self.public_constants = {}
+            if self.settings.get("constant_prefixes") and self.headers:
+                header_obj = self.elf if header_only else self.assemble(temp, [self.header_source(temp)])
+                self.public_constants = self.absolutes(header_obj)
         self.exports = {}
-        self.constants = {}
         if self.elf:
             self.exports = {k: i for k, i in self.elf.exports.items() if
                             k.startswith(self.prefix) or k in self.settings.get("exports", [])}
-            self.constants = {name.decode(): sym[4]
-                              for name, sym in zip(self.elf.symbol_names, self.elf.symbols)
-                              if sym[3] == 0xfff1 and name and not name.startswith(b".")}
+        self.constants = self.absolutes(self.elf) | self.public_constants
 
     def constant_exports(self):
         prefixes = self.settings.get("constant_prefixes", [])
@@ -97,7 +110,7 @@ class Package:
                        for prefix in prefixes)):
             raise reuse.Error(f"{self.name}: [reuse].constant_prefixes requires uppercase identifier prefixes")
         return {name: value - (1 << 64) if value >= 1 << 63 else value
-                for name, value in sorted(self.constants.items())
+                for name, value in sorted(self.public_constants.items())
                 if name.startswith(tuple(prefixes)) and name not in self.header_guards}
 
     def rule(self, package):

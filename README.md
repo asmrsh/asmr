@@ -194,8 +194,8 @@ Section groups and shared local data travel as linkable units. Inspect reported
 group sizes during review.
 
 Set `constant_prefixes = ["NAME_"]` under `[reuse]` to expose matching
-GNU as absolute symbols. The publisher reads assembled values and skips header
-guards. Each constant has a small `.inc` of its own. `asmr reuse api` reports
+GNU as absolute symbols from public headers. The publisher assembles the headers
+to read their values and skips include guards and implementation-only constants. Each constant has a small `.inc` of its own. `asmr reuse api` reports
 its exact value as decimal text and `asmr reuse add` installs the header at
 `asmr-reuse/<package>/<name>.inc`.
 

@@ -27,14 +27,24 @@ with tempfile.TemporaryDirectory() as temporary:
 .equ DEMO_ZERO, 0
 .equ DEMO_HIGH_BIT, 1 << 63
 .equ INTERNAL_HELPER, 17
+.macro demo_load_fd
+    movq $DEMO_FD, %rax
+.endm
 .text
 DEMO_LABEL:
 .endif
 """)
+    (package / "src").mkdir()
+    (package / "src/main.s").write_text(""".equ DEMO_PRIVATE, 51
+.equ DEMO_FD, -1
+.globl demo_func
+demo_func:
+    ret
+""")
     subprocess.run([sys.executable, "-B", publisher, "--out", root, package], check=True)
     index = root / "index"
     names = {shard.stem for shard in (index / "reuse/v1/symbols").glob("*/*.json")}
-    assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT"}, names
+    assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT", "demo_load_fd", "demo_func"}, names
     project = root / "consumer"
     project.mkdir()
     (project / "asmr.toml").write_text('[package]\nname="consumer"\nversion="1.0.0"\n')
@@ -60,4 +70,16 @@ DEMO_LABEL:
     subprocess.run(["as", "--fatal-warnings", "-I", ".asmr/include", "-o", "probe.o", "-"],
                    cwd=project, text=True, input=source, check=True)
 
-print("Verified independent constants, exact signed values, and exclusion of guards and labels.")
+    # The macro must use the header value even when the implementation defines
+    # a same-named, private constant with a different value.
+    reuse("add", "demo::demo_load_fd")
+    source = """.include "asmr-reuse/demo/demo_load_fd.inc"
+.if DEMO_FD != -100
+.error "macro used the implementation value"
+.endif
+demo_load_fd
+"""
+    subprocess.run(["as", "--fatal-warnings", "-I", ".asmr/include", "-o", "macro.o", "-"],
+                   cwd=project, text=True, input=source, check=True)
+
+print("Verified independent constants, exact signed values, and isolation from private implementation symbols.")
