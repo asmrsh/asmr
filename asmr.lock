@@ -7,9 +7,12 @@ dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.6/gas-macros-0
 cksum = "c25a5f27ce96e7fc855e5e5cf9154c60c2dabcd30f9c31d426fd989f42ecd318"
 
 [pkg.linux]
-version = "0.2.0"
-dl = "https://github.com/asmrsh/linux/releases/download/v0.2.0/linux-0.2.0.tar.gz"
-cksum = "51c63ec07aa96f83208bec0b8591f106291d3d93fe63b10e0fe97b261791b123"
+version = "0.2.1"
+dl = "https://github.com/asmrsh/linux/releases/download/v0.2.1/linux-0.2.1.tar.gz"
+cksum = "555072ad04a734f0a57dc43d90fe5d91805e978bbd62e1851fd64eb7d9a4f1e2"
+
+[pkg.linux.deps]
+gas-macros = "^0.1.2"
 
 [pkg.mem]
 version = "0.3.1"
@@ -20,9 +23,9 @@ cksum = "7c122896d65c20becbbb366ef248118df286865c3425a3ab074a349593772992"
 gas-macros = "^0.1.2"
 
 [pkg.std]
-version = "0.5.1"
-dl = "https://github.com/asmrsh/std/releases/download/v0.5.1/std-0.5.1.tar.gz"
-cksum = "fc9c7c91ab21359f566aaf210a8313314d6a4c3013f60f6ec4ce3cbeaa67fcef"
+version = "0.5.2"
+dl = "https://github.com/asmrsh/std/releases/download/v0.5.2/std-0.5.2.tar.gz"
+cksum = "97dc94a499116730646feda653c74047eea447e5e672b17cb09ff2ec357a3b6e"
 
 [pkg.std.deps]
 linux = "^0.2"

@@ -36,6 +36,16 @@ with tempfile.TemporaryDirectory() as temporary:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"p": {"0.9.0": "old", "0.10.0": "new"}}))
 
+    for i in range(70):
+        name = f"a_probe_{i:02}"
+        key = hashlib.sha256(name.encode()).hexdigest()
+        path = schema / "symbols" / key[:2] / (name + ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"rival": {"0.1.0": "old"}}))
+    path = schema / "symbols" / "00/z_probe.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"p": {"1.0.0": "new"}}))
+
     metadata = b'{"files":[],"requires":[]}'
     digest = hashlib.sha256(metadata).hexdigest()
     symbol = "shared_lookup"
@@ -78,6 +88,24 @@ with tempfile.TemporaryDirectory() as temporary:
             assert all(hit["version"] == "0.10.0" for hit in names)
             assert len(Handler.requests) == 2
             assert all(path.startswith("/reuse/v1/search/") for path in Handler.requests)
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "PRO", "--package", "p"],
+                                           cwd=root, env=env)
+            assert json.loads(hits) == {"results": [{"export": "p::z_probe", "version": "1.0.0"}],
+                                         "next_page": None}
+            key = hashlib.sha256(b"p::pro").hexdigest()
+            assert Handler.requests == [f"/reuse/v1/search/{key[:2]}/{key}/1.json"]
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "--package", "p", "--page", "2"],
+                                           cwd=root, env=env)
+            page = json.loads(hits)
+            assert len(page["results"]) == 21 and page["next_page"] is None, page
+            assert page["results"][-1]["export"] == "p::z_probe"
+            assert all(hit["export"].startswith("p::") for hit in page["results"])
+            key = hashlib.sha256(b"p::").hexdigest()
+            assert Handler.requests == [f"/reuse/v1/search/{key[:2]}/{key}/2.json"]
 
             Handler.requests.clear()
             info = subprocess.check_output([asmr, "reuse", "api", f"p::{symbol}"], cwd=root, env=env)

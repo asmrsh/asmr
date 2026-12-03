@@ -1,4 +1,4 @@
-# src/main.s — asmr v0.3.0 entry point & CLI router (100% pure x86_64 GAS, zero libc)
+# src/main.s — ASMR entry point & CLI router (100% pure x86_64 GAS, zero libc)
 # Powered by: std, clasm, sha256, toml, json
 #! Build, test, and distribute assembly packages with a self-hosted toolchain.
 #! Use `asmr docs` inside a project to generate its browsable source reference.
@@ -28,7 +28,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.10.9"
+asmr_version_str:     .asciz "0.10.10"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -37,9 +37,10 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.10.9 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_prefix:       .asciz "asmr "
+str_ver_out:          .asciz " (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.10.9 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii " — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -200,11 +201,11 @@ _start:
     exit_status
 
 .Ldo_version:
-    print_str str_ver_out
+    print_str str_ver_prefix, asmr_version_str, str_ver_out
     std_exit $0
 
 .Ldo_help:
-    print_str str_help
+    print_str str_ver_prefix, asmr_version_str, str_help
     std_exit $0
 
 .Ldo_init:

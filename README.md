@@ -133,6 +133,9 @@ version must still meet the other requests and any whole-package pin in
 Discovery matches the start of a symbol or a part after an underscore or period.
 `asmr reuse search strlen` reads one page of up to 32 results. The returned
 `next_page` lets you request a later page with `--page`.
+Use `asmr reuse search strlen --package std` to search within one package.
+Run `asmr reuse search --package std` to browse that package's exports.
+Both forms fetch one package-specific result page.
 `asmr reuse api` reads the version table for one `package::export` and one
 versioned API record. It reports direct requirements, object
 sizes and available GAS signatures or published register contracts in JSON. The resolver traverses the required

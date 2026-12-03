@@ -204,11 +204,15 @@ class Index:
             self.exports[key] = {}
         return self.exports[key]
 
-    def search(self, term, page):
+    def search(self, term, page, package=None):
         if page < 1:
             raise Error("search page must be positive")
-        term = identity(term).lower()
-        key = digest(term.encode())
+        if term is None and package is None:
+            raise Error("provide a search term or --package")
+        query = identity(term).lower() if term is not None else ""
+        if package is not None:
+            query = f"{identity(package)}::{query}"
+        key = digest(query.encode())
         path = f"{SCHEMA}/search/{key[:2]}/{key}/{page}.json"
         return json.loads(get(urljoin(self.base, path), 32 << 10))
 
@@ -571,7 +575,8 @@ def main():
     commands.add_parser("find").add_argument("symbol")
     commands.add_parser("api").add_argument("export")
     search = commands.add_parser("search", help="find API names by start or underscore-separated word")
-    search.add_argument("term")
+    search.add_argument("term", nargs="?")
+    search.add_argument("--package", help="scope a search or list the package’s published exports")
     search.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         commands.add_parser(command).add_argument("exports", nargs="+")
@@ -587,7 +592,7 @@ def main():
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
         return
     if opts.mode == "search":
-        print(json.dumps(Index().search(opts.term, opts.page), indent=2))
+        print(json.dumps(Index().search(opts.term, opts.page, opts.package), indent=2))
         return
     if opts.mode == "api":
         print(json.dumps(Index().api(opts.export), indent=2))

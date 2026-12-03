@@ -30,15 +30,18 @@ asff format               # Format assembly files to canonical 4-space style
 - **Flat single-version SemVer**: Caret ranges (`^0.1` = `[0.1.0, 0.2.0)`, `^1.2` = `[1.2.0, 2.0.0)`). Empty range intersection fails hard — never link two versions of the same library into a flat symbol table.
 - **API contracts**: Keep `api.inc` fresh via `asmr api > api.inc` so agents can read register contracts without reading full implementations.
 
-## Reuse a single function or macro
+## Reuse a single function, macro or constant
 
-Before writing a new routine with a known interface, query its exact export name
-with `asmr reuse find <symbol>`. Use `asmr reuse plan <package>::<symbol>` to
-see the dependency closure and download size, then `asmr reuse add` to install
-the chosen export. Use normal GAS calls and the reported macro include path
-`asmr-reuse/<package>/<macro>.inc`. Commit `asmr.reuse.lock` and restore it
-with `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
-This workflow uses ASMR 0.10 or later.
+Start with `asmr reuse search <term>` (ASMR 0.10.5 or newer). From ASMR 0.10.10,
+use `--package <package>` to search one package. Omit the term to browse its
+published exports. Each request reads one result page.
+
+Use `asmr reuse api <package>::<symbol>` for the calling contract or constant
+value. Use `asmr reuse plan <package>::<symbol>` to see the dependency closure
+and download size, then `asmr reuse add` to install the chosen export. Use normal
+GAS calls and include macros or constants from
+`asmr-reuse/<package>/<symbol>.inc`. Commit `asmr.reuse.lock` and restore it with
+`asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
 
 Use the default index for public dependencies unless the project has an explicit
 trusted registry. Commit and review changes to `asmr.lock` and
