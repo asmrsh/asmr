@@ -35,6 +35,30 @@ with tempfile.TemporaryDirectory() as temporary:
         path = schema / "symbols" / key[:2] / (name + ".json")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"p": {"0.9.0": "old", "0.10.0": "new"}}))
+
+    metadata = b'{"files":[],"requires":[]}'
+    digest = hashlib.sha256(metadata).hexdigest()
+    symbol = "shared_lookup"
+    qualified = hashlib.sha256(f"p::{symbol}".encode()).hexdigest()
+    qualified_path = f"/reuse/v1/exports/{qualified[:2]}/{qualified}.json"
+    metadata_path = f"/reuse/v1/packages/p/1.0.0/{digest}.json"
+    symbol_key = hashlib.sha256(symbol.encode()).hexdigest()
+    crowded = schema / "symbols" / symbol_key[:2] / f"{symbol}.json"
+    crowded.parent.mkdir(parents=True, exist_ok=True)
+    crowded.write_text(json.dumps({
+        "p": {"1.0.0": digest},
+        "rival": {f"1.0.{i}": digest for i in range(60_000)},
+    }))
+    assert crowded.stat().st_size > 4 << 20
+    obj = root / metadata_path[1:]
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    obj.write_bytes(metadata)
+
+    legacy_name = "legacy_api"
+    legacy_key = hashlib.sha256(legacy_name.encode()).hexdigest()
+    legacy = schema / "symbols" / legacy_key[:2] / f"{legacy_name}.json"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text(json.dumps({"p": {"1.0.0": digest}}))
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -54,7 +78,29 @@ with tempfile.TemporaryDirectory() as temporary:
             assert all(hit["version"] == "0.10.0" for hit in names)
             assert len(Handler.requests) == 2
             assert all(path.startswith("/reuse/v1/search/") for path in Handler.requests)
+
+            Handler.requests.clear()
+            info = subprocess.check_output([asmr, "reuse", "api", f"p::{symbol}"], cwd=root, env=env)
+            assert json.loads(info)["version"] == "1.0.0"
+            assert Handler.requests == [qualified_path, metadata_path], Handler.requests
+            assert (root / qualified_path[1:]).stat().st_size < 128
+
+            Handler.requests.clear()
+            result = subprocess.run([asmr, "reuse", "api", f"absent::{symbol}"],
+                                    cwd=root, env=env, capture_output=True, text=True)
+            assert result.returncode != 0
+            assert "no published API" in result.stderr
+            assert len(Handler.requests) == 2
+            assert Handler.requests[1] == "/reuse/v1/exports/index.json"
+
+            (schema / "exports" / "index.json").unlink()
+            legacy_qualified = hashlib.sha256(f"p::{legacy_name}".encode()).hexdigest()
+            (schema / "exports" / legacy_qualified[:2] / f"{legacy_qualified}.json").unlink()
+            Handler.requests.clear()
+            info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}"], cwd=root, env=env)
+            assert json.loads(info)["version"] == "1.0.0"
+            assert Handler.requests[-2:] == ["/" + legacy.relative_to(root).as_posix(), metadata_path]
         finally:
             server.shutdown()
             worker.join()
-print("Discovery read one metadata page per request and downloaded no implementation.")
+print("Discovery read one page. Qualified lookup skipped the >4 MiB same-name index and legacy lookup still worked.")

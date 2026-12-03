@@ -131,8 +131,8 @@ drop a direct request.
 Discovery matches the start of a symbol or a part after an underscore or period.
 `asmr reuse search strlen` reads one page of up to 32 results. The returned
 `next_page` lets you request a later page with `--page`.
-The exact symbol index is fetched one name at a time. `asmr reuse api` reads the symbol
-index entry and one versioned API record. It reports direct requirements, object
+`asmr reuse api` reads the version table for one `package::export` and one
+versioned API record. It reports direct requirements, object
 sizes and available GAS signatures or published register contracts in JSON. The resolver traverses the required
 objects before downloading; objects with an identical SHA-256 share a machine-wide
 cache. A publisher can add a smaller gzip transfer variant with

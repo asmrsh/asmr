@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener, url2pathname
 
@@ -31,6 +31,9 @@ IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 HASH = re.compile(r"[0-9a-f]{64}")
 
 class Error(Exception):
+    pass
+
+class Missing(Error):
     pass
 
 def digest(data):
@@ -90,6 +93,10 @@ def index_file(symbol):
     key = digest(identity(symbol).encode())
     return f"{SCHEMA}/symbols/{key[:2]}/{symbol}.json"
 
+def export_file(package, symbol):
+    key = digest(f"{identity(package)}::{identity(symbol)}".encode())
+    return f"{SCHEMA}/exports/{key[:2]}/{key}.json"
+
 def origin(url):
     parts = urlsplit(url)
     if parts.username is not None or parts.password is not None:
@@ -116,9 +123,15 @@ def get(url, limit):
     try:
         with OPENER.open(url, timeout=25) as response:
             data = response.read(limit + 1)
-    except (HTTPError, FileNotFoundError) as exc:
-        if getattr(exc, "code", 404) == 404:
-            raise Error(f"missing {url}") from exc
+    except HTTPError as exc:
+        if exc.code == 404:
+            raise Missing(f"missing {url}") from exc
+        raise
+    except FileNotFoundError as exc:
+        raise Missing(f"missing {url}") from exc
+    except URLError as exc:
+        if isinstance(exc.reason, FileNotFoundError):
+            raise Missing(f"missing {url}") from exc
         raise
     if len(data) > limit:
         raise Error(f"response exceeds {limit} bytes: {url}")
@@ -147,12 +160,43 @@ class Index:
     def __init__(self):
         self.base = registry() + "/"
         self.entries = {}
+        self.exports = {}
         self.objects = {}
+        self.qualified = None
 
     def find(self, symbol):
         if symbol not in self.entries:
             self.entries[symbol] = json.loads(get(urljoin(self.base, index_file(symbol)), 4 << 20))
         return self.entries[symbol]
+
+    def versions(self, package, symbol):
+        key = (package, symbol)
+        if key in self.exports:
+            return self.exports[key]
+        if self.qualified is not False:
+            try:
+                data = get(urljoin(self.base, export_file(package, symbol)), 4 << 20)
+            except Missing:
+                if self.qualified is None:
+                    try:
+                        schema = get(urljoin(self.base, f"{SCHEMA}/exports/index.json"), 256)
+                    except Missing:
+                        self.qualified = False
+                    else:
+                        if json.loads(schema) != {"schema": 1}:
+                            raise Error("unsupported qualified export index schema")
+                        self.qualified = True
+                if self.qualified:
+                    self.exports[key] = {}
+                    return self.exports[key]
+            else:
+                self.exports[key] = json.loads(data)
+                return self.exports[key]
+        try:
+            self.exports[key] = self.find(symbol).get(package, {})
+        except Missing:
+            self.exports[key] = {}
+        return self.exports[key]
 
     def search(self, term, page):
         if page < 1:
@@ -165,7 +209,7 @@ class Index:
     def api(self, spec):
         entry, rule = parse_spec(spec)
         package, symbol = entry.split("::")
-        candidates = self.find(symbol).get(package, {})
+        candidates = self.versions(package, symbol)
         selected = max((v for v in candidates if allows(v, rule)), key=version, default=None)
         if selected is None:
             raise Error(f"no published API for {spec}")
@@ -201,12 +245,7 @@ class Resolver:
             raise Error(f"{via} requires {entry}@{rule}; {package} already selected at {fixed}")
         if entry in seen:
             return self.visit(rest, versions, files, seen)
-        try:
-            available = self.index.find(symbol).get(package, {})
-        except Error as exc:
-            if "missing " not in str(exc):
-                raise
-            available = {}
+        available = self.index.versions(package, symbol)
         choices = sorted((v for v in available if allows(v, rule) and (not fixed or fixed == v)),
                          key=version, reverse=True)
         if not choices:

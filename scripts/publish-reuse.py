@@ -123,8 +123,11 @@ def write_export(out, pkg, symbol, files, required):
     reuse.atomic(target, meta)
     index = out / "index" / reuse.index_file(symbol)
     rows = json.loads(index.read_text()) if index.exists() else {}
-    rows.setdefault(pkg.name, {})[pkg.version] = key
+    versions = rows.setdefault(pkg.name, {})
+    versions[pkg.version] = key
     reuse.atomic(index, reuse.encode(rows))
+    qualified = out / "index" / reuse.export_file(pkg.name, symbol)
+    reuse.atomic(qualified, reuse.encode(versions))
 
 def section_closure(start, edges):
     pending = [start]
