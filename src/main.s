@@ -9,6 +9,22 @@
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
 
+# Match argv[1] in %r12 and jump to the given handler on equality.
+.macro match_cmd command, handler
+    movq  %r12, %rdi
+    leaq  cmd_s_\command\()(%rip), %rsi
+    call  clasm_streq
+    testl %eax, %eax
+    jnz   .Ldo_\handler
+.endm
+
+# Terminate with the command status in %rax.
+.macro exit_status
+    movq  %rax, %rdi
+    movq  $STD_SYS_EXIT, %rax
+    syscall
+.endm
+
 .section .rodata
 .globl asmr_version_str
 asmr_version_str:     .asciz "0.9.0"
@@ -132,9 +148,7 @@ _start:
     jz    3f
     movq  $1, %rdi
     call  asmr_cmd_x
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 3:
     # If argc < 2, show help
     movq  asmr_g_argc(%rip), %rax
@@ -145,179 +159,22 @@ _start:
     movq  asmr_g_argv(%rip), %rax
     movq  8(%rax), %r12
 
-    movq  %r12, %rdi
-    leaq  cmd_s_version1(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_version
-
-    movq  %r12, %rdi
-    leaq  cmd_s_version2(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_version
-
-    movq  %r12, %rdi
-    leaq  cmd_s_help1(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_help
-
-    movq  %r12, %rdi
-    leaq  cmd_s_help2(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_help
-
-    movq  %r12, %rdi
-    leaq  cmd_s_help3(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_help
-
-    movq  %r12, %rdi
-    leaq  cmd_s_init(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_init
-
-    movq  %r12, %rdi
-    leaq  cmd_s_search(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_search
-
-    movq  %r12, %rdi
-    leaq  cmd_s_add(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_add
-
-    movq  %r12, %rdi
-    leaq  cmd_s_sync(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_sync
-
-    movq  %r12, %rdi
-    leaq  cmd_s_upgrade(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_upgrade
-
-    movq  %r12, %rdi
-    leaq  cmd_s_build(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_build
-
-    movq  %r12, %rdi
-    leaq  cmd_s_run(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_run
-
-    movq  %r12, %rdi
-    leaq  cmd_s_test(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_test
-
-    movq  %r12, %rdi
-    leaq  cmd_s_bench(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_bench
-
-    movq  %r12, %rdi
-    leaq  cmd_s_x(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_x
-
-    movq  %r12, %rdi
-    leaq  cmd_s_exec(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_x
-
-    movq  %r12, %rdi
-    leaq  cmd_s_install(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_install
-
-    movq  %r12, %rdi
-    leaq  cmd_s_uninstall(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_uninstall
-
-    movq  %r12, %rdi
-    leaq  cmd_s_remove(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_uninstall
-
-    movq  %r12, %rdi
-    leaq  cmd_s_tree(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_tree
-
-    movq  %r12, %rdi
-    leaq  cmd_s_dup(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_dup
-
-    movq  %r12, %rdi
-    leaq  cmd_s_api(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_api
-
-    movq  %r12, %rdi
-    leaq  cmd_s_docs(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_docs
-
-    movq  %r12, %rdi
-    leaq  cmd_s_lint(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_lint
-
-    movq  %r12, %rdi
-    leaq  cmd_s_yank(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_yank
-
-    movq  %r12, %rdi
-    leaq  cmd_s_task(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_task
-
-    movq  %r12, %rdi
-    leaq  cmd_s_doctor(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_doctor
-
-    movq  %r12, %rdi
-    leaq  cmd_s_update(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_update
-
-    movq  %r12, %rdi
-    leaq  cmd_s_selftest(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
-    jnz   .Ldo_selftest
+    match_cmd version1, version
+    match_cmd version2, version
+    match_cmd help1, help
+    match_cmd help2, help
+    match_cmd help3, help
+    .irp command, init, search, add, sync, upgrade, build, run, test, bench, x
+        match_cmd \command, \command
+    .endr
+    match_cmd exec, x
+    .irp command, install, uninstall
+        match_cmd \command, \command
+    .endr
+    match_cmd remove, uninstall
+    .irp command, tree, dup, api, docs, lint, yank, task, doctor, update, selftest
+        match_cmd \command, \command
+    .endr
 
     # Shorthand: check if argv[1] is a [tasks] entry in ./asmr.toml
     movq  %r12, %rdi
@@ -332,9 +189,7 @@ _start:
 .Ldo_task:
     call  asmr_cmd_task
 .Ldo_task_exit:
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_version:
     leaq  str_ver_out(%rip), %rdi
@@ -348,100 +203,68 @@ _start:
 
 .Ldo_init:
     call  asmr_cmd_init
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_search:
     call  asmr_cmd_search
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_add:
     call  asmr_cmd_add
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_yank:
     call  asmr_cmd_yank
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_sync:
     call  asmr_cmd_sync
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_upgrade:
     call  asmr_cmd_upgrade
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_build:
     call  asmr_cmd_build
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_run:
     call  asmr_cmd_run
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_test:
     call  asmr_cmd_test
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_bench:
     call  asmr_cmd_bench
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_x:
     movq  $2, %rdi
     call  asmr_cmd_x
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_install:
     call  asmr_cmd_install
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_uninstall:
     call  asmr_cmd_uninstall
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_tree:
     call  asmr_cmd_tree
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_dup:
     call  asmr_cmd_dup
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_api:
     call  asmr_cmd_api
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_docs:
     call  asmr_cmd_docs
@@ -449,24 +272,16 @@ _start:
 
 .Ldo_lint:
     call  asmr_cmd_lint
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_doctor:
     call  asmr_cmd_doctor
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_update:
     call  asmr_cmd_update
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status
 
 .Ldo_selftest:
     call  asmr_cmd_self_test
-    movq  %rax, %rdi
-    movq  $STD_SYS_EXIT, %rax
-    syscall
+    exit_status

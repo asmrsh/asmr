@@ -128,6 +128,17 @@ api_tok_buf:       .space 128
 api_op1_buf:       .space 128
 api_op2_buf:       .space 128
 
+# Compare the mnemonic in %r12 against a list in order.
+.macro mnemonic_jnz target, mnemonics:vararg
+    .irp mnemonic, \mnemonics
+        movq  %r12, %rdi
+        leaq  api_mn_\mnemonic\()(%rip), %rsi
+        call  std_streq
+        testl %eax, %eax
+        jnz   \target
+    .endr
+.endm
+
 .text
 
 # Helper: api_parse_reg(rdi=ptr to char after '%') -> rax=reg index (0..15) or -1
@@ -766,46 +777,7 @@ api_analyze_insn:
     call  api_record_reads
 
     # Check if cmp/test (read-only on op2)
-    movq  %r12, %rdi
-    leaq  api_mn_cmpq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_cmpl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_cmpw(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_cmpb(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_testq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_testl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_testw(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
-    movq  %r12, %rdi
-    leaq  api_mn_testb(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_ro
+    mnemonic_jnz .Laai_op2_ro, cmpq, cmpl, cmpw, cmpb, testq, testl, testw, testb
 
     # Check if op2 is a direct register or memory operand
     leaq  api_op2_buf(%rip), %rdi
@@ -815,56 +787,7 @@ api_analyze_insn:
     movq  %rax, %r14     # dst reg index
 
     # Check if pure overwrite (mov* / lea*) vs read-modify-write (add/sub/or/and/shl...)
-    movq  %r12, %rdi
-    leaq  api_mn_movq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movw(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movb(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movzbl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movzbq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movzwl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movslq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_movabsq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
-    movq  %r12, %rdi
-    leaq  api_mn_leaq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
-    jnz   .Laai_op2_wr_only
+    mnemonic_jnz .Laai_op2_wr_only, movq, movl, movw, movb, movzbl, movzbq, movzwl, movslq, movabsq, leaq
 
     # Read-modify-write on dst reg
     movq  $1, %rdi
