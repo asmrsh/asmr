@@ -83,6 +83,10 @@ clasm = "^0.2"
 
 ---
 
+## Header-only libraries
+
+Set `kind = "lib"` and put public GNU as headers in `include/<package>/`. A package can consist entirely of `.macro` definitions. `asmr build` checks the headers when there are no source objects to archive. Consumers use `asmr add <package>` and `.include` the header from their assembly.
+
 ## Tool Management (`install`, `update`, `uninstall`)
 
 ```sh

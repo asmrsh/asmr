@@ -55,7 +55,7 @@ str_asff_local:    .asciz "/.local/bin/asff"
 str_asff_usrlocal: .asciz "/usr/local/bin/asff"
 str_asff_usr:      .asciz "/usr/bin/asff"
 str_asff_check:    .asciz "check"
-str_err_asff:      .asciz "pre-build safety check (`asff check src`) failed — fix issues or pass --no-check"
+str_err_asff:      .asciz "pre-build safety check failed — fix issues or pass --no-check"
 str_up_to_date:    .asciz "Up to date -> "
 arg_strip:         .asciz "-s"
 str_slash2:        .asciz "/"
@@ -90,6 +90,7 @@ str_lib_pfx:       .asciz "/lib"
 str_ext_a:         .asciz ".a"
 str_built_bin:     .asciz "Built bin -> "
 str_built_lib:     .asciz "Built lib -> "
+str_header_lib:    .asciz "Header-only library -> include/"
 str_err_as:        .asciz "assembler (as) failed"
 str_err_ld:        .asciz "linker (ld) failed"
 str_err_nosrc:     .asciz "no .s files found in src/"
@@ -249,6 +250,7 @@ cmd_obj_paths:     .space 16384    # up to 64 * 256-byte object paths
 cmd_lib_paths:     .space 8192     # up to 32 * 256-byte .asmr/lib/*.a|.o paths
 cmd_argv_buf:      .space 1024     # argv array for ld/ar
 cmd_max_inc_mt:    .space 8
+cmd_have_headers:  .space 8
 cmd_max_obj_mt:    .space 8
 cmd_need_link:     .space 8
 cmd_is_release:    .space 8
@@ -853,7 +855,9 @@ cmd_file_mtime:
     addq  $152, %rsp
     ret
 
-# Callback for std_walk_asm: update cmd_max_inc_mt with file's mtime
+# Callbacks for std_walk_asm: record local headers and track include mtimes.
+cmd_local_inc_cb:
+    movq  $1, cmd_have_headers(%rip)
 cmd_inc_mtime_cb:
     call  cmd_file_mtime
     cmpq  cmd_max_inc_mt(%rip), %rax
@@ -862,9 +866,10 @@ cmd_inc_mtime_cb:
 1:
     ret
 
-# Helper: cmd_run_prebuild_asff() -> rax = 0 ok (or asff not installed), !=0 fail
+# Helper: cmd_run_prebuild_asff(rdi=dir) -> rax = 0 ok (or asff not installed), !=0 fail
 cmd_run_prebuild_asff:
     subq  $40, %rsp
+    movq  %rdi, 16(%rsp)
     # Check $HOME/.local/bin/asff
     leaq  cmd_path_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
@@ -900,8 +905,6 @@ cmd_run_prebuild_asff:
     movq  %rax, 0(%rsp)
     leaq  str_asff_check(%rip), %rax
     movq  %rax, 8(%rsp)
-    leaq  str_src_dir(%rip), %rax
-    movq  %rax, 16(%rsp)
     movq  $0, 24(%rsp)
     leaq  cmd_path_buf(%rip), %rdi
     movq  %rsp, %rsi
@@ -989,6 +992,7 @@ asmr_cmd_build:
     call  clasm_has_flag
     testl %eax, %eax
     jnz   .Lbld_skip_asff
+    leaq  str_src_dir(%rip), %rdi
     call  cmd_run_prebuild_asff
     testq %rax, %rax
     jnz   .Lbld_err_asff
@@ -1000,11 +1004,12 @@ asmr_cmd_build:
 
     # Compute conservative max_inc_mtime across include/, .asmr/include/, api.inc
     movq  $0, cmd_max_inc_mt(%rip)
+    movq  $0, cmd_have_headers(%rip)
     movq  $0, cmd_max_obj_mt(%rip)
     movq  $0, cmd_need_link(%rip)
 
     leaq  str_inc_dir(%rip), %rdi
-    leaq  cmd_inc_mtime_cb(%rip), %rsi
+    leaq  cmd_local_inc_cb(%rip), %rsi
     call  std_walk_asm
 
     leaq  str_asmr_inc(%rip), %rdi
@@ -1020,6 +1025,8 @@ asmr_cmd_build:
     movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
     xorq  %rdx, %rdx
     syscall
+    cmpq  $-2, %rax      # ENOENT: header-only packages can omit src/
+    je    .Lbld_no_objects
     testq %rax, %rax
     jl    .Lbld_nosrc
     movq  %rax, %r12       # dir fd
@@ -1186,7 +1193,7 @@ asmr_cmd_build:
     syscall
 
     testq %r13, %r13
-    jz    .Lbld_nosrc
+    jz    .Lbld_no_objects
 
     # Check kind == "lib" or "bin"
     leaq  cmd_kind_buf(%rip), %rdi
@@ -1484,6 +1491,31 @@ asmr_cmd_build:
     leaq  str_err_manifest(%rip), %rdi
     call  clasm_print_err
     movq  $1, %rax
+    jmp   .Lbld_ret
+.Lbld_no_objects:
+    cmpq  $0, cmd_have_headers(%rip)
+    je    .Lbld_nosrc
+    leaq  cmd_kind_buf(%rip), %rdi
+    leaq  val_lib(%rip), %rsi
+    call  std_streq
+    testl %eax, %eax
+    jz    .Lbld_nosrc
+    cmpq  $0, asmr_target_is_cross(%rip)
+    jne   .Lbld_header_ok
+    movq  asmr_g_argc(%rip), %rdi
+    movq  asmr_g_argv(%rip), %rsi
+    leaq  flag_no_check(%rip), %rdx
+    call  clasm_has_flag
+    testl %eax, %eax
+    jnz   .Lbld_header_ok
+    leaq  str_inc_dir(%rip), %rdi
+    call  cmd_run_prebuild_asff
+    testq %rax, %rax
+    jnz   .Lbld_err_asff
+.Lbld_header_ok:
+    leaq  str_header_lib(%rip), %rdi
+    call  clasm_print_ok
+    xorq  %rax, %rax
     jmp   .Lbld_ret
 .Lbld_nosrc:
     leaq  str_err_nosrc(%rip), %rdi

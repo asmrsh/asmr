@@ -46,6 +46,8 @@ api_str_sp:        .asciz " "
 api_str_nl:        .asciz "\n"
 
 api_dir_globl:     .asciz ".globl"
+api_gas_comdat:    .asciz ".gas_comdat"
+api_gas_rodata:    .asciz ".gas_rodata_comdat"
 api_dir_global:    .asciz ".global"
 api_dir_section:   .asciz ".section"
 api_dir_text:      .asciz ".text"
@@ -956,7 +958,20 @@ api_scan_file:
 .Lasf_chk_dir:
     cmpb  $'.', (%r14)
     jne   .Lasf_insn
+    cmpb  $'g', 1(%r14)
+    jne   .Lasf_gas_directive
+    movq  %r14, %rdi
+    leaq  api_gas_comdat(%rip), %rsi
+    call  std_streq
+    testl %eax, %eax
+    jnz   .Lasf_text
+    movq  %r14, %rdi
+    leaq  api_gas_rodata(%rip), %rsi
+    call  std_streq
+    testl %eax, %eax
+    jnz   .Lasf_non_text
 
+.Lasf_gas_directive:
     # .globl / .global <sym>
     movq  %r14, %rdi
     leaq  api_dir_globl(%rip), %rsi
@@ -1022,6 +1037,7 @@ api_scan_file:
     call  std_streq
     testl %eax, %eax
     jz    .Lasf_chk_ro
+.Lasf_text:
     call  api_flush_func
     movq  $1, api_in_text(%rip)
     jmp   .Lasf_next
