@@ -14,3 +14,5 @@ packaging/npm/README.md
 packaging/npm/LICENSE
 packaging/pypi/asmrsh/bin/
 
+
+__pycache__/

@@ -103,6 +103,53 @@ asmr uninstall asff                 # remove an installed tool from ~/.local/bin
 
 ---
 
+## Use individual exports
+
+`asmr reuse` supports exact function names, GAS macro names, and published aliases.
+It requires Python 3.11+ and GNU binutils on x86-64 Linux.
+
+```sh
+asmr reuse find mem_strlen
+asmr reuse plan mem::mem_strlen
+asmr reuse add std::std_print mem::mem_strlen
+asmr reuse add gas-macros::gas_nop5
+asmr sync
+asmr build
+```
+
+Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, assemble
+`.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.
+Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested
+exports, resolved package versions, and the hashes of the required objects.
+`asmr sync` restores both dependency sets. `asmr reuse upgrade [package]` updates the
+selected version within the declared constraints. Specify a range with
+`asmr reuse add 'mem::mem_strlen@^0.3'`. Use `asmr reuse remove package::export` to
+drop a direct request.
+
+The symbol index is fetched one name at a time. The resolver traverses the required
+objects before downloading; objects with an identical SHA-256 share a machine-wide
+cache. A legacy release with no sparse index entry produces an explicit error for
+that export. Use the existing package-level `asmr add` when you want the whole package.
+
+`asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
+on PATH. Add `--apply` to write verified substitutions to the working tree. Review
+and stage the resulting changes before committing.
+
+### Publish sparse artifacts
+
+Run `python3 scripts/publish-reuse.py --out build/reuse /path/to/lib /path/to/providers`
+after syncing the library and its build dependencies. Pass a URL template with
+`--url` for downloaded assets. ELF relocations and GAS macro references generate
+dependency edges. Use `[reuse.requires]` in `asmr.toml` for requirements invisible
+to those references, and `[reuse.aliases]` for explicit alternate names.
+Section groups and shared local data travel as linkable units. Inspect reported
+group sizes during review.
+
+Registry maintainers can run `python3 scripts/stage-reuse-registry.py WORKSPACE INDEX OUT`
+to stage artifacts from the published tags. Upload the generated objects to their
+versioned release URLs, verify their SHA-256, and then publish the text records
+under `reuse/v1`. Use `--local` to validate without a remote registry.
+
 ## Documentation
 
 The [command and source reference](https://asmrsh.github.io/asmr/) is generated from the same help text, manifest and assembly sources as the CLI.

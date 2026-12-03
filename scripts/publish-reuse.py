@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Stage sparse ASMR releases from assembly packages and their build dependencies."""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import tomllib
+from urllib.parse import quote
+
+from reuse_elf import Object
+
+loader = importlib.machinery.SourceFileLoader("reuse", str(Path(__file__).with_name("asmr-reuse")))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+reuse = importlib.util.module_from_spec(spec)
+loader.exec_module(reuse)
+
+MACRO = re.compile(r"^[ \t]*\.macro\s+([\w.]+)[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*", re.M | re.S)
+TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
+
+def run(args, cwd):
+    subprocess.run(args, cwd=cwd, check=True)
+
+class Package:
+    def __init__(self, root):
+        self.root = root
+        manifest = tomllib.loads((root / "asmr.toml").read_text())
+        self.info = manifest["package"]
+        self.name = reuse.identity(self.info["name"])
+        self.version = reuse.identity(self.info["version"])
+        self.settings = manifest.get("reuse", {})
+        self.deps = manifest.get("dependencies", {})
+        self.prefix = self.info.get("symbol_prefix", manifest.get("exports", {}).get("prefix", self.name))
+        self.headers = sorted((root / "include").rglob("*.inc"))
+        self.macros = {}
+        for header in self.headers:
+            for match in MACRO.finditer(header.read_text()):
+                # Prefer the namespaced public include over compatibility copies.
+                self.macros[match[1]] = match[0]
+        self.path = f"{self.name}/{self.version}"
+
+    def assemble(self, temp):
+        sources = sorted((self.root / "src").glob("*.s"))
+        if not sources and self.headers:
+            header_source = temp / "headers.s"
+            header_source.write_text("".join(f'.include "{p.relative_to(self.root / "include")}"\n'
+                                             for p in self.headers))
+            sources = [header_source]
+        if not sources:
+            return None
+        objects = []
+        for i, source in enumerate(sources):
+            obj = temp / f"input-{i}.o"
+            run(["as", "--64", "-I", "include", "-I", ".asmr/include", source, "-o", obj], self.root)
+            objects.append(obj)
+        combined = temp / "combined.o"
+        run(["ld", "-m", "elf_x86_64", "-r", "--unique", "-o", combined, *objects], self.root)
+        return Object(combined.read_bytes())
+
+    def build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.elf = self.assemble(Path(directory))
+        self.exports = {}
+        self.constants = {}
+        if self.elf:
+            self.exports = {k: i for k, i in self.elf.exports.items() if
+                            k.startswith(self.prefix) or k in self.settings.get("exports", [])}
+            self.constants = {name.decode(): sym[4]
+                              for name, sym in zip(self.elf.symbol_names, self.elf.symbols)
+                              if sym[3] == 0xfff1 and name and not name.startswith(b".")}
+
+    def rule(self, package):
+        rule = self.deps.get(package)
+        if not rule:
+            return ""
+        return rule if rule.startswith(("^", "=")) else "^" + rule
+
+    def assets(self, out, name, kind, data, url):
+        key = reuse.digest(data)
+        asset = f"reuse-{key}.{kind}"
+        file = out / "assets" / self.path / asset
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+        return {"kind": kind, "name": name, "sha256": key, "size": len(data),
+                "url": url.format(package=quote(self.name), version=self.version, asset=asset)}
+
+def write_export(out, pkg, symbol, files, required):
+    required = sorted(set(required))
+    meta = reuse.encode({"files": files, "requires": required})
+    key = reuse.digest(meta)
+    base = out / "index" / reuse.SCHEMA
+    target = base / "packages" / pkg.path / (key + ".json")
+    reuse.atomic(target, meta)
+    index = out / "index" / reuse.index_file(symbol)
+    rows = json.loads(index.read_text()) if index.exists() else {}
+    rows.setdefault(pkg.name, {})[pkg.version] = key
+    reuse.atomic(index, reuse.encode(rows))
+
+def emit(out, packages, url, only=None):
+    owners = {}
+    macro_owners = {}
+    for pkg in packages:
+        for name in pkg.exports:
+            if name in owners:
+                raise reuse.Error(f"duplicate export {name}: {owners[name].name} and {pkg.name}")
+            owners[name] = pkg
+        for name in pkg.macros:
+            macro_owners.setdefault(name, {})[pkg.name] = pkg
+    for pkg in packages:
+        if only is not None and pkg.name != only:
+            continue
+        def dependency(name):
+            provider = owners.get(name)
+            if provider is None:
+                raise reuse.Error(f"{pkg.name}: unresolved strong symbol {name}")
+            return f"{provider.name}::{name}", pkg.rule(provider.name)
+        def declared(symbol):
+            return [reuse.parse_spec(x) for x in pkg.settings.get("requires", {}).get(symbol, [])]
+        names = 0
+        if pkg.elf:
+            init = []
+            units = list(pkg.elf.partition())
+            for alloc in units:
+                exports = [name for name, section in pkg.exports.items() if section in alloc]
+                initializes = any(pkg.elf.names[s].startswith((b".init_array", b".fini_array",
+                                                                 b".preinit_array")) for s in alloc)
+                if initializes and not exports:
+                    raise reuse.Error(f"{pkg.name}: initialization needs an explicit export anchor")
+                if initializes:
+                    init.append(exports[0])
+            for alloc in units:
+                exports = sorted(name for name, section in pkg.exports.items() if section in alloc)
+                if not exports:
+                    continue
+                obj, strong, weak = pkg.elf.extract(alloc)
+                need = [dependency(name) for name in strong if name not in exports]
+                need += [dependency(name) for name in weak if name in owners]
+                need += [(f"{pkg.name}::{name}", "") for name in init if name not in exports]
+                file = pkg.assets(out, f"{pkg.name}::{exports[0]}", "o", obj, url)
+                for name in exports:
+                    write_export(out, pkg, name, [file], need + declared(name))
+                    names += 1
+        for name, macro in sorted(pkg.macros.items()):
+            needed = []
+            tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))
+            for line in macro.splitlines()[1:]:
+                operator = line.strip().partition(" ")[0].partition("\t")[0]
+                providers = macro_owners.get(operator, {})
+                if operator != name and providers:
+                    choices = [p for p in providers.values() if p is pkg or p.name in pkg.deps]
+                    if len(choices) != 1:
+                        raise reuse.Error(f"{pkg.name}::{name}: ambiguous macro {operator}")
+                    provider = choices[0]
+                    needed.append((f"{provider.name}::{operator}", pkg.rule(provider.name)))
+            needed.extend(dependency(token) for token in tokens & owners.keys())
+            # GAS absolute equates are known after assembly, including included constants.
+            equates = "".join(f".ifndef {key}\n.equ {key}, {value}\n.endif\n"
+                              for key, value in sorted(pkg.constants.items()) if key in tokens)
+            guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{name}".encode())[:24]
+            text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{macro}\n.endif\n"
+            file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url)
+            write_export(out, pkg, name, [file], needed + declared(name))
+            names += 1
+        for alias, target in sorted(pkg.settings.get("aliases", {}).items()):
+            if target not in pkg.exports and target not in pkg.macros:
+                raise reuse.Error(f"{pkg.name}: alias {alias} references unknown export {target}")
+            write_export(out, pkg, alias, [], [(f"{pkg.name}::{target}", "")])
+        print(f"{pkg.name}@{pkg.version}: {names} exports")
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--url", help="URL template with {package}, {version}, {asset}")
+    parser.add_argument("--only", help="emit only this package using the others as providers")
+    parser.add_argument("packages", nargs="+", type=Path)
+    args = parser.parse_args()
+    out = args.out.resolve()
+    packages = [Package(p.resolve()) for p in args.packages]
+    for pkg in packages:
+        pkg.build()
+    emit(out, packages, args.url or (out / "assets").as_uri() + "/{package}/{version}/{asset}", args.only)
+
+if __name__ == "__main__":
+    main()

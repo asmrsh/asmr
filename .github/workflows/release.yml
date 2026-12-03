@@ -22,6 +22,12 @@ jobs:
           cp build/asmr asmr-linux-x86_64
           tar -czf asmr-x86_64-unknown-linux-gnu.tar.gz -C build asmr
           sha256sum asmr-x86_64-unknown-linux-gnu.tar.gz > asmr-x86_64-unknown-linux-gnu.tar.gz.sha256
+          stage=$(mktemp -d)
+          git archive HEAD | tar -x -C "$stage"
+          install -m 0755 build/asmr "$stage/asmr"
+          tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -cf - . | gzip -n > "asmr-${GITHUB_REF_NAME#v}.tar.gz"
+          rm -rf "$stage"
       - name: Upload build artifact for registry publishers
         uses: actions/upload-artifact@v4
         with:
@@ -32,7 +38,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
-            asmr-linux-x86_64 \
+            asmr-linux-x86_64 "asmr-${GITHUB_REF_NAME#v}.tar.gz" \
             asmr-x86_64-unknown-linux-gnu.tar.gz \
             asmr-x86_64-unknown-linux-gnu.tar.gz.sha256 \
             --title "asmr ${GITHUB_REF_NAME}" \

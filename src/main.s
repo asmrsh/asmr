@@ -28,7 +28,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.9.0"
+asmr_version_str:     .asciz "0.10.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -36,9 +36,9 @@ env_index:            .asciz "ASMR_INDEX="
 env_home:             .asciz "HOME="
 default_home:         .asciz "/tmp"
 
-str_ver_out:          .asciz "asmr 0.9.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
+str_ver_out:          .asciz "asmr 0.10.0 (x86_64-linux, pure x86_64 assembly, zero libc)\n"
 str_help:
-    .ascii "asmr 0.9.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
+    .ascii "asmr 0.10.0 — zero-server, self-hosted assembly package manager (pure x86_64 asm)\n"
     .ascii "registry: https://asmrsh.github.io/asmr-index\n\n"
     .ascii "USAGE:\n"
     .ascii "  asmr <command> [args]\n"
@@ -47,6 +47,7 @@ str_help:
     .ascii "  init <name> [--lib|--bin]   Scaffold a new assembly package (bin app or lib)\n"
     .ascii "  search [query]              Search [bin] tools & [lib] libraries in index\n"
     .ascii "  add <lib>[@ver]             Add or bump a library (kind=lib) in asmr.toml\n"
+    .ascii "  reuse <command> [args]     Find and install individual exports\n"
     .ascii "  sync [--upgrade]            Restore deps strictly from asmr.lock (or resolve)\n"
     .ascii "  upgrade [lib]               Upgrade deps within asmr.toml SemVer ranges\n"
     .ascii "  build [--target T] [--release] [--no-check] Incremental/cross build -> build/[T/]<name>\n"
@@ -77,6 +78,7 @@ cmd_s_init:           .asciz "init"
 cmd_s_search:         .asciz "search"
 cmd_s_upgrade:        .asciz "upgrade"
 cmd_s_add:            .asciz "add"
+cmd_s_reuse:          .asciz "reuse"
 cmd_s_sync:           .asciz "sync"
 cmd_s_build:          .asciz "build"
 cmd_s_run:            .asciz "run"
@@ -165,7 +167,7 @@ _start:
     match_cmd help1, help
     match_cmd help2, help
     match_cmd help3, help
-    .irp command, init, search, add, sync, upgrade, build, run, test, bench, x
+    .irp command, init, search, add, sync, upgrade, reuse, build, run, test, bench, x
         match_cmd \command, \command
     .endr
     match_cmd exec, x
@@ -216,12 +218,22 @@ _start:
     call  asmr_cmd_yank
     exit_status
 
+.Ldo_reuse:
+    call  asmr_cmd_reuse
+    exit_status
+
 .Ldo_sync:
     call  asmr_cmd_sync
+    testq %rax, %rax
+    jnz   .Ldo_task_exit
+    call  asmr_reuse_after_sync
     exit_status
 
 .Ldo_upgrade:
     call  asmr_cmd_upgrade
+    testq %rax, %rax
+    jnz   .Ldo_task_exit
+    call  asmr_reuse_after_sync
     exit_status
 
 .Ldo_build:

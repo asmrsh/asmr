@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Resolve, lock and fetch individual ASMR exports."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from urllib.error import HTTPError
+from urllib.parse import urljoin, urlsplit
+from urllib.request import urlopen
+
+DEFAULT = "https://asmrsh.github.io/asmr-index"
+SCHEMA = "reuse/v1"
+LOCK = Path("asmr.reuse.lock")
+FULL_LOCK = Path("asmr.lock")
+STATE = Path(".asmr")
+LIB = STATE / "lib/libasmr-reuse.a"
+INC = STATE / "include/asmr-reuse"
+IDENT = re.compile(r"[A-Za-z0-9_.-]+")
+HASH = re.compile(r"[0-9a-f]{64}")
+
+class Error(Exception):
+    pass
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def encode(data):
+    return (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+def identity(value):
+    if not IDENT.fullmatch(value) or value in (".", ".."):
+        raise Error(f"invalid identifier {value!r}")
+    return value
+
+def parse_spec(spec):
+    entry, _, constraint = spec.partition("@")
+    parts = entry.split("::")
+    if len(parts) != 2:
+        raise Error(f"expected package::export, got {entry!r}")
+    if constraint:
+        version(constraint.removeprefix("^").removeprefix("="))
+    return "::".join(map(identity, parts)), constraint
+
+def version(value):
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value):
+        raise Error(f"unsupported version {value!r}")
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
+
+def allows(value, rule):
+    if not rule or rule == "*":
+        return True
+    if rule.startswith("="):
+        return version(value) == version(rule[1:])
+    if not rule.startswith("^") and rule.count(".") == 2:
+        return version(value) == version(rule)
+    start = version(rule.removeprefix("^"))
+    actual = version(value)
+    significant = next((i for i, n in enumerate(start) if n), 2)
+    significant = min(significant, rule.count("."))
+    return actual >= start and actual[:significant + 1] == start[:significant + 1]
+
+def read_toml(path):
+    return tomllib.loads(path.read_text()) if path.exists() else {}
+
+def atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        temp = Path(file.name)
+        try:
+            file.write(data)
+            file.close()
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+def index_file(symbol):
+    key = digest(identity(symbol).encode())
+    return f"{SCHEMA}/symbols/{key[:2]}/{symbol}.json"
+
+def get(url, limit):
+    if urlsplit(url).scheme not in ("https", "http", "file"):
+        raise Error(f"unsupported URL {url}")
+    if urlsplit(url).scheme == "file" and urlsplit(registry()).scheme != "file":
+        raise Error("registry cannot reference a local file")
+    try:
+        with urlopen(url, timeout=25) as response:
+            data = response.read(limit + 1)
+    except (HTTPError, FileNotFoundError) as exc:
+        if getattr(exc, "code", 404) == 404:
+            raise Error(f"missing {url}") from exc
+        raise
+    if len(data) > limit:
+        raise Error(f"response exceeds {limit} bytes: {url}")
+    return data
+
+def registry():
+    index = os.environ.get("ASMR_INDEX", DEFAULT).rstrip("/")
+    return Path(index).resolve().as_uri() if "://" not in index else index
+
+def cache_root():
+    return Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "asmr/reuse/sha256"
+
+def cache_path(key):
+    if not HASH.fullmatch(key):
+        raise Error("invalid SHA-256")
+    return cache_root() / key[:2] / key
+
+def cached(key, size):
+    path = cache_path(key)
+    try:
+        return path.stat().st_size == size and digest(path.read_bytes()) == key
+    except FileNotFoundError:
+        return False
+
+class Index:
+    def __init__(self):
+        self.base = registry() + "/"
+        self.entries = {}
+        self.objects = {}
+
+    def find(self, symbol):
+        if symbol not in self.entries:
+            self.entries[symbol] = json.loads(get(urljoin(self.base, index_file(symbol)), 4 << 20))
+        return self.entries[symbol]
+
+    def object(self, package, selected, key):
+        cache_key = (package, selected, key)
+        if cache_key not in self.objects:
+            path = f"{SCHEMA}/packages/{identity(package)}/{identity(selected)}/{key}.json"
+            if not HASH.fullmatch(key):
+                raise Error("invalid object metadata hash")
+            data = get(urljoin(self.base, path), 1 << 20)
+            if digest(data) != key:
+                raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
+            self.objects[cache_key] = json.loads(data)
+        return self.objects[cache_key]
+
+class Resolver:
+    def __init__(self, index, pinned):
+        self.index = index
+        self.pinned = pinned
+
+    def visit(self, pending, versions, files, seen):
+        if not pending:
+            return versions, files
+        (entry, rule, via), *rest = pending
+        package, symbol = entry.split("::")
+        fixed = versions.get(package, self.pinned.get(package))
+        if fixed and not allows(fixed, rule):
+            raise Error(f"{via} requires {entry}@{rule}; {package} already selected at {fixed}")
+        if entry in seen:
+            return self.visit(rest, versions, files, seen)
+        try:
+            available = self.index.find(symbol).get(package, {})
+        except Error as exc:
+            if "missing " not in str(exc):
+                raise
+            available = {}
+        choices = sorted((v for v in available if allows(v, rule) and (not fixed or fixed == v)),
+                         key=version, reverse=True)
+        if not choices:
+            raise Error(f"{via}: no independently published object for {entry}@{fixed or rule or '*'}")
+        failures = []
+        for selected in choices:
+            meta = self.index.object(package, selected, available[selected])
+            tree = [(target, constraint, f"{via} -> {entry}@{selected}")
+                    for target, constraint in meta["requires"]]
+            updated = dict(files)
+            for file in meta["files"]:
+                key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
+                previous = updated.get(key)
+                if previous and previous["sha256"] != file["sha256"]:
+                    raise Error(f"conflicting include file {file['name']}")
+                updated[key] = file
+            try:
+                return self.visit(tree + rest, versions | {package: selected}, updated, seen | {entry})
+            except Error as exc:
+                failures.append(str(exc))
+        raise Error(failures[-1])
+
+    def plan(self, roots):
+        pending = [(*parse_spec(s), "project") for s in roots]
+        versions, files = self.visit(pending, {}, {}, set())
+        return {"schema": 1, "roots": sorted(set(roots)), "versions": versions,
+                "files": [files[k] for k in sorted(files)]}
+
+def check_versions(lock, full):
+    for name, selected in lock["versions"].items():
+        installed = full.get(name, {}).get("version")
+        if installed and installed != selected:
+            raise Error(f"{name}: asmr.lock uses {installed}, asmr.reuse.lock uses {selected}")
+
+def describe(lock):
+    missing = {x["sha256"]: x["size"] for x in lock["files"] if not cached(x["sha256"], x["size"])}
+    for file in lock["files"]:
+        status = "fetch" if file["sha256"] in missing else "cached"
+        print(f"{status:6} {file['size']:8} {file['name']}")
+    print(f"{len(missing)} objects, {sum(missing.values())} implementation bytes to download")
+
+def fetch(file):
+    key, size = file["sha256"], file["size"]
+    path = cache_path(key)
+    if not cached(key, size):
+        data = get(file["url"], size)
+        if len(data) != size or digest(data) != key:
+            raise Error(f"size or SHA-256 mismatch for {file['name']}")
+        atomic(path, data)
+    return path
+
+def install(lock):
+    archive_inputs = {}
+    includes = {}
+    artifacts = {f["sha256"]: f for f in lock["files"]}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        paths = dict(zip(artifacts, pool.map(fetch, artifacts.values())))
+    for file in lock["files"]:
+        source = paths[file["sha256"]]
+        if file["kind"] == "o":
+            archive_inputs[file["sha256"]] = source
+        elif file["kind"] == "inc":
+            package, macro = file["name"].split("/")
+            includes[INC / identity(package) / (identity(macro) + ".inc")] = source
+        else:
+            raise Error(f"unsupported artifact kind {file['kind']}")
+    STATE.mkdir(exist_ok=True)
+    marker = STATE / "reuse-installed.json"
+    current_archive = digest(LIB.read_bytes()) if LIB.is_file() else ""
+    expected = digest(encode(lock)) + " " + current_archive
+    if marker.exists() and marker.read_text() == expected and all(
+        dest.exists() and dest.read_bytes() == source.read_bytes() for dest, source in includes.items()
+    ) and (not archive_inputs or LIB.is_file()):
+        return
+    with tempfile.TemporaryDirectory(dir=STATE) as scratch:
+        temp = Path(scratch)
+        if archive_inputs:
+            inputs = []
+            for key, source in sorted(archive_inputs.items()):
+                obj = temp / (key + ".o")
+                shutil.copyfile(source, obj)
+                inputs.append(obj)
+            archive = temp / LIB.name
+            subprocess.run(["ar", "rcsD", archive, *inputs], check=True)
+            LIB.parent.mkdir(exist_ok=True)
+            archive.replace(LIB)
+        else:
+            LIB.unlink(missing_ok=True)
+        for dest, source in includes.items():
+            atomic(dest, source.read_bytes())
+        for old in INC.glob("*/*.inc"):
+            if old not in includes:
+                old.unlink()
+        archive_hash = digest(LIB.read_bytes()) if LIB.is_file() else ""
+        atomic(marker, (digest(encode(lock)) + " " + archive_hash).encode())
+
+def require_target():
+    if os.environ.get("ASMR_TARGET", "x86_64-linux") != "x86_64-linux":
+        raise Error("sparse dependencies currently target x86_64-linux/GAS/SysV")
+
+@contextlib.contextmanager
+def project_lock():
+    if not Path("asmr.toml").is_file():
+        raise Error("no asmr.toml in the current directory")
+    STATE.mkdir(exist_ok=True)
+    with (STATE / "reuse.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+def main():
+    parser = argparse.ArgumentParser(prog="asmr reuse", description=__doc__)
+    commands = parser.add_subparsers(dest="mode", required=True)
+    commands.add_parser("find").add_argument("symbol")
+    for command in ("plan", "add", "remove"):
+        commands.add_parser(command).add_argument("exports", nargs="+")
+    commands.add_parser("sync").add_argument("--upgrade", action="store_true")
+    commands.add_parser("upgrade").add_argument("package", nargs="?")
+    scan = commands.add_parser("scan")
+    scan.add_argument("--staged", action="store_true", required=True)
+    scan.add_argument("--apply", action="store_true")
+    scan.add_argument("-I", dest="includes", action="append", default=[])
+    opts = parser.parse_args()
+    if opts.mode == "find":
+        for pkg, candidates in sorted(Index().find(opts.symbol).items()):
+            print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
+        return
+    if opts.mode == "scan":
+        paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])
+        files = [os.fsdecode(p) for p in paths.split(b"\0") if p.endswith((b".s", b".inc"))]
+        if files:
+            if subprocess.run(["git", "diff", "--quiet", "--", *files]).returncode != 0:
+                raise Error("stage or revert unstaged edits to the selected assembly files first")
+            tool = os.environ.get("GAS_MACRO", "gas-macro")
+            raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan",
+                                              "--verify", *[x for path in opts.includes for x in ("-I", path)], "--", *files]))
+        return
+    require_target()
+    with project_lock():
+        old = json.loads(LOCK.read_text()) if LOCK.exists() else {"roots": [], "versions": {}, "files": []}
+        full = read_toml(FULL_LOCK).get("pkg", {})
+        if opts.mode == "sync" and opts.upgrade:
+            opts.mode, opts.package = "upgrade", None
+        if opts.mode == "sync":
+            if LOCK.exists():
+                check_versions(old, full)
+                install(old)
+            return
+        roots = {parse_spec(s)[0]: s for s in old["roots"]}
+        if opts.mode in ("add", "plan"):
+            roots.update((parse_spec(s)[0], s) for s in opts.exports)
+        if opts.mode == "remove":
+            for spec in opts.exports:
+                roots.pop(parse_spec(spec)[0], None)
+        pinned = dict(old["versions"])
+        if opts.mode == "upgrade":
+            pinned = {k: v for k, v in pinned.items() if opts.package and k != opts.package}
+        pinned.update((k, v["version"]) for k, v in full.items())
+        new = Resolver(Index(), pinned).plan(roots.values())
+        describe(new)
+        if opts.mode != "plan":
+            install(new)
+            atomic(LOCK, encode(new))
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Error, OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        print(f"asmr-reuse: {exc}", file=sys.stderr)
+        sys.exit(1)
