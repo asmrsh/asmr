@@ -27,6 +27,14 @@ TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 def run(args, cwd):
     subprocess.run(args, cwd=cwd, check=True)
 
+
+def gzip_bytes(data):
+    buffer = BytesIO()
+    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed:
+        packed.write(data)
+    return buffer.getvalue()
+
+
 class Package:
     def __init__(self, root):
         self.root = root
@@ -92,19 +100,18 @@ class Package:
         record = {"kind": kind, "name": name, "sha256": key, "size": len(data),
                   "url": url.format(package=quote(self.name), version=self.version, asset=asset)}
         if compress:
-            buffer = BytesIO()
-            with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed:
-                packed.write(data)
-            payload = buffer.getvalue()
+            payload = gzip_bytes(data)
             if len(payload) < len(data):
                 file.with_name(asset + ".gz").write_bytes(payload)
                 record["gzip"] = {"url": record["url"] + ".gz", "size": len(payload),
                                   "sha256": reuse.digest(payload)}
         return record
 
-def write_export(out, pkg, symbol, files, required):
+def write_export(out, pkg, symbol, files, required, bundle_index=None):
     required = sorted(set(required))
     record = {"files": files, "requires": required}
+    if bundle_index is not None:
+        record["bundle_index"] = bundle_index
     if symbol in pkg.macros:
         record["kind"] = "macro"
         record["signature"] = pkg.macros[symbol].splitlines()[0].strip().removeprefix(".macro").strip()
@@ -138,7 +145,38 @@ def section_closure(start, edges):
             pending.append(unit)
     return [start] + sorted(visited - {start})
 
-def emit(out, packages, url, only=None, compress=False):
+
+def write_bundle(out, pkg, exports, url):
+    objects, references = {}, {}
+    for symbol, files, _ in exports:
+        for file in files:
+            if file["kind"] == "o":
+                key = file["sha256"]
+                objects[key] = file
+                references.setdefault(key, set()).add(symbol)
+    if len(objects) < 2 or sum(f["size"] for f in objects.values()) > reuse.BUNDLE_LIMIT:
+        return None, set()
+
+    members = sorted(objects)
+    directory = out / "assets" / pkg.path
+    data = b"".join((directory / f"reuse-{key}.o").read_bytes() for key in members)
+    payload = gzip_bytes(data)
+    sha = reuse.digest(payload)
+    asset = f"reuse-{sha}.pack.gz"
+    bundle = {"sha256": sha, "size": len(payload), "members": members,
+              "url": url.format(package=quote(pkg.name), version=pkg.version, asset=asset)}
+    metadata = reuse.encode({"bundle": bundle})
+    anchor = min(members, key=lambda key: (len(references[key]), key))
+    symbols = references[anchor]
+    if len(payload) + len(metadata) + 80 * len(symbols) >= sum(reuse.transfer(f)["size"] for f in objects.values()):
+        return None, set()
+    (directory / asset).write_bytes(payload)
+    key = reuse.digest(metadata)
+    reuse.atomic(out / "index" / reuse.SCHEMA / "packages" / pkg.path / f"{key}.json", metadata)
+    return key, symbols
+
+
+def emit(out, packages, url, only=None, compress=False, bundle=False):
     owners = {}
     macro_owners = {}
     for pkg in packages:
@@ -158,7 +196,7 @@ def emit(out, packages, url, only=None, compress=False):
             return f"{provider.name}::{name}", pkg.rule(provider.name)
         def declared(symbol):
             return [reuse.parse_spec(x) for x in pkg.settings.get("requires", {}).get(symbol, [])]
-        names = 0
+        records = []
         if pkg.elf:
             init = []
             split_locals = pkg.settings.get("split_local_sections", False)
@@ -195,8 +233,7 @@ def emit(out, packages, url, only=None, compress=False):
                     files.append(file)
                     need.extend(deps)
                 for name in exports:
-                    write_export(out, pkg, name, files, need + declared(name))
-                    names += 1
+                    records.append((name, files, need + declared(name)))
         for name, macro in sorted(pkg.macros.items()):
             needed = []
             tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))
@@ -216,19 +253,23 @@ def emit(out, packages, url, only=None, compress=False):
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{name}".encode())[:24]
             text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{macro}\n.endif\n"
             file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url, compress)
-            write_export(out, pkg, name, [file], needed + declared(name))
-            names += 1
+            records.append((name, [file], needed + declared(name)))
         for alias, target in sorted(pkg.settings.get("aliases", {}).items()):
             if target not in pkg.exports and target not in pkg.macros:
                 raise reuse.Error(f"{pkg.name}: alias {alias} references unknown export {target}")
-            write_export(out, pkg, alias, [], [(f"{pkg.name}::{target}", "")])
-        print(f"{pkg.name}@{pkg.version}: {names} exports")
+            records.append((alias, [], [(f"{pkg.name}::{target}", "")]))
+        key, symbols = (write_bundle(out, pkg, records, url) if bundle or pkg.settings.get("bundle") else
+                        (None, set()))
+        for name, files, requires in records:
+            write_export(out, pkg, name, files, requires, key if name in symbols else None)
+        print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--url", help="URL template with {package}, {version}, {asset}")
     parser.add_argument("--compress", action="store_true", help="also publish smaller gzip variants")
+    parser.add_argument("--bundle", action="store_true", help="publish a gzip bundle when all objects are requested")
     parser.add_argument("--only", help="emit only this package using the others as providers")
     parser.add_argument("packages", nargs="+", type=Path)
     args = parser.parse_args()
@@ -236,7 +277,8 @@ def main():
     packages = [Package(p.resolve()) for p in args.packages]
     for pkg in packages:
         pkg.build()
-    emit(out, packages, args.url or (out / "assets").as_uri() + "/{package}/{version}/{asset}", args.only, args.compress)
+    emit(out, packages, args.url or (out / "assets").as_uri() + "/{package}/{version}/{asset}",
+         args.only, args.compress, args.bundle)
 
 if __name__ == "__main__":
     main()

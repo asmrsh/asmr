@@ -19,6 +19,9 @@ versioned object assets, verify their SHA-256, then register the resulting JSON
 under `asmr-index/reuse/v1`. The ordinary package release still supplies the
 full library. See ASMR's README for publisher arguments and declarations for
 hidden requirements or explicit aliases.
+Use `--bundle` or `[reuse]` with `bundle = true` to offer one compressed
+transfer when callers need all the bundled objects. Keep the standalone
+objects for partial imports.
 
 ## Release Steps
 

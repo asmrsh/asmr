@@ -31,6 +31,7 @@ LIB = STATE / "lib/libasmr-reuse.a"
 INC = STATE / "include/asmr-reuse"
 IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 HASH = re.compile(r"[0-9a-f]{64}")
+BUNDLE_LIMIT = 4 << 20
 
 class Error(Exception):
     pass
@@ -258,6 +259,7 @@ class Resolver:
 
     def visit(self, pending):
         versions, files, seen = {}, {}, {}
+        bundle_indices = {}
         alternatives, undo = [], []
         problem = None
 
@@ -307,6 +309,12 @@ class Resolver:
 
             # Integrity errors are fatal. Only dependency conflicts can try another version.
             meta = self.index.object(package, selected, available[selected])
+            if "bundle_index" in meta:
+                key = (package, selected)
+                pointer = meta["bundle_index"]
+                if bundle_indices.get(key, pointer) != pointer:
+                    raise Error(f"conflicting bundle indexes for {package}@{selected}")
+                remember(bundle_indices, key, pointer)
             try:
                 for file in meta["files"]:
                     key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
@@ -321,13 +329,27 @@ class Resolver:
             remember(seen, entry, True)
             required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
             pending = prepend(required, pending)
-        return versions, files
+        return versions, files, bundle_indices
 
     def plan(self, roots):
         pending = prepend([(*parse_spec(s), "project") for s in roots])
-        versions, files = self.visit(pending)
+        versions, files, bundle_indices = self.visit(pending)
         lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
                 "versions": versions, "files": [files[k] for k in sorted(files)]}
+        groups = {}
+        for file in lock["files"]:
+            if file["kind"] == "o":
+                groups.setdefault(file["name"].split("::", 1)[0], set()).add(file["sha256"])
+        bundles = []
+        for (package, selected), pointer in sorted(bundle_indices.items()):
+            members = groups.get(package, set())
+            if len(members) < 2:
+                continue
+            bundle = self.index.object(package, selected, pointer)["bundle"]
+            if set(bundle_members(bundle)) <= members:
+                bundles.append({**bundle, "package": package})
+        if bundles:
+            lock["bundles"] = bundles
         validate_sources(lock)
         return lock
 
@@ -337,10 +359,38 @@ def check_versions(lock, full):
         if installed and installed != selected:
             raise Error(f"{name}: asmr.lock uses {installed}, asmr.reuse.lock uses {selected}")
 
+def validate_transfer(base, package, selected, artifact, filename):
+    if (type(artifact["size"]) is not int or artifact["size"] < 0
+            or not HASH.fullmatch(artifact["sha256"])):
+        raise Error(f"invalid artifact size or digest: {filename}")
+    url = artifact["url"]
+    if base == DEFAULT:
+        expected = f"https://github.com/asmrsh/{package}/releases/download/v{selected}/{filename}"
+        if url != expected:
+            raise Error(f"artifact source does not match {package}@{selected}")
+    elif origin(url) != origin(base):
+        raise Error(f"artifact source is outside the configured registry: {filename}")
+    elif origin(base)[0] == "file":
+        path = Path(url2pathname(urlsplit(url).path)).resolve()
+        base_path = Path(url2pathname(urlsplit(base).path)).resolve()
+        if not path.is_relative_to(base_path) and not path.is_relative_to(base_path.parent / "assets"):
+            raise Error(f"artifact source is outside the local registry: {filename}")
+
+
+def bundle_members(bundle):
+    members = bundle.get("members") if isinstance(bundle, dict) else None
+    if (not isinstance(members, list) or len(members) < 2
+            or any(not isinstance(key, str) or not HASH.fullmatch(key) for key in members)
+            or len(set(members)) != len(members)):
+        raise Error("invalid sparse bundle membership")
+    return members
+
+
 def validate_sources(lock):
     base = registry()
     if lock.get("registry", base) != base:
         raise Error("dependency lock belongs to a different ASMR registry")
+    objects = {}
     for file in lock["files"]:
         kind = file["kind"]
         if kind not in ("o", "inc") or not HASH.fullmatch(file["sha256"]):
@@ -351,42 +401,61 @@ def validate_sources(lock):
         if "gzip" in file:
             variants.append((file["gzip"], ".gz"))
         for artifact, extension in variants:
-            if (type(artifact["size"]) is not int or artifact["size"] < 0
-                    or not HASH.fullmatch(artifact["sha256"])):
-                raise Error(f"invalid artifact size or digest: {file['name']}")
-            url = artifact["url"]
-            if base == DEFAULT:
-                expected = (f"https://github.com/asmrsh/{package}/releases/download/v{selected}/"
-                            f"reuse-{file['sha256']}.{kind}{extension}")
-                if url != expected:
-                    raise Error(f"artifact source does not match {package}@{selected}")
-            elif origin(url) != origin(base):
-                raise Error(f"artifact source is outside the configured registry: {file['name']}")
-            elif origin(base)[0] == "file":
-                path = Path(url2pathname(urlsplit(url).path)).resolve()
-                base_path = Path(url2pathname(urlsplit(base).path)).resolve()
-                if not path.is_relative_to(base_path) and not path.is_relative_to(base_path.parent / "assets"):
-                    raise Error(f"artifact source is outside the local registry: {file['name']}")
+            validate_transfer(base, package, selected, artifact, f"reuse-{file['sha256']}.{kind}{extension}")
+        if kind == "o":
+            objects[package, file["sha256"]] = file["size"]
+    packages = set()
+    for bundle in lock.get("bundles", []):
+        package = identity(bundle["package"])
+        selected = identity(lock["versions"][package])
+        members = bundle_members(bundle)
+        if package in packages or any((package, key) not in objects for key in members):
+            raise Error(f"invalid bundle membership for {package}@{selected}")
+        validate_transfer(base, package, selected, bundle, f"reuse-{bundle['sha256']}.pack.gz")
+        if bundle["size"] > BUNDLE_LIMIT or sum(objects[package, key] for key in members) > BUNDLE_LIMIT:
+            raise Error(f"bundle exceeds the size limit for {package}@{selected}")
+        packages.add(package)
 
 def transfer(file):
     return file.get("gzip", file)
 
+def choose_transfers(lock, artifacts):
+    missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
+    individual = set(missing)
+    bundles = []
+    for bundle in lock.get("bundles", []):
+        covered = individual.intersection(bundle["members"])
+        if bundle["size"] < sum(transfer(artifacts[key])["size"] for key in covered):
+            bundles.append(bundle)
+            individual.difference_update(covered)
+    return missing, individual, bundles
+
+
 def describe(lock):
-    missing = {x["sha256"]: transfer(x)["size"] for x in lock["files"]
-               if not cached(x["sha256"], x["size"])}
+    artifacts = {f["sha256"]: f for f in lock["files"]}
+    missing, individual, bundles = choose_transfers(lock, artifacts)
     for file in lock["files"]:
-        status = "fetch" if file["sha256"] in missing else "cached"
+        key = file["sha256"]
+        status = "fetch" if key in individual else ("bundled" if key in missing else "cached")
         print(f"{status:6} {transfer(file)['size']:8} {file['name']}")
-    print(f"{len(missing)} objects, {sum(missing.values())} implementation bytes to download")
+    for bundle in bundles:
+        print(f"bundle {bundle['size']:8} {bundle['package']}")
+    size = sum(transfer(artifacts[key])["size"] for key in individual) + sum(b["size"] for b in bundles)
+    print(f"{len(missing)} objects, {size} implementation bytes to download")
+
+
+def download(wire, name):
+    data = get(wire["url"], wire["size"])
+    if len(data) != wire["size"] or digest(data) != wire["sha256"]:
+        raise Error(f"transfer size or SHA-256 mismatch for {name}")
+    return data
+
 
 def fetch(file):
     key, size = file["sha256"], file["size"]
     path = cache_path(key)
     if not cached(key, size):
-        wire = transfer(file)
-        data = get(wire["url"], wire["size"])
-        if len(data) != wire["size"] or digest(data) != wire["sha256"]:
-            raise Error(f"transfer size or SHA-256 mismatch for {file['name']}")
+        data = download(transfer(file), file["name"])
         if "gzip" in file:
             with gzip.GzipFile(fileobj=BytesIO(data)) as packed:
                 data = packed.read(size + 1)
@@ -395,15 +464,37 @@ def fetch(file):
         atomic(path, data)
     return path
 
+def fetch_bundle(bundle, artifacts):
+    label = f"{bundle['package']} bundle"
+    data = download(bundle, label)
+    unpacked = []
+    with gzip.GzipFile(fileobj=BytesIO(data)) as packed:
+        for key in bundle["members"]:
+            size = artifacts[key]["size"]
+            member = packed.read(size)
+            if len(member) != size or digest(member) != key:
+                raise Error(f"implementation size or SHA-256 mismatch in {label}")
+            unpacked.append((key, member))
+        if packed.read(1):
+            raise Error(f"unexpected trailing implementation bytes in {label}")
+    for key, member in unpacked:
+        if not cached(key, len(member)):
+            atomic(cache_path(key), member)
+
+
 def install(lock):
     validate_sources(lock)
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
+    _, individual, bundles = choose_transfers(lock, artifacts)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        paths = dict(zip(artifacts, pool.map(fetch, artifacts.values())))
+        jobs = [pool.submit(fetch_bundle, bundle, artifacts) for bundle in bundles]
+        jobs.extend(pool.submit(fetch, artifacts[key]) for key in sorted(individual))
+        for job in jobs:
+            job.result()
     for file in lock["files"]:
-        source = paths[file["sha256"]]
+        source = cache_path(file["sha256"])
         if file["kind"] == "o":
             archive_inputs[file["sha256"]] = source
         elif file["kind"] == "inc":

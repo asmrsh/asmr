@@ -139,7 +139,12 @@ sizes and available GAS signatures or published register contracts in JSON. The 
 objects before downloading; objects with an identical SHA-256 share a machine-wide
 cache. A publisher can add a smaller gzip transfer variant with
 `publish-reuse.py --compress`. ASMR verifies both the transfer and the exact
-decoded object. A legacy release with no sparse index entry produces an explicit error for
+decoded object. With `--bundle` or `bundle = true` under `[reuse]`, the
+publisher can offer one gzip transfer for a set of objects. ASMR uses it only when the closure contains
+every member and it costs less than fetching the remaining objects separately.
+It verifies the bundle and each unpacked object against their SHA-256 digests.
+Standalone object URLs remain in the lock for clients without bundle support.
+A legacy release with no sparse index entry produces an explicit error for
 that export. Use the existing package-level `asmr add` when you want the whole package.
 
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
