@@ -50,6 +50,11 @@ huge_payload:
     def command(*args):
         return subprocess.check_output([asmr, "reuse", *args], cwd=consumer, env=env, text=True)
     publish("1.0.0", 10 * 1024 * 1024)
+    Handler.requests.clear()
+    api = json.loads(command("api", "huge::huge_leaf@^1"))
+    assert api["export"] == "huge::huge_leaf" and api["kind"] == "function"
+    assert len(Handler.requests) == 2 and all(p.startswith("/index/reuse/") for p in Handler.requests)
+    Handler.requests.clear()
     output = command("add", "huge::huge_leaf@^1")
     lock = json.loads((consumer / "asmr.reuse.lock").read_text())
     assert lock["versions"] == {"huge": "1.0.0"}

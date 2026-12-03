@@ -134,6 +134,18 @@ class Index:
             self.entries[symbol] = json.loads(get(urljoin(self.base, index_file(symbol)), 4 << 20))
         return self.entries[symbol]
 
+    def api(self, spec):
+        entry, rule = parse_spec(spec)
+        package, symbol = entry.split("::")
+        candidates = self.find(symbol).get(package, {})
+        selected = max((v for v in candidates if allows(v, rule)), key=version, default=None)
+        if selected is None:
+            raise Error(f"no published API for {spec}")
+        record = self.object(package, selected, candidates[selected])
+        files = record["files"]
+        kind = ("macro" if files[0]["kind"] == "inc" else "object") if files else "alias"
+        return {"export": entry, "version": selected, "kind": kind, **record}
+
     def object(self, package, selected, key):
         cache_key = (package, selected, key)
         if cache_key not in self.objects:
@@ -280,6 +292,7 @@ def main():
     parser = argparse.ArgumentParser(prog="asmr reuse", description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("find").add_argument("symbol")
+    commands.add_parser("api").add_argument("export")
     for command in ("plan", "add", "remove"):
         commands.add_parser(command).add_argument("exports", nargs="+")
     commands.add_parser("sync").add_argument("--upgrade", action="store_true")
@@ -292,6 +305,9 @@ def main():
     if opts.mode == "find":
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
+        return
+    if opts.mode == "api":
+        print(json.dumps(Index().api(opts.export), indent=2))
         return
     if opts.mode == "scan":
         paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])

@@ -110,6 +110,7 @@ It requires Python 3.11+ and GNU binutils on x86-64 Linux.
 
 ```sh
 asmr reuse find mem_strlen
+asmr reuse api mem::mem_strlen
 asmr reuse plan mem::mem_strlen
 asmr reuse add std::std_print mem::mem_strlen
 asmr reuse add gas-macros::gas_nop5
@@ -126,7 +127,9 @@ selected version within the declared constraints. Specify a range with
 `asmr reuse add 'mem::mem_strlen@^0.3'`. Use `asmr reuse remove package::export` to
 drop a direct request.
 
-The symbol index is fetched one name at a time. The resolver traverses the required
+The symbol index is fetched one name at a time. `asmr reuse api` reads the symbol
+index entry and one versioned API record. It reports direct requirements, object
+sizes and available GAS signatures or published register contracts in JSON. The resolver traverses the required
 objects before downloading; objects with an identical SHA-256 share a machine-wide
 cache. A legacy release with no sparse index entry produces an explicit error for
 that export. Use the existing package-level `asmr add` when you want the whole package.

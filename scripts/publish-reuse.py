@@ -19,6 +19,7 @@ reuse = importlib.util.module_from_spec(spec)
 loader.exec_module(reuse)
 
 MACRO = re.compile(r"^[ \t]*\.macro\s+([\w.]+)[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*", re.M | re.S)
+CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 
 def run(args, cwd):
@@ -40,6 +41,8 @@ class Package:
             for match in MACRO.finditer(header.read_text()):
                 # Prefer the namespaced public include over compatibility copies.
                 self.macros[match[1]] = match[0]
+        api = root / "api.inc"
+        self.contracts = dict(CONTRACT.findall(api.read_text())) if api.is_file() else {}
         self.path = f"{self.name}/{self.version}"
 
     def assemble(self, temp):
@@ -89,7 +92,19 @@ class Package:
 
 def write_export(out, pkg, symbol, files, required):
     required = sorted(set(required))
-    meta = reuse.encode({"files": files, "requires": required})
+    record = {"files": files, "requires": required}
+    if symbol in pkg.macros:
+        record["kind"] = "macro"
+        record["signature"] = pkg.macros[symbol].splitlines()[0].strip().removeprefix(".macro").strip()
+    elif symbol in pkg.exports:
+        section = pkg.elf.sections[pkg.exports[symbol]]
+        record["kind"] = "function" if section[2] & 4 else "data"
+        contract = pkg.contracts.get(symbol)
+        if contract and contract.strip() != "in: none | clobber: none | ret: void":
+            record["declared_contract"] = contract
+    else:
+        record["kind"] = "alias"
+    meta = reuse.encode(record)
     key = reuse.digest(meta)
     base = out / "index" / reuse.SCHEMA
     target = base / "packages" / pkg.path / (key + ".json")

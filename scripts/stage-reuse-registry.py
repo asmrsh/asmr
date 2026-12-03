@@ -32,7 +32,7 @@ def git(repo, *args):
 def stage(repo, version, dest):
     tag = f"v{version}"
     paths = git(repo, "ls-tree", "-rz", "--name-only", tag, "--",
-                "asmr.toml", "asmr.lock", "include", "src").decode().split("\0")
+                "asmr.toml", "asmr.lock", "api.inc", "include", "src").decode().split("\0")
     dest.mkdir(parents=True)
     for name in filter(None, paths):
         path = dest / name
