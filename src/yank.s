@@ -8,6 +8,7 @@
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
 .include "toml/toml.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 yk_flag_undo:     .asciz "--undo"
@@ -216,12 +217,7 @@ asmr_cmd_yank:
     call  std_read_file
     testq %rax, %rax
     jle   .Lyk_err_toml
-    leaq  yk_toml_buf(%rip), %rdi
-    leaq  yk_sec_pkg(%rip), %rsi
-    leaq  yk_key_name(%rip), %rdx
-    leaq  yk_pkg(%rip), %rcx
-    movq  $128, %r8
-    call  toml_get
+    read_toml yk_toml_buf, yk_sec_pkg, yk_key_name, yk_pkg, 128
     testl %eax, %eax
     jz    .Lyk_err_toml
 
@@ -238,12 +234,7 @@ asmr_cmd_yank:
     leaq  yk_url(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  yk_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  yk_shard(%rip), %rsi
-    call  std_strcpy
+    append_str yk_slash, yk_shard
 
     leaq  yk_url(%rip), %rdi
     call  asmr_http_get
@@ -252,15 +243,8 @@ asmr_cmd_yank:
     movq  %rax, %r15           # http body len
 
     # Build version needle: "vers":"<yk_ver>"
-    leaq  yk_needle(%rip), %rdi
-    leaq  yk_needle_a(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  yk_ver(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  yk_needle_b(%rip), %rsi
-    call  std_strcpy
+    copy_str yk_needle, yk_needle_a
+    append_str yk_ver, yk_needle_b
 
     # Transform NDJSON line-by-line into yk_out_buf
     leaq  asmr_http_buf(%rip), %r12
@@ -314,9 +298,7 @@ asmr_cmd_yank:
     movq  %r12, %rsi
     movq  %r14, %rdx
     call  yk_copy_range
-    movq  %rax, %rdi
-    leaq  yk_yank_true(%rip), %rsi
-    call  std_strcpy
+    append_str yk_yank_true
     movq  %rax, %rdi
     leaq  14(%r14), %rsi
     movq  %rbx, %rdx
@@ -337,9 +319,7 @@ asmr_cmd_yank:
     movq  %r12, %rsi
     movq  %r14, %rdx
     call  yk_copy_range
-    movq  %rax, %rdi
-    leaq  yk_ins_true(%rip), %rsi
-    call  std_strcpy
+    append_str yk_ins_true
     movq  %rax, %rbp
     jmp   .Lyk_emit_nl
 
@@ -357,9 +337,7 @@ asmr_cmd_yank:
     movq  %r12, %rsi
     movq  %r14, %rdx
     call  yk_copy_range
-    movq  %rax, %rdi
-    leaq  yk_yank_false(%rip), %rsi
-    call  std_strcpy
+    append_str yk_yank_false
     movq  %rax, %rdi
     leaq  13(%r14), %rsi
     movq  %rbx, %rdx

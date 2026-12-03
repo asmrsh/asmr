@@ -8,6 +8,7 @@
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
 .include "json/json.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 tls_slash:         .asciz "/"
@@ -169,14 +170,10 @@ tls_is_safe_name:
     cmpb  $0, (%r12)
     je    .Lisn_no
     movq  %r12, %rdi
-    leaq  tls_dot(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_dot
     jnz   .Lisn_no
     movq  %r12, %rdi
-    leaq  tls_dotdot(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_dotdot
     jnz   .Lisn_no
     movq  %r12, %rcx
 .Lisn_scan:
@@ -205,12 +202,7 @@ tls_bin_path:
     movq  %r12, %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_local_bin(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_slash(%rip), %rsi
-    call  std_strcpy
+    append_str tls_local_bin, tls_slash
     movq  %rax, %rdi
     movq  %r13, %rsi
     call  std_strcpy
@@ -228,12 +220,7 @@ tls_meta_path:
     movq  %r12, %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_meta_sub(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_slash(%rip), %rsi
-    call  std_strcpy
+    append_str tls_meta_sub, tls_slash
     movq  %rax, %rdi
     movq  %r13, %rsi
     call  std_strcpy
@@ -292,9 +279,7 @@ tls_write_installed_ver:
     leaq  tls_meta_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_meta_sub(%rip), %rsi
-    call  std_strcpy
+    append_str tls_meta_sub
     leaq  tls_meta_buf(%rip), %rdi
     call  std_mkdir_p
 
@@ -305,9 +290,7 @@ tls_write_installed_ver:
     leaq  tls_msg_buf(%rip), %rdi
     movq  %r13, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_nl(%rip), %rsi
-    call  std_strcpy
+    append_str tls_nl
     leaq  tls_msg_buf(%rip), %rdi
     call  std_strlen
     movq  %rax, %rdx
@@ -332,9 +315,7 @@ asmr_fetch_bin_tool_ver:
     jz    .Lfbtv_nf
 
     leaq  asmr_pkg_kind(%rip), %rdi
-    leaq  tls_val_bin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_val_bin
     jz    .Lfbtv_not_bin
 
     call  asmr_ensure_cas_extracted
@@ -344,9 +325,7 @@ asmr_fetch_bin_tool_ver:
     movq  %r13, %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_slash(%rip), %rsi
-    call  std_strcpy
+    append_str tls_slash
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -389,9 +368,7 @@ tls_install_binary:
     leaq  tls_dst_path(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_local_bin(%rip), %rsi
-    call  std_strcpy
+    append_str tls_local_bin
     leaq  tls_dst_path(%rip), %rdi
     call  std_mkdir_p
 
@@ -401,12 +378,8 @@ tls_install_binary:
     call  tls_bin_path
 
     # tls_tmp_path = <dst>.new
-    leaq  tls_tmp_path(%rip), %rdi
-    leaq  tls_dst_path(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_dot_new(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_tmp_path, tls_dst_path
+    append_str tls_dot_new
 
     movq  %r13, %rdi
     leaq  tls_tmp_path(%rip), %rsi
@@ -529,24 +502,9 @@ asmr_cmd_install:
     jnz   .Lci_fail
 
     # Print "Installed <tool> v<vers> -> <dst>"
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_inst_ok1(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_pkg_buf(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_inst_ok2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_inst_ok3(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_dst_path(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_inst_ok1
+    append_str tls_pkg_buf, tls_inst_ok2, asmr_pkg_vers, tls_inst_ok3
+    append_str tls_dst_path
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -588,9 +546,7 @@ tls_update_self:
     jz    .Lus_fail
 
     leaq  asmr_pkg_vers(%rip), %rdi
-    leaq  asmr_version_str(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str asmr_version_str
     jz    .Lus_diff
     testq %r12, %r12
     jnz   .Lus_current
@@ -605,18 +561,8 @@ tls_update_self:
     xorl  %eax, %eax
     jmp   .Lus_ret
 .Lus_print_current:
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_pkg_asmr(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_cur1(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_version_str(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_cur2(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_pkg_asmr
+    append_str tls_upd_cur1, asmr_version_str, tls_upd_cur2
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -625,24 +571,9 @@ tls_update_self:
 .Lus_diff:
     testq %r12, %r12
     jz    .Lus_do
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_pkg_asmr(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_avail1(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_version_str(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_arrow(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_rparen(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_pkg_asmr
+    append_str tls_upd_avail1, asmr_version_str, tls_upd_arrow, asmr_pkg_vers
+    append_str tls_rparen
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -654,15 +585,8 @@ tls_update_self:
     js    .Lus_fail
 
     # src = <asmr_pkg_extdir>/asmr
-    leaq  tls_src_path(%rip), %rdi
-    leaq  asmr_pkg_extdir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_pkg_asmr(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_src_path, asmr_pkg_extdir
+    append_str tls_slash, tls_pkg_asmr
 
     leaq  tls_src_path(%rip), %rdi
     call  std_file_exists
@@ -681,12 +605,8 @@ tls_update_self:
     movb  $0, (%rcx,%rax,1)
 
     # tmp = <self_exe>.new
-    leaq  tls_tmp_path(%rip), %rdi
-    leaq  tls_dst_path(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_dot_new(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_tmp_path, tls_dst_path
+    append_str tls_dot_new
 
     leaq  tls_src_path(%rip), %rdi
     leaq  tls_tmp_path(%rip), %rsi
@@ -710,18 +630,8 @@ tls_update_self:
     leaq  tls_tmp_path(%rip), %rdi
     syscall
 
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_upd_ok1(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_pkg_asmr(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_ok2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_upd_ok1
+    append_str tls_pkg_asmr, tls_upd_ok2, asmr_pkg_vers
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -764,9 +674,7 @@ tls_update_tool:
     jz    .Lut_nf
 
     leaq  asmr_pkg_kind(%rip), %rdi
-    leaq  tls_val_bin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_val_bin
     jz    .Lut_not_bin
 
     # Check if already installed at this version
@@ -786,9 +694,7 @@ tls_update_tool:
     jz    .Lut_needs_upd
 
     leaq  tls_cur_ver(%rip), %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str asmr_pkg_vers
     jz    .Lut_needs_upd
     testq %r14, %r14
     jnz   .Lut_current
@@ -805,15 +711,7 @@ tls_update_tool:
     leaq  tls_msg_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_cur1(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_cur2(%rip), %rsi
-    call  std_strcpy
+    append_str tls_upd_cur1, asmr_pkg_vers, tls_upd_cur2
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -826,24 +724,12 @@ tls_update_tool:
     leaq  tls_msg_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_avail1(%rip), %rsi
-    call  std_strcpy
+    append_str tls_upd_avail1
     cmpb  $0, tls_cur_ver(%rip)
     je    .Lut_chk_nocur
-    movq  %rax, %rdi
-    leaq  tls_cur_ver(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_arrow(%rip), %rsi
-    call  std_strcpy
+    append_str tls_cur_ver, tls_upd_arrow
 .Lut_chk_nocur:
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_rparen(%rip), %rsi
-    call  std_strcpy
+    append_str asmr_pkg_vers, tls_rparen
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -854,12 +740,8 @@ tls_update_tool:
     testq %rax, %rax
     js    .Lut_fail
 
-    leaq  tls_src_path(%rip), %rdi
-    leaq  asmr_pkg_extdir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_slash(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_src_path, asmr_pkg_extdir
+    append_str tls_slash
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -875,24 +757,11 @@ tls_update_tool:
     testq %rax, %rax
     jnz   .Lut_fail
 
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_upd_ok1(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_upd_ok1
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_upd_ok2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_inst_ok3(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_dst_path(%rip), %rsi
-    call  std_strcpy
+    append_str tls_upd_ok2, asmr_pkg_vers, tls_inst_ok3, tls_dst_path
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -919,9 +788,7 @@ tls_update_tool:
     movq  $1, %rax
     jmp   .Lut_ret
 .Lut_fail:
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_err_upd_tool(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_err_upd_tool
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -952,9 +819,7 @@ tls_add_discovered_tool:
     jz    .Ladt_ret
 
     movq  %r12, %rdi
-    leaq  tls_pkg_asmr(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_pkg_asmr
     jnz   .Ladt_ret
 
     # Check binary actually exists in ~/.local/bin/<name>
@@ -1016,9 +881,7 @@ tls_discover_installed_tools:
     leaq  tls_meta_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_meta_sub(%rip), %rsi
-    call  std_strcpy
+    append_str tls_meta_sub
 
     movq  $STD_SYS_OPEN, %rax
     leaq  tls_meta_buf(%rip), %rdi
@@ -1059,9 +922,7 @@ tls_discover_installed_tools:
     leaq  tls_tmp_path(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_search_path(%rip), %rsi
-    call  std_strcpy
+    append_str tls_search_path
 
     leaq  tls_tmp_path(%rip), %rdi
     call  asmr_http_get
@@ -1099,9 +960,7 @@ tls_discover_installed_tools:
     jz    .Ldit_adv
 
     leaq  tls_j_kind_buf(%rip), %rdi
-    leaq  tls_val_bin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_val_bin
     jz    .Ldit_adv
 
     movb  $0, tls_j_name_buf(%rip)
@@ -1305,14 +1164,10 @@ asmr_cmd_update:
     cmpb  $0, tls_pkg_buf(%rip)
     je    .Lcu_do_self
     leaq  tls_pkg_buf(%rip), %rdi
-    leaq  tls_pkg_self(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_pkg_self
     jnz   .Lcu_do_self
     leaq  tls_pkg_buf(%rip), %rdi
-    leaq  tls_pkg_asmr(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tls_pkg_asmr
     jnz   .Lcu_do_self
 
     # Specific tool update
@@ -1402,21 +1257,11 @@ asmr_cmd_uninstall:
     leaq  tls_meta_buf(%rip), %rdi
     syscall
 
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_uninst_ok1(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_uninst_ok1
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_uninst_ok2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_dst_path(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_rparen(%rip), %rsi
-    call  std_strcpy
+    append_str tls_uninst_ok2, tls_dst_path, tls_rparen
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     jmp   .Lun_next
@@ -1427,9 +1272,7 @@ asmr_cmd_uninstall:
     movq  $1, %r15
     jmp   .Lun_next
 .Lun_not_inst:
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_err_not_inst1(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_err_not_inst1
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -1438,12 +1281,8 @@ asmr_cmd_uninstall:
     movq  $1, %r15
     jmp   .Lun_next
 .Lun_unlink_err:
-    leaq  tls_msg_buf(%rip), %rdi
-    leaq  tls_err_unlink(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tls_dst_path(%rip), %rsi
-    call  std_strcpy
+    copy_str tls_msg_buf, tls_err_unlink
+    append_str tls_dst_path
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_err
     movq  $1, %r15

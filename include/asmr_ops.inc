@@ -1,0 +1,61 @@
+.ifndef ASMR_OPS_INC
+.equ ASMR_OPS_INC, 1
+
+# Copy into a static buffer. %rax points to the terminating NUL.
+.macro copy_str dst, src
+    leaq  \dst(%rip), %rdi
+    leaq  \src(%rip), %rsi
+    call  std_strcpy
+.endm
+
+# Append static strings in order at the cursor in %rax.
+.macro append_str sources:vararg
+    .irp src, \sources
+        movq  %rax, %rdi
+        leaq  \src(%rip), %rsi
+        call  std_strcpy
+    .endr
+.endm
+
+# Compare the string in %rdi with a static string. ZF means no match.
+.macro test_str src
+    leaq  \src(%rip), %rsi
+    call  std_streq
+    testl %eax, %eax
+.endm
+
+.macro print_str sources:vararg
+    .irp src, \sources
+        leaq  \src(%rip), %rdi
+        call  std_print
+    .endr
+.endm
+
+# Add static argument pointers to argv[slot++] using %rax as scratch.
+.macro argv_append argv, slot, sources:vararg
+    .irp src, \sources
+        leaq  \src(%rip), %rax
+        movq  %rax, (\argv,\slot,8)
+        incq  \slot
+    .endr
+.endm
+
+# Read a field from a static TOML buffer into a named output buffer.
+.macro read_toml doc, section, key, out, capacity
+    leaq  \doc(%rip), %rdi
+    leaq  \section(%rip), %rsi
+    leaq  \key(%rip), %rdx
+    leaq  \out(%rip), %rcx
+    movq  $\capacity, %r8
+    call  toml_get
+.endm
+
+# Run a tool with argv at %rsp and ASMR's inherited environment.
+.macro spawn_stack_argv tool
+    leaq  \tool(%rip), %rdi
+    movq  %rsp, %rsi
+    movq  asmr_g_envp(%rip), %rdx
+    call  std_spawn_wait
+.endm
+
+.endif

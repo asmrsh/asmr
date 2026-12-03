@@ -9,6 +9,7 @@
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
 .include "toml/toml.inc"
+.include "include/asmr_ops.inc"
 
 .equ TB_SYS_ACCESS,        21
 .equ TB_SYS_CLOCK_GETTIME, 228
@@ -123,12 +124,10 @@ tb_test_failure:
     pushq %r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    leaq  tb_str_fail(%rip), %rdi
-    call  std_print
+    print_str tb_str_fail
     movq  %r12, %rdi
     call  std_print
-    leaq  tb_str_exit(%rip), %rdi
-    call  std_print
+    print_str tb_str_exit
     movq  %r13, %rdi
     call  tb_print_u64
     leaq  tb_str_exit_end(%rip), %rdi
@@ -235,19 +234,9 @@ tb_load_manifest:
     testq %rax, %rax
     jle   .Ltlm_done
 
-    leaq  tb_toml_buf(%rip), %rdi
-    leaq  tb_pkg_sec(%rip), %rsi
-    leaq  tb_key_name(%rip), %rdx
-    leaq  tb_pkg_name(%rip), %rcx
-    movq  $128, %r8
-    call  toml_get
+    read_toml tb_toml_buf, tb_pkg_sec, tb_key_name, tb_pkg_name, 128
 
-    leaq  tb_toml_buf(%rip), %rdi
-    leaq  tb_pkg_sec(%rip), %rsi
-    leaq  tb_key_kind(%rip), %rdx
-    leaq  tb_pkg_kind(%rip), %rcx
-    movq  $32, %r8
-    call  toml_get
+    read_toml tb_toml_buf, tb_pkg_sec, tb_key_kind, tb_pkg_kind, 32
 .Ltlm_done:
     popq  %r12
     ret
@@ -292,10 +281,7 @@ tb_compile_and_link_s:
     movq  %rax, 56(%rsp)
     movq  $0, 64(%rsp)
 
-    leaq  tb_bin_as(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv tb_bin_as
     testq %rax, %rax
     jnz   .Ltcal_done
 
@@ -303,12 +289,7 @@ tb_compile_and_link_s:
     leaq  tb_ld_argv(%rip), %r14
     xorq  %r15, %r15            # argc_ld
 
-    leaq  tb_bin_ld(%rip), %rax
-    movq  %rax, (%r14,%r15,8)
-    incq  %r15
-    leaq  tb_obj_path(%rip), %rax
-    movq  %rax, (%r14,%r15,8)
-    incq  %r15
+    argv_append %r14, %r15, tb_bin_ld, tb_obj_path
 
     # If kind == "lib", include build/lib<name>.a
     leaq  tb_pkg_kind(%rip), %rdi
@@ -330,9 +311,7 @@ tb_compile_and_link_s:
     call  tb_access_ok
     testq %rax, %rax
     jz    .Ltcal_deps
-    leaq  tb_own_lib(%rip), %rax
-    movq  %rax, (%r14,%r15,8)
-    incq  %r15
+    argv_append %r14, %r15, tb_own_lib
 
 .Ltcal_deps:
     # Scan .asmr/lib/ for *.a
@@ -403,9 +382,7 @@ tb_compile_and_link_s:
     jmp   .Ltcal_dloop
 
 .Ltcal_link:
-    leaq  tb_arg_o(%rip), %rax
-    movq  %rax, (%r14,%r15,8)
-    incq  %r15
+    argv_append %r14, %r15, tb_arg_o
     movq  %r13, (%r14,%r15,8)
     incq  %r15
     movq  $0, (%r14,%r15,8)
@@ -463,10 +440,7 @@ asmr_cmd_test:
     movq  %rax, 16(%rsp)
     movq  $0, 24(%rsp)
 
-    leaq  tb_bin_env(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv tb_bin_env
     testq %rax, %rax
     jnz   .Ltct_sh_fail
     incq  32(%rsp)
@@ -550,10 +524,7 @@ asmr_cmd_test:
     leaq  tb_bin_path(%rip), %rax
     movq  %rax, 0(%rsp)
     movq  $0, 8(%rsp)
-    leaq  tb_bin_path(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv tb_bin_path
     testq %rax, %rax
     jnz   .Ltct_one_fail
 
@@ -590,20 +561,16 @@ asmr_cmd_test:
     divq  %rcx
     movq  %rax, %r14            # total_ms
 
-    leaq  tb_str_sum_1(%rip), %rdi
-    call  std_print
+    print_str tb_str_sum_1
     movq  32(%rsp), %rdi        # passed
     call  tb_print_u64
-    leaq  tb_str_sum_2(%rip), %rdi
-    call  std_print
+    print_str tb_str_sum_2
     movq  40(%rsp), %rdi        # failed
     call  tb_print_u64
-    leaq  tb_str_sum_3(%rip), %rdi
-    call  std_print
+    print_str tb_str_sum_3
     movq  %r14, %rdi
     call  tb_print_u64
-    leaq  tb_str_ms_end(%rip), %rdi
-    call  std_print
+    print_str tb_str_ms_end
 
     xorq  %rax, %rax
     cmpq  $0, 40(%rsp)
@@ -749,16 +716,13 @@ tb_bench_one:
 .Ltbo_metrics:
     movq  %r12, %rdi
     call  std_print
-    leaq  tb_str_lparen(%rip), %rdi
-    call  std_print
+    print_str tb_str_lparen
     movq  %r13, %rdi
     call  tb_print_u64
-    leaq  tb_str_b_iters(%rip), %rdi
-    call  std_print
+    print_str tb_str_b_iters
 
     # min_us = min_ns / 1000
-    leaq  tb_str_b_min(%rip), %rdi
-    call  std_print
+    print_str tb_str_b_min
     movq  24(%rsp), %rax
     xorq  %rdx, %rdx
     movq  $1000, %rcx
@@ -767,8 +731,7 @@ tb_bench_one:
     call  tb_print_u64
 
     # avg_us = (sum_ns / iters) / 1000
-    leaq  tb_str_b_avg(%rip), %rdi
-    call  std_print
+    print_str tb_str_b_avg
     movq  40(%rsp), %rax
     xorq  %rdx, %rdx
     divq  %r13
@@ -779,8 +742,7 @@ tb_bench_one:
     call  tb_print_u64
 
     # max_us = max_ns / 1000
-    leaq  tb_str_b_max(%rip), %rdi
-    call  std_print
+    print_str tb_str_b_max
     movq  32(%rsp), %rax
     xorq  %rdx, %rdx
     movq  $1000, %rcx
@@ -789,16 +751,14 @@ tb_bench_one:
     call  tb_print_u64
 
     # avg_cycles = sum_cyc / iters
-    leaq  tb_str_b_cyc(%rip), %rdi
-    call  std_print
+    print_str tb_str_b_cyc
     movq  48(%rsp), %rax
     xorq  %rdx, %rdx
     divq  %r13
     movq  %rax, %rdi
     call  tb_print_u64
 
-    leaq  tb_str_nl(%rip), %rdi
-    call  std_print
+    print_str tb_str_nl
 
     addq  $88, %rsp
     popq  %r15

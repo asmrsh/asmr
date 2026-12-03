@@ -8,6 +8,7 @@
 .include "clasm/ansi.inc"
 .include "toml/toml.inc"
 .include "json/json.inc"
+.include "include/asmr_ops.inc"
 
 .equ SOLVER_MAX_PKGS, 64
 .equ SOLVER_STR_SZ,   64
@@ -526,12 +527,7 @@ sv_try_lock:
     call  mem_strcpy
 
     # Read version from sv_lock_buf
-    leaq  sv_lock_buf(%rip), %rdi
-    leaq  sv_sec_buf(%rip), %rsi
-    leaq  sv_k_vers(%rip), %rdx
-    leaq  sv_tmp_vers(%rip), %rcx
-    movq  $64, %r8
-    call  toml_get
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_vers, sv_tmp_vers, 64
     testl %eax, %eax
     jz    .Ltl_no
 
@@ -549,21 +545,11 @@ sv_try_lock:
     jz    .Ltl_no
 
     # Read dl & cksum from sv_lock_buf
-    leaq  sv_lock_buf(%rip), %rdi
-    leaq  sv_sec_buf(%rip), %rsi
-    leaq  sv_k_dl(%rip), %rdx
-    leaq  sv_tmp_dl(%rip), %rcx
-    movq  $512, %r8
-    call  toml_get
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_dl, sv_tmp_dl, 512
     testl %eax, %eax
     jz    .Ltl_no
 
-    leaq  sv_lock_buf(%rip), %rdi
-    leaq  sv_sec_buf(%rip), %rsi
-    leaq  sv_k_cksum(%rip), %rdx
-    leaq  sv_tmp_cksum(%rip), %rcx
-    movq  $80, %r8
-    call  toml_get
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, sv_tmp_cksum, 80
     testl %eax, %eax
     jz    .Ltl_no
 
@@ -1140,8 +1126,7 @@ asmr_resolve_and_sync:
     leaq  sv_pkg_names(%rip), %rdi
     addq  %rax, %rdi
     call  std_print
-    leaq  sv_resolved_at(%rip), %rdi
-    call  std_print
+    print_str sv_resolved_at
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rdi
@@ -1154,8 +1139,7 @@ asmr_resolve_and_sync:
 .Lras_versions_end:
     testl %r12d, %r12d
     jz    .Lras_totals
-    leaq  sv_resolved_end(%rip), %rdi
-    call  std_print
+    print_str sv_resolved_end
 .Lras_totals:
     leaq  sv_msg_buf(%rip), %rdi
     leaq  sv_sum_1(%rip), %rsi

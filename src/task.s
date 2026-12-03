@@ -11,6 +11,7 @@
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
 .include "toml/toml.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 tsk_fn_toml:      .asciz "asmr.toml"
@@ -48,16 +49,13 @@ tsk_list_cb:
     movq  %rdi, %r12
     movq  %rsi, %r13
 
-    leaq  tsk_item_a(%rip), %rdi
-    call  std_print
+    print_str tsk_item_a
     movq  %r12, %rdi
     call  std_print
-    leaq  tsk_item_b(%rip), %rdi
-    call  std_print
+    print_str tsk_item_b
     movq  %r13, %rdi
     call  std_print
-    leaq  tsk_nl(%rip), %rdi
-    call  std_print
+    print_str tsk_nl
 
     popq  %r13
     popq  %r12
@@ -100,16 +98,13 @@ tsk_exec:
     movq  %rdx, %r14           # extra_arg_start_idx
 
     # Print "▸ <name>: <cmd>\n"
-    leaq  tsk_run_a(%rip), %rdi
-    call  std_print
+    print_str tsk_run_a
     movq  %r12, %rdi
     call  std_print
-    leaq  tsk_run_b(%rip), %rdi
-    call  std_print
+    print_str tsk_run_b
     movq  %r13, %rdi
     call  std_print
-    leaq  tsk_nl(%rip), %rdi
-    call  std_print
+    print_str tsk_nl
 
     # Copy cmd into tsk_sh_buf
     leaq  tsk_sh_buf(%rip), %rdi
@@ -192,14 +187,10 @@ asmr_cmd_task:
     movq  asmr_g_argv(%rip), %r13
     movq  16(%r13), %r14       # argv[2]
     movq  %r14, %rdi
-    leaq  tsk_flag_list1(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tsk_flag_list1
     jnz   .Ltsk_list
     movq  %r14, %rdi
-    leaq  tsk_flag_list2(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tsk_flag_list2
     jnz   .Ltsk_list
 
     # Look up [tasks].<argv[2]>
@@ -219,8 +210,7 @@ asmr_cmd_task:
     jmp   .Ltsk_ret
 
 .Ltsk_list:
-    leaq  tsk_hdr_list(%rip), %rdi
-    call  std_print
+    print_str tsk_hdr_list
     leaq  tsk_toml_buf(%rip), %rdi
     leaq  tsk_sec_tasks(%rip), %rsi
     leaq  tsk_list_cb(%rip), %rdx

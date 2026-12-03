@@ -6,6 +6,7 @@
 .include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 tgt_flag_target:      .asciz "--target"
@@ -239,159 +240,109 @@ asmr_target_resolve:
 
     # --- x86_64-linux ---
     movq  %r12, %rdi
-    leaq  tgt_s_x86_linux(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_linux
     jnz   .Ltgt_x86_linux
 
     movq  %r12, %rdi
-    leaq  tgt_arch_x86_64(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_arch_x86_64
     jnz   .Ltgt_x86_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_x86_linux_gnu(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_linux_gnu
     jnz   .Ltgt_x86_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_x86_linux_gnu2(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_linux_gnu2
     jnz   .Ltgt_x86_linux
 
     # --- aarch64-linux ---
     movq  %r12, %rdi
-    leaq  tgt_s_a64_linux(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_linux
     jnz   .Ltgt_a64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_arm64_linux(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_arm64_linux
     jnz   .Ltgt_a64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_a64_linux_gnu(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_linux_gnu
     jnz   .Ltgt_a64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_a64_linux_unk(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_linux_unk
     jnz   .Ltgt_a64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_arch_aarch64(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_arch_aarch64
     jnz   .Ltgt_a64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_arm64(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_arm64
     jnz   .Ltgt_a64_linux
 
     # --- riscv64-linux ---
     movq  %r12, %rdi
-    leaq  tgt_s_rv64_linux(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_rv64_linux
     jnz   .Ltgt_rv64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_rv64_linux_gnu(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_rv64_linux_gnu
     jnz   .Ltgt_rv64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_s_rv64_linux_unk(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_rv64_linux_unk
     jnz   .Ltgt_rv64_linux
 
     movq  %r12, %rdi
-    leaq  tgt_arch_riscv64(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_arch_riscv64
     jnz   .Ltgt_rv64_linux
 
     # --- aarch64-macos ---
     movq  %r12, %rdi
-    leaq  tgt_s_a64_macos(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_macos
     jnz   .Ltgt_a64_macos
 
     movq  %r12, %rdi
-    leaq  tgt_s_arm64_macos(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_arm64_macos
     jnz   .Ltgt_a64_macos
 
     movq  %r12, %rdi
-    leaq  tgt_s_a64_darwin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_darwin
     jnz   .Ltgt_a64_macos
 
     # --- x86_64-macos ---
     movq  %r12, %rdi
-    leaq  tgt_s_x86_macos(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_macos
     jnz   .Ltgt_x86_macos
 
     movq  %r12, %rdi
-    leaq  tgt_s_x86_darwin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_darwin
     jnz   .Ltgt_x86_macos
 
     # --- x86_64-windows ---
     movq  %r12, %rdi
-    leaq  tgt_s_x86_windows(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_windows
     jnz   .Ltgt_x86_windows
 
     movq  %r12, %rdi
-    leaq  tgt_s_x86_win_msvc(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_win_msvc
     jnz   .Ltgt_x86_windows
 
     movq  %r12, %rdi
-    leaq  tgt_s_x86_win_mingw(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_x86_win_mingw
     jnz   .Ltgt_x86_windows
 
     # --- aarch64-windows ---
     movq  %r12, %rdi
-    leaq  tgt_s_a64_windows(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_windows
     jnz   .Ltgt_a64_windows
 
     movq  %r12, %rdi
-    leaq  tgt_s_arm64_windows(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_arm64_windows
     jnz   .Ltgt_a64_windows
 
     movq  %r12, %rdi
-    leaq  tgt_s_a64_win_msvc(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str tgt_s_a64_win_msvc
     jnz   .Ltgt_a64_windows
 
     leaq  tgt_err_unknown(%rip), %rdi
@@ -407,15 +358,9 @@ asmr_target_resolve:
     leaq  tgt_s_x86_linux_gnu(%rip), %rcx
     call  tgt_set_names
     movq  $0, asmr_target_is_cross(%rip)
-    leaq  asmr_target_as_bin(%rip), %rdi
-    leaq  tgt_path_as(%rip), %rsi
-    call  std_strcpy
-    leaq  asmr_target_ld_bin(%rip), %rdi
-    leaq  tgt_path_ld(%rip), %rsi
-    call  std_strcpy
-    leaq  asmr_target_ar_bin(%rip), %rdi
-    leaq  tgt_path_ar(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_as_bin, tgt_path_as
+    copy_str asmr_target_ld_bin, tgt_path_ld
+    copy_str asmr_target_ar_bin, tgt_path_ar
     jmp   .Ltgt_paths
 
 .Ltgt_a64_linux:
@@ -449,9 +394,7 @@ asmr_target_resolve:
     call  tgt_pick_tool
     testq %rax, %rax
     jnz   2f
-    leaq  asmr_target_ar_bin(%rip), %rdi
-    leaq  tgt_path_ar(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_ar_bin, tgt_path_ar
 2:
     leaq  tgt_path_qemu_a64(%rip), %rdi
     leaq  tgt_path_qemu_a64_s(%rip), %rsi
@@ -490,9 +433,7 @@ asmr_target_resolve:
     call  tgt_pick_tool
     testq %rax, %rax
     jnz   2f
-    leaq  asmr_target_ar_bin(%rip), %rdi
-    leaq  tgt_path_ar(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_ar_bin, tgt_path_ar
 2:
     leaq  tgt_path_qemu_rv64(%rip), %rdi
     leaq  tgt_path_qemu_rv64_s(%rip), %rsi
@@ -525,9 +466,7 @@ asmr_target_resolve:
     call  tgt_pick_tool
     testq %rax, %rax
     jz    .Ltgt_err_as
-    leaq  asmr_target_ld_bin(%rip), %rdi
-    leaq  tgt_path_clang(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_ld_bin, tgt_path_clang
     leaq  tgt_path_llvm_ar(%rip), %rdi
     leaq  tgt_path_ar(%rip), %rsi
     leaq  asmr_target_ar_bin(%rip), %rdx
@@ -573,87 +512,49 @@ asmr_target_resolve:
 # ---- Compute target-aware src, out, obj, and include paths ----
 .Ltgt_paths:
     # Include dirs: include/<triple>, include/<arch>, .asmr/include/<triple>, .asmr/include/<arch>
-    leaq  asmr_target_inc_t(%rip), %rdi
-    leaq  tgt_str_inc_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_triple(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_inc_t, tgt_str_inc_slash
+    append_str asmr_target_triple
 
-    leaq  asmr_target_inc_a(%rip), %rdi
-    leaq  tgt_str_inc_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_arch(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_inc_a, tgt_str_inc_slash
+    append_str asmr_target_arch
 
-    leaq  asmr_target_dep_inc_t(%rip), %rdi
-    leaq  tgt_str_dep_inc_sl(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_triple(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_dep_inc_t, tgt_str_dep_inc_sl
+    append_str asmr_target_triple
 
-    leaq  asmr_target_dep_inc_a(%rip), %rdi
-    leaq  tgt_str_dep_inc_sl(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_arch(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_dep_inc_a, tgt_str_dep_inc_sl
+    append_str asmr_target_arch
 
     # Source dir: prefer src/<triple> -> src/<arch> -> src
-    leaq  asmr_target_src_dir(%rip), %rdi
-    leaq  tgt_str_src_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_triple(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_src_dir, tgt_str_src_slash
+    append_str asmr_target_triple
     leaq  asmr_target_src_dir(%rip), %rdi
     call  std_file_exists
     testl %eax, %eax
     jnz   .Ltgt_out_dirs
 
-    leaq  asmr_target_src_dir(%rip), %rdi
-    leaq  tgt_str_src_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_arch(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_src_dir, tgt_str_src_slash
+    append_str asmr_target_arch
     leaq  asmr_target_src_dir(%rip), %rdi
     call  std_file_exists
     testl %eax, %eax
     jnz   .Ltgt_out_dirs
 
-    leaq  asmr_target_src_dir(%rip), %rdi
-    leaq  tgt_str_src(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_src_dir, tgt_str_src
 
 .Ltgt_out_dirs:
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Ltgt_out_cross
-    leaq  asmr_target_out_dir(%rip), %rdi
-    leaq  tgt_str_build(%rip), %rsi
-    call  std_strcpy
-    leaq  asmr_target_obj_dir(%rip), %rdi
-    leaq  tgt_str_build_obj(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_out_dir, tgt_str_build
+    copy_str asmr_target_obj_dir, tgt_str_build_obj
     xorq  %rax, %rax
     jmp   .Ltgt_ret
 
 .Ltgt_out_cross:
-    leaq  asmr_target_out_dir(%rip), %rdi
-    leaq  tgt_str_build_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_target_triple(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_out_dir, tgt_str_build_slash
+    append_str asmr_target_triple
 
-    leaq  asmr_target_obj_dir(%rip), %rdi
-    leaq  asmr_target_out_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  tgt_str_slash_obj(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_target_obj_dir, asmr_target_out_dir
+    append_str tgt_str_slash_obj
 
     xorq  %rax, %rax
     jmp   .Ltgt_ret
@@ -682,8 +583,7 @@ asmr_target_doctor:
     pushq %r13
     pushq %r14
     pushq %r15
-    leaq  tgt_doc_cross_hdr(%rip), %rdi
-    call  std_print
+    print_str tgt_doc_cross_hdr
     leaq  tgt_doc_paths(%rip), %r12
     leaq  tgt_doc_paths_end(%rip), %r13
     movq  %r12, %r14
@@ -700,8 +600,7 @@ asmr_target_doctor:
     jz    .Ltgt_doc_tool
     testl %ebx, %ebx
     jz    .Ltgt_doc_print
-    leaq  tgt_doc_comma(%rip), %rdi
-    call  std_print
+    print_str tgt_doc_comma
 .Ltgt_doc_print:
     movl  $1, %ebx
     movq  %r15, %rdi
@@ -711,11 +610,9 @@ asmr_target_doctor:
 .Ltgt_doc_end:
     testl %ebx, %ebx
     jnz   .Ltgt_doc_newline
-    leaq  tgt_doc_none(%rip), %rdi
-    call  std_print
+    print_str tgt_doc_none
 .Ltgt_doc_newline:
-    leaq  tgt_doc_nl(%rip), %rdi
-    call  std_print
+    print_str tgt_doc_nl
     popq  %r15
     popq  %r14
     popq  %r13

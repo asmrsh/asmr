@@ -11,6 +11,7 @@
 .include "sha256/sha256.inc"
 .include "toml/toml.inc"
 .include "json/json.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 fn_manifest:       .asciz "asmr.toml"
@@ -305,41 +306,25 @@ asmr_cmd_init:
     leaq  cmd_path_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_src_dir(%rip), %rsi
-    call  std_strcpy
+    append_str str_slash2, str_src_dir
     leaq  cmd_path_buf(%rip), %rdi
     call  std_mkdir_p
 
     # Write <name>/asmr.toml
-    leaq  cmd_msg_buf(%rip), %rdi
-    leaq  str_toml_p1(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_msg_buf, str_toml_p1
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_toml_p2(%rip), %rsi
-    call  std_strcpy
+    append_str str_toml_p2
     movq  %rax, %rdi
     movq  %r13, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_toml_p3(%rip), %rsi
-    call  std_strcpy
+    append_str str_toml_p3
 
     leaq  cmd_path_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  fn_manifest(%rip), %rsi
-    call  std_strcpy
+    append_str str_slash2, fn_manifest
 
     leaq  cmd_msg_buf(%rip), %rdi
     call  std_strlen
@@ -352,9 +337,7 @@ asmr_cmd_init:
     leaq  cmd_path_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_main_s_path(%rip), %rsi
-    call  std_strcpy
+    append_str str_main_s_path
 
     leaq  str_main_s_body(%rip), %rdi
     call  std_strlen
@@ -367,9 +350,7 @@ asmr_cmd_init:
     leaq  cmd_path_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_gitignore_p(%rip), %rsi
-    call  std_strcpy
+    append_str str_gitignore_p
 
     leaq  str_gitignore_b(%rip), %rdi
     call  std_strlen
@@ -382,23 +363,17 @@ asmr_cmd_init:
     leaq  cmd_path_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_wf_dir_p(%rip), %rsi
-    call  std_strcpy
+    append_str str_wf_dir_p
     leaq  cmd_path_buf(%rip), %rdi
     call  std_mkdir_p
 
     leaq  cmd_path_buf(%rip), %rdi
     movq  %r12, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_wf_ci_p(%rip), %rsi
-    call  std_strcpy
+    append_str str_wf_ci_p
 
     movq  %r13, %rdi
-    leaq  val_lib(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str val_lib
     jnz   .Linit_wf_lib
     leaq  str_wf_ci_bin(%rip), %rsi
     jmp   .Linit_wf_write
@@ -428,15 +403,10 @@ asmr_cmd_init:
     movq  %rax, 40(%rsp)
     movq  $0, 48(%rsp)
 
-    leaq  path_git(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv path_git
     addq  $64, %rsp
 
-    leaq  cmd_msg_buf(%rip), %rdi
-    leaq  str_init_ok(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_msg_buf, str_init_ok
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -477,9 +447,7 @@ asmr_cmd_search:
     leaq  cmd_path_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_search_path(%rip), %rsi
-    call  std_strcpy
+    append_str str_search_path
 
     leaq  cmd_path_buf(%rip), %rdi
     call  asmr_http_get
@@ -551,18 +519,8 @@ asmr_cmd_search:
     jz    .Lsearch_adv
 
 .Lsearch_print:
-    leaq  cmd_j_name(%rip), %rdi
-    call  std_print
-    leaq  str_space(%rip), %rdi
-    call  std_print
-    leaq  cmd_j_vers(%rip), %rdi
-    call  std_print
-    leaq  str_two_sp(%rip), %rdi
-    call  std_print
-    leaq  cmd_j_desc(%rip), %rdi
-    call  std_print
-    leaq  str_nl2(%rip), %rdi
-    call  std_print
+    print_str cmd_j_name, str_space, cmd_j_vers, str_two_sp
+    print_str cmd_j_desc, str_nl2
 
 .Lsearch_adv:
     movq  %r15, %r13
@@ -664,9 +622,7 @@ asmr_cmd_add:
 
     # Enforce lib-only for `asmr add`: reject kind == "bin"
     leaq  asmr_pkg_kind(%rip), %rdi
-    leaq  val_bin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str val_bin
     jnz   .Ladd_is_bin
 
     # Determine version constraint string -> cmd_msg_buf = "<pkg> = \"^<ver>\"\n"
@@ -680,9 +636,7 @@ asmr_cmd_add:
     je    .Ladd_ver_has_caret
     leaq  str_eq_caret(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_add_ver(%rip), %rsi
-    call  std_strcpy
+    append_str cmd_add_ver
     jmp   .Ladd_close_q
 .Ladd_ver_has_caret:
     leaq  str_eq_caret(%rip), %rsi
@@ -695,13 +649,9 @@ asmr_cmd_add:
 .Ladd_use_latest:
     leaq  str_eq_caret(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_vers(%rip), %rsi
-    call  std_strcpy
+    append_str asmr_pkg_vers
 .Ladd_close_q:
-    movq  %rax, %rdi
-    leaq  str_quote_nl(%rip), %rsi
-    call  std_strcpy
+    append_str str_quote_nl
 
     # Read asmr.toml and replace existing `<pkg> = ...` line if present, else append
     leaq  fn_manifest(%rip), %rdi
@@ -793,9 +743,7 @@ asmr_cmd_add:
     call  std_append_file
 
 .Ladd_ok_msg:
-    leaq  cmd_path_buf(%rip), %rdi
-    leaq  str_added_ok(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf, str_added_ok
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -906,10 +854,7 @@ cmd_run_prebuild_asff:
     leaq  str_asff_check(%rip), %rax
     movq  %rax, 8(%rsp)
     movq  $0, 24(%rsp)
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv cmd_path_buf
     addq  $40, %rsp
     ret
 
@@ -948,31 +893,14 @@ asmr_cmd_build:
     jnz   .Lbld_ret
 
     # Read package name & kind via toml
-    leaq  cmd_toml_buf(%rip), %rdi
-    leaq  sec_package(%rip), %rsi
-    leaq  key_name(%rip), %rdx
-    leaq  cmd_name_buf(%rip), %rcx
-    movq  $128, %r8
-    call  toml_get
+    read_toml cmd_toml_buf, sec_package, key_name, cmd_name_buf, 128
 
-    leaq  cmd_kind_buf(%rip), %rdi
-    leaq  val_bin(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_kind_buf, val_bin
 
-    leaq  cmd_toml_buf(%rip), %rdi
-    leaq  sec_package(%rip), %rsi
-    leaq  key_kind(%rip), %rdx
-    leaq  cmd_kind_buf(%rip), %rcx
-    movq  $32, %r8
-    call  toml_get
+    read_toml cmd_toml_buf, sec_package, key_kind, cmd_kind_buf, 32
 
     # A manifest hook replaces the native GAS pipeline for this project.
-    leaq  cmd_toml_buf(%rip), %rdi
-    leaq  sec_build(%rip), %rsi
-    leaq  key_build_script(%rip), %rdx
-    leaq  cmd_build_script(%rip), %rcx
-    movq  $4096, %r8
-    call  toml_get
+    read_toml cmd_toml_buf, sec_build, key_build_script, cmd_build_script, 4096
     testq %rax, %rax
     jnz   .Lbld_script
 
@@ -1056,12 +984,8 @@ asmr_cmd_build:
     jz    .Lbld_entry
 
     # src_path = <src_dir> + "/" + d_name
-    leaq  cmd_path_buf(%rip), %rdi
-    leaq  asmr_target_src_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf, asmr_target_src_dir
+    append_str str_slash2
     movq  %rax, %rdi
     movq  %r15, %rsi
     call  std_strcpy
@@ -1074,15 +998,11 @@ asmr_cmd_build:
     pushq %rdi
     leaq  asmr_target_obj_dir(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
+    append_str str_slash2
     movq  %rax, %rdi
     movq  %r15, %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_ext_o(%rip), %rsi
-    call  std_strcpy
+    append_str str_ext_o
     popq  %rcx             # obj_path
 
     # Incremental check: rebuild iff obj_mtime == 0 OR max(src_mtime, max_inc_mtime) > obj_mtime
@@ -1114,71 +1034,20 @@ asmr_cmd_build:
     #   GNU as: <as> -I include/<triple> -I include/<arch> -I include -I .asmr/include/<triple> -I .asmr/include/<arch> -I .asmr/include <src> -o <obj>
     #   clang:  <clang> -target <triple> -c -I ... <src> -o <obj>
     xorq  %r8, %r8
-    leaq  asmr_target_as_bin(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
+    argv_append %rsp, %r8, asmr_target_as_bin
     cmpq  $0, asmr_target_use_clang_as(%rip)
     je    .Lbld_as_inc
-    leaq  arg_target(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  asmr_target_clang_triple(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_c(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
+    argv_append %rsp, %r8, arg_target, asmr_target_clang_triple, arg_c
 .Lbld_as_inc:
-    leaq  arg_I(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  asmr_target_inc_t(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_I(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  asmr_target_inc_a(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_I(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  str_inc_dir(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_I(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  asmr_target_dep_inc_t(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_I(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  asmr_target_dep_inc_a(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_I(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  str_asmr_inc(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  cmd_path_buf(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
-    leaq  arg_o(%rip), %rax
-    movq  %rax, (%rsp,%r8,8)
-    incq  %r8
+    argv_append %rsp, %r8, arg_I, asmr_target_inc_t, arg_I, asmr_target_inc_a
+    argv_append %rsp, %r8, arg_I, str_inc_dir, arg_I, asmr_target_dep_inc_t
+    argv_append %rsp, %r8, arg_I, asmr_target_dep_inc_a, arg_I, str_asmr_inc
+    argv_append %rsp, %r8, cmd_path_buf, arg_o
     movq  %rcx, (%rsp,%r8,8)
     incq  %r8
     movq  $0, (%rsp,%r8,8)
 
-    leaq  asmr_target_as_bin(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv asmr_target_as_bin
     testq %rax, %rax
     jnz   .Lbld_err_as
 
@@ -1197,26 +1066,15 @@ asmr_cmd_build:
 
     # Check kind == "lib" or "bin"
     leaq  cmd_kind_buf(%rip), %rdi
-    leaq  val_lib(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str val_lib
     jnz   .Lbld_archive
 
     # Target binary: <out_dir>/<name>[.exe]
-    leaq  cmd_path_buf2(%rip), %rdi
-    leaq  asmr_target_out_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_name_buf(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf2, asmr_target_out_dir
+    append_str str_slash2, cmd_name_buf
     cmpq  $2, asmr_target_link_mode(%rip)
     jne   .Lbld_chk_uptodate
-    movq  %rax, %rdi
-    leaq  str_ext_exe(%rip), %rsi
-    call  std_strcpy
+    append_str str_ext_exe
 
 .Lbld_chk_uptodate:
     # Skip linking if incremental and target binary is newer than all objects
@@ -1228,12 +1086,8 @@ asmr_cmd_build:
     jz    .Lbld_do_link
     cmpq  cmd_max_obj_mt(%rip), %rax
     jb    .Lbld_do_link
-    leaq  cmd_msg_buf(%rip), %rdi
-    leaq  str_up_to_date(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_path_buf2(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_msg_buf, str_up_to_date
+    append_str cmd_path_buf2
     leaq  cmd_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax
@@ -1256,58 +1110,23 @@ asmr_cmd_build:
     je    .Lbld_link_win
 
     # Linux ELF link args
-    leaq  arg_nostdlib(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  arg_static(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
+    argv_append %r14, %rcx, arg_nostdlib, arg_static
     cmpq  $0, cmd_is_release(%rip)
     je    .Lbld_no_strip
-    leaq  arg_strip(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
+    argv_append %r14, %rcx, arg_strip
 .Lbld_no_strip:
-    leaq  arg_o(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  cmd_path_buf2(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
+    argv_append %r14, %rcx, arg_o, cmd_path_buf2
     jmp   .Lbld_link_objs
 
 .Lbld_link_macos:
-    leaq  arg_target(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  asmr_target_clang_triple(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  arg_o(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  cmd_path_buf2(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
+    argv_append %r14, %rcx, arg_target, asmr_target_clang_triple, arg_o, cmd_path_buf2
     jmp   .Lbld_link_objs
 
 .Lbld_link_win:
-    leaq  cmd_path_buf3(%rip), %rdi
-    leaq  arg_win_out_pfx(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_path_buf2(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf3, arg_win_out_pfx
+    append_str cmd_path_buf2
 
-    leaq  arg_win_entry(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  arg_win_subsys(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
-    leaq  cmd_path_buf3(%rip), %rax
-    movq  %rax, (%r14,%rcx,8)
-    incq  %rcx
+    argv_append %r14, %rcx, arg_win_entry, arg_win_subsys, cmd_path_buf3
 
 .Lbld_link_objs:
     xorq  %rbx, %rbx
@@ -1415,12 +1234,8 @@ asmr_cmd_build:
     testq %rax, %rax
     jnz   .Lbld_err_ld
 
-    leaq  cmd_msg_buf(%rip), %rdi
-    leaq  str_built_bin(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_path_buf2(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_msg_buf, str_built_bin
+    append_str cmd_path_buf2
     leaq  cmd_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax
@@ -1428,18 +1243,8 @@ asmr_cmd_build:
 
 .Lbld_archive:
     # Archive static lib: <ar> rcs <out_dir>/lib<name>.a <objs...>
-    leaq  cmd_path_buf2(%rip), %rdi
-    leaq  asmr_target_out_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_lib_pfx(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_name_buf(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_ext_a(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf2, asmr_target_out_dir
+    append_str str_lib_pfx, cmd_name_buf, str_ext_a
 
     leaq  cmd_argv_buf(%rip), %r14
     leaq  asmr_target_ar_bin(%rip), %rax
@@ -1471,12 +1276,8 @@ asmr_cmd_build:
     testq %rax, %rax
     jnz   .Lbld_err_ld
 
-    leaq  cmd_msg_buf(%rip), %rdi
-    leaq  str_built_lib(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_path_buf2(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_msg_buf, str_built_lib
+    append_str cmd_path_buf2
     leaq  cmd_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax
@@ -1496,9 +1297,7 @@ asmr_cmd_build:
     cmpq  $0, cmd_have_headers(%rip)
     je    .Lbld_nosrc
     leaq  cmd_kind_buf(%rip), %rdi
-    leaq  val_lib(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str val_lib
     jz    .Lbld_nosrc
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Lbld_header_ok
@@ -1542,9 +1341,7 @@ asmr_cmd_build:
 
     movq  asmr_g_argv(%rip), %r12
     movq  8(%r12), %rdi
-    leaq  cmd_build_word(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str cmd_build_word
     jz    .Lbld_script_nested
 
     # For an explicit build, forward the arguments and preserve the script's
@@ -1570,15 +1367,8 @@ asmr_cmd_build:
     testq %rax, %rax
     jnz   .Lbld_ret
 
-    leaq  cmd_path_buf2(%rip), %rdi
-    leaq  asmr_target_out_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  cmd_name_buf(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf2, asmr_target_out_dir
+    append_str str_slash2, cmd_name_buf
     xorq  %rax, %rax
     jmp   .Lbld_ret
 
@@ -1614,9 +1404,7 @@ asmr_cmd_run:
 
     # Reject if current project is kind="lib"
     leaq  cmd_kind_buf(%rip), %rdi
-    leaq  val_lib(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str val_lib
     jnz   .Lrun_is_lib
 
     leaq  cmd_argv_buf(%rip), %r12
@@ -1654,19 +1442,13 @@ asmr_cmd_run:
     pushq %r9
     pushq %rax
     movq  %rax, %rdi
-    leaq  flag_target(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str flag_target
     jnz   .Lrun_skip_opt
     movq  (%rsp), %rdi
-    leaq  flag_release(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str flag_release
     jnz   .Lrun_skip_one
     movq  (%rsp), %rdi
-    leaq  flag_no_check(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str flag_no_check
     jnz   .Lrun_skip_one
     popq  %rax
     popq  %r9
@@ -1731,21 +1513,15 @@ cmd_fetch_bin_tool:
     jz    .Lcfbt_nf
 
     leaq  asmr_pkg_kind(%rip), %rdi
-    leaq  val_bin(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str val_bin
     jz    .Lcfbt_not_bin
 
     call  asmr_ensure_cas_extracted
     testq %rax, %rax
     jl    .Lcfbt_fail
 
-    leaq  cmd_path_buf(%rip), %rdi
-    leaq  asmr_pkg_extdir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash2(%rip), %rsi
-    call  std_strcpy
+    copy_str cmd_path_buf, asmr_pkg_extdir
+    append_str str_slash2
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -1869,12 +1645,7 @@ asmr_cmd_doctor:
     pushq %rbx
     pushq %r12
     pushq %r13
-    leaq  str_doc_hdr(%rip), %rdi
-    call  std_print
-    leaq  asmr_version_str(%rip), %rdi
-    call  std_print
-    leaq  str_doc_native(%rip), %rdi
-    call  std_print
+    print_str str_doc_hdr, asmr_version_str, str_doc_native
 
     leaq  doc_native_paths(%rip), %rbx
     movq  %rbx, %r12
@@ -1887,29 +1658,24 @@ asmr_cmd_doctor:
     call  std_file_exists
     testl %eax, %eax
     jnz   .Ldoctor_next
-    leaq  str_doc_missing(%rip), %rdi
-    call  std_print
+    print_str str_doc_missing
 .Ldoctor_next:
     addq  $4, %r12
     leaq  doc_native_paths_end(%rip), %rax
     cmpq  %rax, %r12
     jae   .Ldoctor_cross
-    leaq  str_doc_comma(%rip), %rdi
-    call  std_print
+    print_str str_doc_comma
     jmp   .Ldoctor_tool
 
 .Ldoctor_cross:
-    leaq  str_nl2(%rip), %rdi
-    call  std_print
+    print_str str_nl2
     call  asmr_target_doctor
 
     # Probe live registry config.json.
     leaq  cmd_path_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_cfg_path(%rip), %rsi
-    call  std_strcpy
+    append_str str_cfg_path
     leaq  cmd_path_buf(%rip), %rdi
     call  asmr_http_get
     xorl  %ebx, %ebx
@@ -1922,8 +1688,7 @@ asmr_cmd_doctor:
     call  std_print
     movq  asmr_g_index(%rip), %rdi
     call  std_print
-    leaq  str_nl2(%rip), %rdi
-    call  std_print
+    print_str str_nl2
     movl  %ebx, %eax
     popq  %r13
     popq  %r12
@@ -1941,18 +1706,11 @@ asmr_cmd_self_test:
     leaq  cmd_hex_buf(%rip), %rdx
     call  sha256_hex
     leaq  cmd_hex_buf(%rip), %rdi
-    leaq  st_exp_sha(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str st_exp_sha
     jz    .Lst_fail
 
     # 2. toml
-    leaq  st_toml(%rip), %rdi
-    leaq  sec_package(%rip), %rsi
-    leaq  key_name(%rip), %rdx
-    leaq  cmd_name_buf(%rip), %rcx
-    movq  $128, %r8
-    call  toml_get
+    read_toml st_toml, sec_package, key_name, cmd_name_buf, 128
     testl %eax, %eax
     jz    .Lst_fail
     leaq  cmd_name_buf(%rip), %rdi
@@ -1973,9 +1731,7 @@ asmr_cmd_self_test:
     testl %eax, %eax
     jz    .Lst_fail
     leaq  cmd_j_vers(%rip), %rdi
-    leaq  asmr_version_str(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str asmr_version_str
     jz    .Lst_fail
 
     leaq  st_ok(%rip), %rdi

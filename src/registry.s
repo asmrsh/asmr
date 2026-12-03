@@ -7,6 +7,7 @@
 .include "std/proc.inc"
 .include "sha256/sha256.inc"
 .include "json/json.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 path_curl:       .asciz "/usr/bin/curl"
@@ -304,12 +305,7 @@ asmr_fetch_version_meta:
     leaq  reg_url_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  reg_shard_buf(%rip), %rsi
-    call  std_strcpy
+    append_str str_slash, reg_shard_buf
 
     leaq  reg_url_buf(%rip), %rdi
     call  asmr_http_get
@@ -479,19 +475,10 @@ asmr_ensure_cas_extracted:
     leaq  reg_cas_dir(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_cache_cas(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  asmr_pkg_cksum(%rip), %rsi
-    call  std_strcpy
+    append_str str_cache_cas, asmr_pkg_cksum
 
-    leaq  asmr_pkg_extdir(%rip), %rdi
-    leaq  reg_cas_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_extracted(%rip), %rsi
-    call  std_strcpy
+    copy_str asmr_pkg_extdir, reg_cas_dir
+    append_str str_extracted
 
     leaq  asmr_pkg_extdir(%rip), %rdi
     call  std_file_exists
@@ -501,12 +488,8 @@ asmr_ensure_cas_extracted:
     leaq  asmr_pkg_extdir(%rip), %rdi
     call  std_mkdir_p
 
-    leaq  reg_tar_path(%rip), %rdi
-    leaq  reg_cas_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_tarball_fn(%rip), %rsi
-    call  std_strcpy
+    copy_str reg_tar_path, reg_cas_dir
+    append_str str_tarball_fn
 
     leaq  asmr_pkg_dl(%rip), %rdi
     leaq  reg_tar_path(%rip), %rsi
@@ -532,10 +515,7 @@ asmr_ensure_cas_extracted:
     movq  %rax, 32(%rsp)
     movq  $0, 40(%rsp)
 
-    leaq  path_tar(%rip), %rdi
-    movq  %rsp, %rsi
-    movq  asmr_g_envp(%rip), %rdx
-    call  std_spawn_wait
+    spawn_stack_argv path_tar
     testq %rax, %rax
     jnz   .Lcas_err_tar
 
@@ -586,19 +566,13 @@ asmr_sync_one_pkg:
 
 .Lsync_project:
     # Hardlink files from <asmr_pkg_extdir>/include/<pkg>/* -> .asmr/include/<pkg>/*
-    leaq  reg_src_dir(%rip), %rdi
-    leaq  asmr_pkg_extdir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_inc_pfx(%rip), %rsi
-    call  std_strcpy
+    copy_str reg_src_dir, asmr_pkg_extdir
+    append_str str_inc_pfx
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
 
-    leaq  reg_dst_dir(%rip), %rdi
-    leaq  str_dot_asmr(%rip), %rsi
-    call  std_strcpy
+    copy_str reg_dst_dir, str_dot_asmr
     movq  %rax, %rdi
     movq  %r12, %rsi
     call  std_strcpy
@@ -640,23 +614,15 @@ asmr_sync_one_pkg:
     pushq %rdi
 
     # src = reg_src_dir + "/" + d_name
-    leaq  reg_src_file(%rip), %rdi
-    leaq  reg_src_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash(%rip), %rsi
-    call  std_strcpy
+    copy_str reg_src_file, reg_src_dir
+    append_str str_slash
     movq  %rax, %rdi
     movq  (%rsp), %rsi
     call  std_strcpy
 
     # dst = reg_dst_dir + "/" + d_name
-    leaq  reg_dst_file(%rip), %rdi
-    leaq  reg_dst_dir(%rip), %rsi
-    call  std_strcpy
-    movq  %rax, %rdi
-    leaq  str_slash(%rip), %rsi
-    call  std_strcpy
+    copy_str reg_dst_file, reg_dst_dir
+    append_str str_slash
     movq  %rax, %rdi
     popq  %rsi
     call  std_strcpy

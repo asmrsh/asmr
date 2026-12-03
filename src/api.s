@@ -5,6 +5,7 @@
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
+.include "include/asmr_ops.inc"
 
 .equ API_MAX_SYMS,      512
 .equ API_FILE_BUF_CAP,  262144
@@ -383,8 +384,7 @@ api_print_reg_list:
     pushq %rcx
     testq %rbx, %rbx
     jz    .Laprl_no_comma
-    leaq  api_str_comma(%rip), %rdi
-    call  std_print
+    print_str api_str_comma
 .Laprl_no_comma:
     popq  %rcx
     shlq  $2, %rcx
@@ -420,9 +420,7 @@ api_flush_func:
 
     # Skip _start
     leaq  api_cur_name(%rip), %rdi
-    leaq  api_sym_start(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_sym_start
     jnz   .Laff_clear
 
     movq  api_line_prefix(%rip), %rdi
@@ -431,8 +429,7 @@ api_flush_func:
     leaq  api_str_extern(%rip), %rdi
 .Laff_custom_pfx:
     call  std_print
-    leaq  api_cur_name(%rip), %rdi
-    call  std_print
+    print_str api_cur_name
 
     # Pad to column 28 for clean alignment
     leaq  api_cur_name(%rip), %rdi
@@ -443,14 +440,12 @@ api_flush_func:
     jge   .Laff_pad
     movq  $1, %r12
 .Laff_pad:
-    leaq  api_str_sp(%rip), %rdi
-    call  std_print
+    print_str api_str_sp
     decq  %r12
     jnz   .Laff_pad
 
     # in:
-    leaq  api_str_in(%rip), %rdi
-    call  std_print
+    print_str api_str_in
     movq  api_cur_in(%rip), %rdi
     leaq  api_arg_order(%rip), %rsi
     movq  $6, %rdx
@@ -458,8 +453,7 @@ api_flush_func:
     call  api_print_reg_list
 
     # clobber: written & ~saved & ~(1<<rsp)
-    leaq  api_str_clob(%rip), %rdi
-    call  std_print
+    print_str api_str_clob
     movq  api_cur_wr(%rip), %rdi
     movq  api_cur_saved(%rip), %rax
     notq  %rax
@@ -471,20 +465,16 @@ api_flush_func:
     call  api_print_reg_list
 
     # ret: rax if bit 0 in wr else void
-    leaq  api_str_ret(%rip), %rdi
-    call  std_print
+    print_str api_str_ret
     movq  api_cur_wr(%rip), %rax
     testq $1, %rax
     jz    .Laff_void
-    leaq  api_str_rax(%rip), %rdi
-    call  std_print
+    print_str api_str_rax
     jmp   .Laff_nl
 .Laff_void:
-    leaq  api_str_void(%rip), %rdi
-    call  std_print
+    print_str api_str_void
 .Laff_nl:
-    leaq  api_str_nl(%rip), %rdi
-    call  std_print
+    print_str api_str_nl
 
 .Laff_clear:
     movq  $0, api_cur_active(%rip)
@@ -606,18 +596,14 @@ api_analyze_insn:
 .Laai_classify:
     # Special case: call -> clobbers caller-saved regs
     movq  %r12, %rdi
-    leaq  api_mn_call(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_call
     jz    .Laai_chk_sys
     orq   $API_CALLER_CLOB, api_cur_wr(%rip)
     jmp   .Laai_done
 
 .Laai_chk_sys:
     movq  %r12, %rdi
-    leaq  api_mn_syscall(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_syscall
     jz    .Laai_chk_push
     # syscall reads rdi,rsi,rdx,r10,r8,r9 if not already written, clobbers rax,rcx,r11
     orq   $API_SYSCALL_CLOB, api_cur_wr(%rip)
@@ -625,14 +611,10 @@ api_analyze_insn:
 
 .Laai_chk_push:
     movq  %r12, %rdi
-    leaq  api_mn_pushq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_pushq
     jnz   .Laai_is_push
     movq  %r12, %rdi
-    leaq  api_mn_push(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_push
     jz    .Laai_chk_pop
 .Laai_is_push:
     leaq  api_op1_buf(%rip), %rdi
@@ -653,14 +635,10 @@ api_analyze_insn:
 
 .Laai_chk_pop:
     movq  %r12, %rdi
-    leaq  api_mn_popq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_popq
     jnz   .Laai_is_pop
     movq  %r12, %rdi
-    leaq  api_mn_pop(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_pop
     jz    .Laai_chk_rep
 .Laai_is_pop:
     leaq  api_op1_buf(%rip), %rdi
@@ -675,9 +653,7 @@ api_analyze_insn:
 
 .Laai_chk_rep:
     movq  %r12, %rdi
-    leaq  api_mn_rep(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_rep
     jz    .Laai_chk_div
     # rep movsb/stosb uses rdi, rsi, rcx
     movq  $0xc2, %rdi
@@ -687,14 +663,10 @@ api_analyze_insn:
 
 .Laai_chk_div:
     movq  %r12, %rdi
-    leaq  api_mn_divq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_divq
     jnz   .Laai_is_div
     movq  %r12, %rdi
-    leaq  api_mn_idivq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_idivq
     jz    .Laai_chk_cqto
 .Laai_is_div:
     leaq  api_op1_buf(%rip), %rdi
@@ -706,9 +678,7 @@ api_analyze_insn:
 
 .Laai_chk_cqto:
     movq  %r12, %rdi
-    leaq  api_mn_cqto(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_cqto
     jz    .Laai_chk_xor
     orq   $0x04, api_cur_wr(%rip)   # rdx
     jmp   .Laai_done
@@ -716,14 +686,10 @@ api_analyze_insn:
 .Laai_chk_xor:
     # Detect zero-idiom `xorq %r, %r` / `xorl %r, %r` -> pure write, NOT read!
     movq  %r12, %rdi
-    leaq  api_mn_xorq(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_xorq
     jnz   .Laai_try_zero
     movq  %r12, %rdi
-    leaq  api_mn_xorl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_xorl
     jz    .Laai_general
 .Laai_try_zero:
     leaq  api_op1_buf(%rip), %rdi
@@ -756,9 +722,7 @@ api_analyze_insn:
     cmpb  $'j', %al
     je    .Laai_done
     movq  %r12, %rdi
-    leaq  api_mn_ret(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_mn_ret
     jnz   .Laai_done
 
     leaq  api_op1_buf(%rip), %rdi
@@ -961,27 +925,19 @@ api_scan_file:
     cmpb  $'g', 1(%r14)
     jne   .Lasf_gas_directive
     movq  %r14, %rdi
-    leaq  api_gas_comdat(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_gas_comdat
     jnz   .Lasf_text
     movq  %r14, %rdi
-    leaq  api_gas_rodata(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_gas_rodata
     jnz   .Lasf_non_text
 
 .Lasf_gas_directive:
     # .globl / .global <sym>
     movq  %r14, %rdi
-    leaq  api_dir_globl(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_globl
     jnz   .Lasf_add_globl
     movq  %r14, %rdi
-    leaq  api_dir_global(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_global
     jz    .Lasf_chk_sec
 
 .Lasf_add_globl:
@@ -1033,9 +989,7 @@ api_scan_file:
 .Lasf_chk_sec:
     # Track section switches (.text vs .rodata/.data/.bss)
     movq  %r14, %rdi
-    leaq  api_dir_text(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_text
     jz    .Lasf_chk_ro
 .Lasf_text:
     call  api_flush_func
@@ -1043,24 +997,16 @@ api_scan_file:
     jmp   .Lasf_next
 .Lasf_chk_ro:
     movq  %r14, %rdi
-    leaq  api_dir_rodata(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_rodata
     jnz   .Lasf_non_text
     movq  %r14, %rdi
-    leaq  api_dir_data(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_data
     jnz   .Lasf_non_text
     movq  %r14, %rdi
-    leaq  api_dir_bss(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_bss
     jnz   .Lasf_non_text
     movq  %r14, %rdi
-    leaq  api_dir_section(%rip), %rsi
-    call  std_streq
-    testl %eax, %eax
+    test_str api_dir_section
     jz    .Lasf_next
     call  api_flush_func
     # .section .text* -> text, else non-text
@@ -1110,8 +1056,7 @@ asmr_cmd_api:
     pushq %r12
     pushq %r13
 
-    leaq  api_hdr(%rip), %rdi
-    call  std_print
+    print_str api_hdr
 
     movq  $2, %r12
     xorq  %r13, %r13
@@ -1134,8 +1079,7 @@ asmr_cmd_api:
     call  std_walk_asm
 
 .Laca_end:
-    leaq  api_ftr(%rip), %rdi
-    call  std_print
+    print_str api_ftr
     xorq  %rax, %rax
     popq  %r13
     popq  %r12

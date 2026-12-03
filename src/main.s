@@ -8,6 +8,7 @@
 .include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
+.include "include/asmr_ops.inc"
 
 # Match argv[1] in %r12 and jump to the given handler on equality.
 .macro match_cmd command, handler
@@ -192,13 +193,11 @@ _start:
     exit_status
 
 .Ldo_version:
-    leaq  str_ver_out(%rip), %rdi
-    call  std_print
+    print_str str_ver_out
     std_exit $0
 
 .Ldo_help:
-    leaq  str_help(%rip), %rdi
-    call  std_print
+    print_str str_help
     std_exit $0
 
 .Ldo_init:
