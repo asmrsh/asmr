@@ -161,6 +161,8 @@ Redirects stay on that origin, with an exception for GitHub's release CDN.
 Review lockfile changes during upgrades. First installs still trust the registry
 and its release owners. Whole-package restores hash the complete archive
 before extraction and publish the cache directory only after extraction succeeds.
+The public registry omits withdrawn releases from new resolution. Existing
+locks can restore the pinned bytes as long as the release assets are available.
 
 Whole-package locks record the dependency edges for each pinned version. A cold,
 locked restore can follow those edges without contacting the registry. Restoring
