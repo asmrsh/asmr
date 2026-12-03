@@ -22,6 +22,7 @@ loader.exec_module(reuse)
 
 MACRO = re.compile(r"^[ \t]*\.macro\s+([\w.]+)[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*", re.M | re.S)
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
+HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 
 def run(args, cwd):
@@ -47,8 +48,12 @@ class Package:
         self.prefix = self.info.get("symbol_prefix", manifest.get("exports", {}).get("prefix", self.name))
         self.headers = sorted((root / "include").rglob("*.inc"))
         self.macros = {}
+        self.header_guards = set()
         for header in self.headers:
-            for match in MACRO.finditer(header.read_text()):
+            source = header.read_text()
+            if guard := HEADER_GUARD.match(source):
+                self.header_guards.add(guard[1])
+            for match in MACRO.finditer(source):
                 # Prefer the namespaced public include over compatibility copies.
                 self.macros[match[1]] = match[0]
         api = root / "api.inc"
@@ -85,6 +90,16 @@ class Package:
                               for name, sym in zip(self.elf.symbol_names, self.elf.symbols)
                               if sym[3] == 0xfff1 and name and not name.startswith(b".")}
 
+    def constant_exports(self):
+        prefixes = self.settings.get("constant_prefixes", [])
+        if (not isinstance(prefixes, list)
+                or any(not isinstance(prefix, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", prefix)
+                       for prefix in prefixes)):
+            raise reuse.Error(f"{self.name}: [reuse].constant_prefixes requires uppercase identifier prefixes")
+        return {name: value - (1 << 64) if value >= 1 << 63 else value
+                for name, value in sorted(self.constants.items())
+                if name.startswith(tuple(prefixes)) and name not in self.header_guards}
+
     def rule(self, package):
         rule = self.deps.get(package)
         if not rule:
@@ -107,12 +122,14 @@ class Package:
                                   "sha256": reuse.digest(payload)}
         return record
 
-def write_export(out, pkg, symbol, files, required, bundle_index=None):
+def write_export(out, pkg, symbol, files, required, bundle_index=None, constant=None):
     required = sorted(set(required))
     record = {"files": files, "requires": required}
     if bundle_index is not None:
         record["bundle_index"] = bundle_index
-    if symbol in pkg.macros:
+    if constant is not None:
+        record.update(kind="constant", value=str(constant))
+    elif symbol in pkg.macros:
         record["kind"] = "macro"
         record["signature"] = pkg.macros[symbol].splitlines()[0].strip().removeprefix(".macro").strip()
     elif symbol in pkg.exports:
@@ -254,14 +271,22 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{macro}\n.endif\n"
             file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url, compress)
             records.append((name, [file], needed + declared(name)))
+        constants = pkg.constant_exports()
+        names = pkg.exports.keys() | pkg.macros.keys()
+        for name, value in constants.items():
+            if name in names or name in pkg.settings.get("aliases", {}):
+                raise reuse.Error(f"{pkg.name}: constant {name} conflicts with another export")
+            text = f".ifndef {name}\n.equ {name}, {value}\n.endif\n"
+            file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url, compress)
+            records.append((name, [file], declared(name)))
         for alias, target in sorted(pkg.settings.get("aliases", {}).items()):
-            if target not in pkg.exports and target not in pkg.macros:
+            if target not in names and target not in constants:
                 raise reuse.Error(f"{pkg.name}: alias {alias} references unknown export {target}")
             records.append((alias, [], [(f"{pkg.name}::{target}", "")]))
         key, symbols = (write_bundle(out, pkg, records, url) if bundle or pkg.settings.get("bundle") else
                         (None, set()))
         for name, files, requires in records:
-            write_export(out, pkg, name, files, requires, key if name in symbols else None)
+            write_export(out, pkg, name, files, requires, key if name in symbols else None, constants.get(name))
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 
 def main():

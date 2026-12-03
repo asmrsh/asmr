@@ -190,6 +190,12 @@ to those references, and `[reuse.aliases]` for explicit alternate names.
 Section groups and shared local data travel as linkable units. Inspect reported
 group sizes during review.
 
+Set `constant_prefixes = ["NAME_"]` under `[reuse]` to expose matching
+GNU as absolute symbols. The publisher reads assembled values and skips header
+guards. Each constant has a small `.inc` of its own. `asmr reuse api` reports
+its exact value as decimal text and `asmr reuse add` installs the header at
+`asmr-reuse/<package>/<name>.inc`.
+
 Set `split_local_sections = true` under `[reuse]` to publish shared private
 code and data sections as separate objects. An export lists only the private
 objects it can reach through relocations. Multiple imported exports share the
