@@ -154,6 +154,14 @@ class Index:
             self.entries[symbol] = json.loads(get(urljoin(self.base, index_file(symbol)), 4 << 20))
         return self.entries[symbol]
 
+    def search(self, term, page):
+        if page < 1:
+            raise Error("search page must be positive")
+        term = identity(term).lower()
+        key = digest(term.encode())
+        path = f"{SCHEMA}/search/{key[:2]}/{key}/{page}.json"
+        return json.loads(get(urljoin(self.base, path), 32 << 10))
+
     def api(self, spec):
         entry, rule = parse_spec(spec)
         package, symbol = entry.split("::")
@@ -357,6 +365,9 @@ def main():
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("find").add_argument("symbol")
     commands.add_parser("api").add_argument("export")
+    search = commands.add_parser("search", help="find API names by start or underscore-separated word")
+    search.add_argument("term")
+    search.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         commands.add_parser(command).add_argument("exports", nargs="+")
     commands.add_parser("sync").add_argument("--upgrade", action="store_true")
@@ -369,6 +380,9 @@ def main():
     if opts.mode == "find":
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
+        return
+    if opts.mode == "search":
+        print(json.dumps(Index().search(opts.term, opts.page), indent=2))
         return
     if opts.mode == "api":
         print(json.dumps(Index().api(opts.export), indent=2))
