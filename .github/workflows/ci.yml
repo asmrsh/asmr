@@ -10,9 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: asmrsh/setup-asmr@v1
-        with:
-          install-asff: true
+      - name: Install asff
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/asmr-tools"
+          cd "$RUNNER_TEMP/asmr-tools"
+          curl -fsSL --retry 3 https://github.com/asmrsh/asff/releases/download/v0.5.0/asff-linux-x86_64 -o asff
+          printf '%s  asff\n' a9847d16e83a6322fd30824eb3b7df1e1fe001e4e1825ace8772a529e2045973 | sha256sum --check
+          chmod +x asff
+          echo "$PWD" >> "$GITHUB_PATH"
       - name: 3-Stage Self-Bootstrap & Reproducibility Check
         run: ./scripts/bootstrap.sh
       - name: Safety & Style Check
