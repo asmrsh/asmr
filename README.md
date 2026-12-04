@@ -445,6 +445,8 @@ Add `--rust-call-aliases` to abbreviate repeated calls to local Rust symbols
 in generated assembly.
 Add `--rust-declarations` to group repeated Rust function declarations into
 verified local GAS macros.
+Add `--shared-compiler-macros` to replace identical generated section and
+unwind macro definitions with their verified, installed sparse includes.
 Add `--data-runs` to pack consecutive integer data directives while keeping
 their labels and alignment. Add `--repeat-data` to factor identical read-only
 tables into local GAS macros while keeping each table at its original address.

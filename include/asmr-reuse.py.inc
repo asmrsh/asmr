@@ -2668,6 +2668,8 @@ def main(asmr_executable=None):
                       help="shorten repeated calls to local Rust symbols in generated GAS")
     scan.add_argument("--rust-declarations", action="store_true",
                       help="group repeated Rust function declarations with GAS macros")
+    scan.add_argument("--shared-compiler-macros", action="store_true",
+                      help="replace identical compiler macros in .s files with verified locked sparse includes")
     scan.add_argument("--cases", action="store_true", help="group equality branches that jump to different targets")
     scan.add_argument("--discover", type=int, metavar="N", help="report up to N recurring instruction templates")
     scan.add_argument("--min-instructions", type=int, choices=(2, 3, 4, 5),
@@ -2830,7 +2832,7 @@ def main(asmr_executable=None):
                         "skip_failed", "suggest_imports",
                         "stack", "args", "clear", "strings", "tables", "data_runs", "cfi_runs",
                         "repeat_data", "globals",
-                        "rust_call_aliases", "rust_declarations",
+                        "rust_call_aliases", "rust_declarations", "shared_compiler_macros",
                         "cases", "callers", "vary_registers", "vary_targets", "vary_immediates",
                         "unmatched", "cross_project")
             flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
