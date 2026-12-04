@@ -53,6 +53,9 @@ Add `--ignore-param-names` for positional calls when only GAS formal parameter
 names differ. Check keyword arguments before changing the macro provider.
 Use `asmr reuse match --functions local.o --extern-relocs` for function
 sections that call named external symbols. Review each matched provider.
+Use `asmr reuse match --workspace . --cross-project --skip-unassemblable`
+to compare source units with library headers in the same batch. Inspect the
+`skipped` array before drawing conclusions about coverage.
 For header-only libraries, use `asmr reuse match --headers . --extern-relocs`
 with a client that supports `--headers`. Run `asmr sync` first when the headers
 require installed dependencies. Add `--symbol-ranges` to look for unsized

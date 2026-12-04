@@ -1260,7 +1260,7 @@ def match_header_project(path, opts, skipped):
     return {name: key for name, key in found.items() if name.startswith(prefix) or name in explicit}
 
 
-def match_source_projects(projects, opts, skipped):
+def source_project_units(projects):
     units = {}
     for path in projects:
         root = path.resolve()
@@ -1269,12 +1269,46 @@ def match_source_projects(projects, opts, skipped):
         if not manifest.get("package", {}).get("name") or not sources:
             raise Error(f"{path}: expected an ASMR project with .s files under src/")
         units.update((source, root) for source in sources)
-        if len(units) > 64:
-            raise Error("batch matching accepts up to 64 input files")
+    return units
+
+
+def match_source_units(units, opts, skipped):
     with tempfile.TemporaryDirectory(prefix="asmr-match-sources-") as directory:
         obj = Path(directory) / "unit.o"
         return [(source, found) for source, root in units.items()
                 if (found := match_assembly(root, source, obj, opts, skipped)) is not None]
+
+
+def match_workspace(path, opts, skipped):
+    root = path.resolve()
+    if not root.is_dir():
+        raise Error(f"{path}: expected a workspace directory")
+    source_projects = []
+    header_projects = []
+    ignored = {"build", "dist", "node_modules", "target", "vendor", "__pycache__"}
+    for directory, dirs, files in os.walk(root):
+        if "asmr.toml" not in files:
+            dirs[:] = sorted(name for name in dirs if not name.startswith(".") and name not in ignored)
+            continue
+        dirs.clear()
+        project = Path(directory)
+        package = read_toml(project / "asmr.toml").get("package", {})
+        if any(source.is_file() for source in (project / "src").glob("*.s")):
+            source_projects.append(project)
+        if package.get("kind") != "bin" and any(
+                header.is_file() for header in (project / "include").rglob("*.inc")):
+            header_projects.append(project)
+        if len(source_projects) + len(header_projects) > 128:
+            raise Error("workspace matching accepts up to 128 source units and header sets")
+    units = source_project_units(source_projects)
+    if not units and not header_projects:
+        raise Error(f"{path}: no ASMR sources or headers found")
+    if len(units) + len(header_projects) > 128:
+        raise Error("workspace matching accepts up to 128 source units and header sets")
+    inputs = match_source_units(units, opts, skipped)
+    inputs.extend((project, found) for project in header_projects
+                  if (found := match_header_project(project, opts, skipped)) is not None)
+    return inputs
 
 
 def match_function_input(data, opts):
@@ -2359,6 +2393,8 @@ def main(asmr_executable=None):
                         help="assemble a project's public headers and match its functions (repeatable)")
     source.add_argument("--sources", type=Path, action="append", metavar="PROJECT",
                         help="assemble a project's src/*.s units and match their functions (repeatable)")
+    source.add_argument("--workspace", type=Path, metavar="DIRECTORY",
+                        help="match source units and headers together in an ASMR workspace")
     source.add_argument("--macros", type=Path, action="append",
                         help="match GAS macro definitions in a source file (repeatable)")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
@@ -2473,19 +2509,20 @@ def main(asmr_executable=None):
     if opts.mode == "upgrade" and (opts.json or opts.brief) and not opts.dry_run:
         parser.error(f"upgrade {'--brief' if opts.brief else '--json'} requires --dry-run")
     if opts.mode == "match":
-        function_input = any((opts.functions, opts.headers, opts.sources))
-        if opts.cross_project and not (opts.sources or opts.headers):
-            raise Error("--cross-project requires --sources or --headers")
-        if opts.skip_unassemblable and not (opts.sources or opts.headers):
-            raise Error("--skip-unassemblable requires --sources or --headers")
+        project_input = any((opts.headers, opts.sources, opts.workspace))
+        function_input = bool(opts.functions) or project_input
+        if opts.cross_project and not project_input:
+            raise Error("--cross-project requires --sources, --headers or --workspace")
+        if opts.skip_unassemblable and not project_input:
+            raise Error("--skip-unassemblable requires --sources, --headers or --workspace")
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
         if opts.macro_deps and opts.macros is None:
             raise Error("--macro-deps requires --macros")
         if opts.extern_relocs and not function_input:
-            raise Error("--extern-relocs requires --functions, --headers or --sources")
+            raise Error("--extern-relocs requires function inputs")
         if opts.rodata and not function_input:
-            raise Error("--rodata requires --functions, --headers or --sources")
+            raise Error("--rodata requires function inputs")
         if opts.symbol_ranges and (not function_input or opts.private_relocs):
             raise Error("--symbol-ranges requires function inputs without --private-relocs")
         if opts.private_relocs and (not function_input or opts.extern_relocs or opts.rodata):
@@ -2496,7 +2533,7 @@ def main(asmr_executable=None):
             raise Error(f"private matching accepts up to {PRIVATE_OBJECT_COUNT - 1} support objects")
         if opts.macros or function_input:
             skipped = [] if opts.skip_unassemblable else None
-            paths = list(dict.fromkeys(opts.macros or opts.functions or opts.headers or opts.sources))
+            paths = list(dict.fromkeys(opts.macros or opts.functions or opts.headers or opts.sources or ()))
             if len(paths) > 64:
                 raise Error("batch matching accepts up to 64 input files")
             if opts.support and len(paths) != 1:
@@ -2514,13 +2551,19 @@ def main(asmr_executable=None):
                           if (found := match_header_project(path, opts, skipped)) is not None]
             elif opts.sources:
                 index_name = "code"
-                inputs = match_source_projects(paths, opts, skipped)
+                units = source_project_units(paths)
+                if len(units) > 64:
+                    raise Error("batch matching accepts up to 64 input files")
+                inputs = match_source_units(units, opts, skipped)
+            elif opts.workspace:
+                index_name = "code"
+                inputs = match_workspace(opts.workspace, opts, skipped)
             else:
                 index_name = "code"
                 inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]
             projects = None
             if opts.cross_project:
-                projects = {str(path): path.parent.parent if opts.sources else path.resolve() for path, _ in inputs}
+                projects = {str(path): path.resolve() if path.is_dir() else path.parent.parent for path, _ in inputs}
             matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts, projects=projects)
             if skipped is not None:
                 matches["skipped"] = skipped

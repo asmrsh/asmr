@@ -411,7 +411,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '.section .text.shared,"ax",@progbits\n.globl alias_one, alias_two\n'
         ".type alias_one,@function\nalias_one:\nalias_two:\n" + body
         + ".size alias_one,.-alias_one\n")
-    header_project = root / "header-project"
+    workspace = root / "match-workspace"
+    header_project = workspace / "header-project"
     (header_project / "include").mkdir(parents=True)
     (header_project / ".asmr/include").mkdir(parents=True)
     (header_project / "asmr.toml").write_text(
@@ -426,7 +427,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     (header_project / ".asmr/include/dependency.inc").write_text(
         '.section .text.dep,"ax",@progbits\n.globl dependency\ndependency:\n' + body
     )
-    source_projects = [root / "first-project", root / "second-project"]
+    source_projects = [workspace / "first-project", workspace / "second-project"]
     source_units = []
     for i, project in enumerate(source_projects):
         (project / "src").mkdir(parents=True)
@@ -533,6 +534,23 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert not any((project / "build").exists() or (project / "asmr.reuse.lock").exists()
                            for project in source_projects)
+            mixed_workspace = match("--workspace", workspace, "--cross-project")
+            assert mixed_workspace == {
+                "checked": 4,
+                "matches": [matched_sources["matches"][0] | {
+                    "files": matched_sources["matches"][0]["files"] + [
+                        {"path": str(header_project), "symbols": ["compat", "demo_entry"]}
+                    ]
+                }],
+            }, mixed_workspace
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert match("--workspace", header_project, "--cross-project") == {"checked": 2, "matches": []}
+            assert not Handler.requests
+            binary_project = source_projects[0]
+            (binary_project / "asmr.toml").write_text('[package]\nname="local-0"\nkind="bin"\n')
+            (binary_project / "include").mkdir()
+            (binary_project / "include/internal.inc").write_text(".error \"private header\"\n")
+            assert match("--workspace", workspace, "--cross-project") == mixed_workspace
             shared_local = b"\x90\x90\xc3"
             for project in source_projects:
                 (project / "src/other.s").write_text(

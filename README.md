@@ -186,6 +186,10 @@ Add `--cross-project` to a `--sources` or `--headers` batch to query only
 fingerprints seen in at least two distinct project directories. Groups with
 no published match have an empty `results` list. This mode checks exact
 eligible code fingerprints and reads only the corresponding index pages.
+Use `asmr reuse match --workspace . --cross-project --skip-unassemblable` to
+discover ASMR projects and compare source-defined functions and functions
+from library headers in the same batch. Workspace matching accepts up to 128
+source units and header sets combined.
 Add `--skip-unassemblable` to continue when a source unit or a project's
 header set fails to assemble. The JSON `skipped` array includes each failed
 input and its assembler diagnostics.
