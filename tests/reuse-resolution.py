@@ -234,6 +234,31 @@ with tempfile.TemporaryDirectory() as temp:
     assert lock.read_bytes() == old_macro_lock
     cli("remove", "macro-api::load")
 
+    # An older registry can publish the declared contract without a signature.
+    # ABI changes must still stop the upgrade even when the artifact is unchanged.
+    publish("legacy-macro", "load", "1.0.0", content="# identical body\n",
+            kind="macro", declared_contract=registers)
+    cli("add", "legacy-macro::load@^1")
+    old_macro_lock = lock.read_bytes()
+    publish("legacy-macro", "load", "1.1.0", content="# identical body\n", kind="macro",
+            declared_contract="in: rdi, rsi | clobber: rax, rdx | ret: rax, rdx")
+    compact = subprocess.run([asmr, "reuse", "upgrade", "legacy-macro", "--dry-run", "--brief"],
+                             cwd=project, env=env, text=True, capture_output=True)
+    assert compact.returncode == 1, compact
+    expected = [{
+        "export": "legacy-macro::load", "field": "declared_contract", "reason": "changed",
+        "register_changes": {"in": ["rdi", "rdi, rsi"], "clobber": ["rax", "rax, rdx"],
+                             "ret": ["rax", "rax, rdx"]},
+    }]
+    assert json.loads(compact.stdout)["api_changes"] == expected
+    comparison, = json.loads(cli("plan", "--compare", "legacy-macro::load@=1.1.0"))
+    assert comparison["api_changes"] == expected
+    cli("upgrade", "legacy-macro", error="declared_contract changed")
+    assert lock.read_bytes() == old_macro_lock
+    cli("upgrade", "legacy-macro", "--allow-api-change")
+    assert json.loads(lock.read_bytes())["versions"]["legacy-macro"] == "1.1.0"
+    cli("remove", "legacy-macro::load")
+
     publish("unannotated", "load", "1.0.0", content="# unchanged\n", **macro)
     cli("add", "unannotated::load@^1")
     publish("unannotated", "load", "1.1.0", content="# unchanged\n", **macro)

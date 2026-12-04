@@ -308,6 +308,8 @@ If a newer release lacks a requested export, the preview lists it under
 If an exact target supplied with `--to` cannot resolve because direct exports
 are unavailable, ASMR lists all of them before installing. The JSON preview
 includes the same list.
+Macro register contracts are checked separately from parameter signatures,
+including releases that omit a signature.
 If a macro has no previous declared contract, automatic upgrading requires
 identical implementation hashes and requirements.
 A function can add its first register contract automatically when its

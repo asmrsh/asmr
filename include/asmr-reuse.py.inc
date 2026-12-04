@@ -1764,13 +1764,6 @@ def api_upgrade_changes(index, old, new):
         elif old_kind == new_kind and old_value is not None and new_value is not None:
             if old_value != new_value:
                 record("changed", field, old_value, new_value)
-            if old_kind == "macro":
-                previous_contract = api_field(old_record, "declared_contract")
-                current_contract = api_field(new_record, "declared_contract")
-                if previous_contract is not None and previous_contract != current_contract:
-                    record("changed", "declared_contract", previous_contract, current_contract)
-                elif previous_contract is None and api_implementation(old_record) != api_implementation(new_record):
-                    record("compatibility cannot be verified without the previous macro contract")
         else:
             # A first function declaration describes the same implementation only
             # when the code and its requirements are identical.
@@ -1778,6 +1771,14 @@ def api_upgrade_changes(index, old, new):
             if (old_value is not None or (new_value is not None and not first_function_contract)
                     or old_kind != new_kind or api_implementation(old_record) != api_implementation(new_record)):
                 record("compatibility cannot be verified from its published contract")
+        if old_kind == new_kind == "macro":
+            previous_contract = api_field(old_record, "declared_contract")
+            current_contract = api_field(new_record, "declared_contract")
+            if previous_contract is not None and previous_contract != current_contract:
+                record("changed", "declared_contract", previous_contract, current_contract)
+            elif (previous_contract is None and old_value is not None and new_value is not None
+                  and api_implementation(old_record) != api_implementation(new_record)):
+                record("compatibility cannot be verified without the previous macro contract")
     return changes
 
 
