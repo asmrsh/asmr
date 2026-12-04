@@ -55,12 +55,9 @@ api_str_nl:        .asciz "\n"
 api_dir_globl:     .asciz ".globl"
 api_gas_comdat:    .asciz ".gas_comdat"
 api_gas_rodata:    .asciz ".gas_rodata_comdat"
-api_dir_global:    .asciz ".global"
-api_dir_section:   .asciz ".section"
-api_dir_text:      .asciz ".text"
-api_dir_rodata:    .asciz ".rodata"
-api_dir_data:      .asciz ".data"
-api_dir_bss:       .asciz ".bss"
+.irp name, global, section, text, rodata, data, bss
+api_dir_\name: .asciz ".\name"
+.endr
 api_sym_start:     .asciz "_start"
 
 .irp name, call, syscall, pushq
