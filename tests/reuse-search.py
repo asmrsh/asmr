@@ -200,6 +200,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '.section .text.code_wrapper,"axG",@progbits,code_wrapper,comdat\n'
         '.globl code_wrapper\n.type code_wrapper,@function\ncode_wrapper:\n'
         '    call code_original\n    ret\n.size code_wrapper,.-code_wrapper\n'
+        '.section .rodata.code_table,"aG",@progbits,code_lookup,comdat\n'
+        '.p2align 3\n.Ltable: .quad 7, 11\n'
+        '.section .text.code_lookup,"axG",@progbits,code_lookup,comdat\n'
+        '.globl code_lookup\n.type code_lookup,@function\ncode_lookup:\n'
+        '    leaq .Ltable+8(%rip), %rax\n    movq (%rax), %rax\n    ret\n'
+        '.size code_lookup,.-code_lookup\n'
     )
     publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
     published = root / "fingerprinted"
@@ -211,6 +217,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     wrapper = code_records["code::code_wrapper"]
     assert wrapper["requires"] == [["code::code_original", ""]]
     wrapper_hash = wrapper["code_sha256"]
+    lookup_hash = code_records["code::code_lookup"]["code_sha256"]
     (macro_hash,) = [record["macro_sha256"] for record in records if "macro_sha256" in record]
     (macro_params_hash,) = [record["macro_params_sha256"] for record in records
                             if "macro_params_sha256" in record]
@@ -236,6 +243,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         return output
 
     renamed = assemble_fixture("renamed", ".text\n.globl renamed\nrenamed:\n" + body)
+    table_fixture = ('.section .rodata.renamed,"a"\n.p2align 3\nlocal_table: .quad 7, 11\n'
+                     '.text\n.globl local_lookup\nlocal_lookup:\n'
+                     '    leaq local_table+8(%rip), %rax\n    movq (%rax), %rax\n    ret\n')
+    table = assemble_fixture("table", table_fixture)
+    changed_table = assemble_fixture("changed_table", table_fixture.replace("7, 11", "7, 12"))
+    different_offset = assemble_fixture("different_offset", table_fixture.replace("local_table+8", "local_table"))
+    writable_table = assemble_fixture("writable_table", table_fixture.replace('.rodata.renamed,"a"', '.data.renamed,"aw"'))
+    relocated_table = assemble_fixture("relocated_table", table_fixture.replace("7, 11", "7, external"))
     different = assemble_fixture("different", ".text\n.globl different\ndifferent:\n"
                                  + body.replace("$7", "$8"))
     relocated = assemble_fixture("relocated", ".text\n.globl relocated\nrelocated:\n"
@@ -294,6 +309,22 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 "next_page": None,
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert match("--functions", table) == {"checked": 0, "matches": []}
+            assert not Handler.requests
+            assert match("--functions", table, "--rodata") == {
+                "checked": 1,
+                "matches": [{
+                    "symbols": ["local_lookup"],
+                    "results": [{"export": "code::code_lookup", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }
+            assert Handler.requests == [f"/reuse/v1/code/{lookup_hash[:2]}/{lookup_hash}/1.json"]
+            for different_table in (changed_table, different_offset):
+                assert match("--functions", different_table, "--rodata") == {"checked": 1, "matches": []}
+            for unsupported_table in (writable_table, relocated_table):
+                assert match("--functions", unsupported_table, "--rodata") == {"checked": 0, "matches": []}
+                assert not Handler.requests
             assert match("--code", different) == {"results": [], "next_page": None}
             missing_code = Handler.requests[0]
             assert match("--functions", sections) == {

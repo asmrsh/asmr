@@ -147,7 +147,7 @@ def macro_fingerprints(data, ignore_param_names=False):
     return {name: sha for name, sha in found.items() if sha is not None and name not in ambiguous}
 
 
-def external_relocations(data, sections, relocations, symtab, symbols, strings, code_size):
+def code_relocations(data, sections, relocations, symtab, symbols, strings, code, external, read_only):
     entries = []
     for section_id in relocations:
         _, kind, _, _, offset, size, link, _, _, stride = sections[section_id]
@@ -157,10 +157,22 @@ def external_relocations(data, sections, relocations, symtab, symbols, strings, 
         for at, info, addend in ELF_RELA.iter_unpack(memoryview(data)[offset:offset + size]):
             index, operation = info >> 32, info & 0xffffffff
             # PC32 and PLT32 occupy four bytes and carry explicit addends.
-            if operation not in (2, 4) or at + 4 > code_size or index >= len(symbols):
+            if operation not in (2, 4) or at + 4 > len(code) or index >= len(symbols):
                 return None
             name, kind, visibility, section, value, extent = symbols[index]
-            if kind not in (0x10, 0x12) or visibility or section or value or extent:
+            if section in read_only:
+                alignment, size, checksum = read_only[section]
+                # Only RIP-relative LEA forms with a trailing disp32 are supported.
+                target = value + addend + 4
+                instruction = code[at - 3:at] if at >= 3 else b""
+                if (operation != 2 or visibility or kind not in (0, 1, 3)
+                        or not 0 <= target < size or len(instruction) != 3
+                        or instruction[0] & 0xf8 != 0x48 or instruction[1] != 0x8d
+                        or instruction[2] & 0xc7 != 0x05):
+                    return None
+                entries.append((at, operation, target, section, alignment, checksum))
+                continue
+            if not external or kind not in (0x10, 0x12) or visibility or section or value or extent:
                 return None
             end = strings.find(b"\0", name)
             if end <= name:
@@ -169,10 +181,19 @@ def external_relocations(data, sections, relocations, symtab, symbols, strings, 
     entries.sort()
     if any(right[0] < left[0] + 4 for left, right in zip(entries, entries[1:])):
         return None
-    return entries
+    local_sections = {}
+    normalized = []
+    for entry in entries:
+        if len(entry) == 6:
+            at, operation, target, section, alignment, checksum = entry
+            slot = local_sections.setdefault(section, len(local_sections))
+            normalized.append((at, operation, target, "rodata", slot, alignment, checksum))
+        else:
+            normalized.append(entry)
+    return (normalized, bool(local_sections))
 
 
-def code_fingerprints(data, standalone=False, external=False):
+def code_fingerprints(data, standalone=False, external=False, read_only=False):
     """Hash independent exported code sections of a relocatable x86-64 object."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
@@ -192,13 +213,14 @@ def code_fingerprints(data, standalone=False, external=False):
     sections = [ELF_SECTION.unpack_from(data, start + i * entry_size) for i in range(count)]
     relocated = {}
     candidates = {}
+    constant_sections = {}
     symtab = None
     for index, section in enumerate(sections):
         name, kind, flags, _, offset, size, link, info, _, stride = section
         if not size:
             continue
         if kind in (4, 9):  # SHT_RELA, SHT_REL
-            if standalone and not external:
+            if standalone and not (external or read_only):
                 return {}
             relocated.setdefault(info, []).append(index)
         if kind == 7 and flags == 2 and names.startswith(b".note.gnu.property\0", name):
@@ -209,6 +231,10 @@ def code_fingerprints(data, standalone=False, external=False):
                 if offset < ELF_HEADER.size or offset + size > len(data):
                     return None
                 candidates[index] = offset, size
+            elif read_only and kind == 1 and flags in (2, 0x202):
+                if offset < ELF_HEADER.size or offset + size > len(data):
+                    return None
+                constant_sections[index] = (section[8], size, digest(data[offset:offset + size]))
             elif standalone:
                 return {}
         if kind == 2:  # SHT_SYMTAB
@@ -218,6 +244,9 @@ def code_fingerprints(data, standalone=False, external=False):
             symtab = index, offset, size, link
     if symtab is None or (standalone and len(candidates) != 1):
         return {}
+    if standalone and any(index in relocated for index in constant_sections):
+        return {}
+    constant_sections = {index: value for index, value in constant_sections.items() if index not in relocated}
     symtab_index, sym_offset, sym_size, string_section = symtab
     _, kind, _, _, offset, size, *_ = sections[string_section]
     if kind != 3 or offset + size > len(data):
@@ -231,7 +260,7 @@ def code_fingerprints(data, standalone=False, external=False):
     result = {}
     for index, (offset, size) in candidates.items():
         public = exports.get(index, [])
-        if (index in relocated) != external or len(public) != 1:
+        if (index in relocated) != (external or read_only) or len(public) != 1:
             continue
         name, info, visibility, value, extent = public[0]
         if info not in (0x10, 0x12) or visibility != 0 or value != 0 or extent not in (0, size):
@@ -241,18 +270,23 @@ def code_fingerprints(data, standalone=False, external=False):
             return None
         symbol = strings[name:end].decode("utf-8", errors="replace")
         payload = data[offset:offset + size]
-        if external:
-            relocs = external_relocations(data, sections, relocated[index], symtab_index, symbols, strings, size)
-            if relocs is None:
+        if external or read_only:
+            relocation_data = code_relocations(data, sections, relocated[index], symtab_index,
+                                               symbols, strings, payload, external, constant_sections)
+            if relocation_data is None:
                 continue
-            result[symbol] = digest(b"asmr/x86_64/code-external/v1\0" + encode([digest(payload), relocs]))
+            relocs, uses_constants = relocation_data
+            if read_only != uses_constants:
+                continue
+            domain = b"asmr/x86_64/code-rodata/v1\0" if uses_constants else b"asmr/x86_64/code-external/v1\0"
+            result[symbol] = digest(domain + encode([digest(payload), relocs]))
         else:
             result[symbol] = digest(b"asmr/x86_64/code/v1\0" + payload)
     return result
 
 
-def code_fingerprint(data, external=False):
-    fingerprints = code_fingerprints(data, standalone=True, external=external)
+def code_fingerprint(data, external=False, read_only=False):
+    fingerprints = code_fingerprints(data, standalone=True, external=external, read_only=read_only)
     return next(iter(fingerprints.values())) if fingerprints else None
 
 
@@ -1516,6 +1550,7 @@ def main():
     match.add_argument("--page", type=int, default=1)
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
+    match.add_argument("--rodata", action="store_true", help="include RIP-relative LEA references to local read-only data")
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
         action.add_argument("exports", nargs="+")
@@ -1554,6 +1589,8 @@ def main():
             raise Error("--ignore-param-names requires --macros")
         if opts.extern_relocs and opts.functions is None:
             raise Error("--extern-relocs requires --functions")
+        if opts.rodata and opts.functions is None:
+            raise Error("--rodata requires --functions")
         sha = opts.sha256
         path = opts.file or opts.code or opts.functions or opts.macros
         if path is not None:
@@ -1585,6 +1622,11 @@ def main():
                     if external is None:
                         raise Error("invalid symbol in external-relocation match input")
                     fingerprints.update(external)
+                if opts.rodata:
+                    constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True)
+                    if constants is None:
+                        raise Error("invalid read-only-data match input")
+                    fingerprints.update(constants)
                 sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, "code",
                                                            contracts=opts.contracts)))
                 return

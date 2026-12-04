@@ -242,6 +242,8 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
             code = reuse.code_fingerprint(data) if not required else None
             if code is None:
                 code = reuse.code_fingerprint(data, external=True)
+            if code is None:
+                code = reuse.code_fingerprint(data, external=True, read_only=True)
             if code is not None:
                 record["code_sha256"] = code
     else:

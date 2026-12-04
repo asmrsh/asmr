@@ -153,6 +153,10 @@ Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the
 selected providers and their calling contracts before adopting a match.
+Add `--rodata` to include functions that take a RIP-relative `leaq` address
+of local read-only data. The fingerprint includes the exact referenced
+section bytes, its alignment, and the target offset. Combine it with
+`--extern-relocs` for functions that also call named external symbols.
 
 Use `asmr reuse match --macros local.inc` to find published macros with the
 same parameter declaration and source body under other names. It queries
