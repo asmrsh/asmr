@@ -2,6 +2,7 @@
 # Scans `.globl` exported functions, computes live-in arg regs, clobbers, and return value,
 # and emits a GAS-valid, `asff`-clean interface header to stdout.
 
+.include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -252,8 +253,7 @@ api_parse_reg:
 
 # Helper: api_scan_regs_in_str(rdi=str) -> rax=bitmask of all %reg appearing in str
 api_scan_regs_in_str:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     xorq  %r13, %r13
 .Lasr_loop:
@@ -275,8 +275,7 @@ api_scan_regs_in_str:
     jmp   .Lasr_loop
 .Lasr_done:
     movq  %r13, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Helper: api_is_direct_reg(rdi=op_str) -> rax=reg index (0..15) if pure %reg, else -1
@@ -312,9 +311,7 @@ api_record_reads:
 
 # Helper: api_is_globl(rdi=sym_name) -> rax=1 if declared .globl in current file
 api_is_globl:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  api_globl_cnt(%rip), %r13
     xorq  %r14, %r14
@@ -333,24 +330,16 @@ api_is_globl:
     jmp   .Laig_loop
 .Laig_yes:
     movl  $1, %eax
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 .Laig_no:
     xorl  %eax, %eax
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # Helper: api_print_reg_list(rdi=mask, rsi=order_arr, rdx=order_len, rcx=empty_str)
 api_print_reg_list:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12     # mask
     movq  %rsi, %r13     # order_arr
     movq  %rdx, %r14     # order_len
@@ -367,8 +356,7 @@ api_print_reg_list:
     testq %r12, %rax
     jz    .Laprl_next
 
-    pushq %r8
-    pushq %rcx
+    gas_push r8, rcx
     testq %rbx, %rbx
     jz    .Laprl_no_comma
     print_str api_str_comma
@@ -390,11 +378,7 @@ api_print_reg_list:
     movq  %r15, %rdi
     call  std_print
 .Laprl_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Helper: api_flush_func() — emit `.extern <name> # in: ... | clobber: ... | ret: ...`
@@ -475,11 +459,7 @@ api_flush_func:
 
 # Helper: api_analyze_insn(rdi=mnem, rsi=rest_of_line)
 api_analyze_insn:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12     # mnem
     movq  %rsi, %r13     # operands ptr
 
@@ -752,20 +732,12 @@ api_analyze_insn:
     call  api_record_reads
 
 .Laai_done:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Helper: api_scan_file(rdi=path)
 api_scan_file:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     movq  %rdi, %r15
     leaq  api_str_skip_api(%rip), %rsi
@@ -1001,11 +973,7 @@ api_scan_file:
     call  api_flush_func
 
 .Lasf_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -1013,8 +981,7 @@ api_scan_file:
 # ============================================================================
 .globl asmr_cmd_api
 asmr_cmd_api:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
 
     print_str api_hdr
 
@@ -1041,8 +1008,7 @@ asmr_cmd_api:
 .Laca_end:
     print_str api_ftr
     xorq  %rax, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # ============================================================================

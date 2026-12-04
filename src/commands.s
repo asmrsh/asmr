@@ -1,6 +1,7 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -284,8 +285,7 @@ str_ext_s_cmd: .asciz ".s"
 # ============================================================================
 .globl asmr_cmd_init
 asmr_cmd_init:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  asmr_g_argc(%rip), %rax
     cmpq  $3, %rax
     jl    .Linit_usage
@@ -416,14 +416,12 @@ asmr_cmd_init:
     leaq  cmd_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 .Linit_usage:
     fail_status str_init_usage
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # ============================================================================
@@ -431,10 +429,7 @@ asmr_cmd_init:
 # ============================================================================
 .globl asmr_cmd_search
 asmr_cmd_search:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
 
     # query = argv[2] or ""
     leaq  str_empty(%rip), %r12
@@ -531,17 +526,11 @@ asmr_cmd_search:
 
 .Lsearch_done:
     xorq  %rax, %rax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 .Lsearch_err:
     fail_status str_err_search
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # ============================================================================
@@ -576,10 +565,7 @@ asmr_cmd_upgrade:
 # ============================================================================
 .globl asmr_cmd_add
 asmr_cmd_add:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     movq  asmr_g_argc(%rip), %rax
     cmpq  $3, %rax
     jl    .Ladd_usage
@@ -749,32 +735,20 @@ asmr_cmd_add:
     leaq  cmd_path_buf(%rip), %rdi
     call  clasm_print_ok
 
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     jmp   asmr_cmd_sync
 
 .Ladd_usage:
     fail_status str_add_usage
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 .Ladd_nf:
     fail_status str_err_pkg_nf
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 .Ladd_is_bin:
     fail_status str_err_add_bin
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -860,11 +834,7 @@ cmd_run_prebuild_asff:
 # ============================================================================
 .globl asmr_cmd_build
 asmr_cmd_build:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $176, %rsp
 
     leaq  fn_manifest(%rip), %rdi
@@ -1186,9 +1156,7 @@ asmr_cmd_build:
     movzwl 16(%rax), %edx
     addq  %rdx, %rbx
     leaq  19(%rax), %rdi
-    pushq %rcx
-    pushq %r8
-    pushq %rdi
+    gas_push rcx, r8, rdi
     leaq  str_ext_a(%rip), %rsi
     call  mem_ends_with
     testl %eax, %eax
@@ -1213,17 +1181,13 @@ asmr_cmd_build:
     movq  8(%rsp), %rsi
     call  mem_strcpy
     popq  %rdx             # full lib path
-    popq  %rdi
-    popq  %r8
-    popq  %rcx
+    gas_pop rdi, r8, rcx
     movq  %rdx, (%r14,%rcx,8)
     incq  %rcx
     incq  %r15
     jmp   .Lbld_lib_ent
 .Lbld_lib_skip:
-    popq  %rdi
-    popq  %r8
-    popq  %rcx
+    gas_pop rdi, r8, rcx
     jmp   .Lbld_lib_ent
 .Lbld_lib_cl:
     pushq %rcx
@@ -1381,11 +1345,7 @@ asmr_cmd_build:
     movq  $1, %rax
 .Lbld_ret:
     addq  $176, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -1394,9 +1354,7 @@ asmr_cmd_build:
 # ============================================================================
 .globl asmr_cmd_run
 asmr_cmd_run:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     call  asmr_cmd_build
     testq %rax, %rax
     jnz   .Lrun_ret
@@ -1436,10 +1394,7 @@ asmr_cmd_run:
     cmpq  $120, %rcx
     jge   2f
     movq  (%r9,%rbx,8), %rax
-    pushq %rcx
-    pushq %r8
-    pushq %r9
-    pushq %rax
+    gas_push rcx, r8, r9, rax
     movq  %rax, %rdi
     test_str flag_target
     jnz   .Lrun_skip_opt
@@ -1449,26 +1404,17 @@ asmr_cmd_run:
     movq  (%rsp), %rdi
     test_str flag_no_check
     jnz   .Lrun_skip_one
-    popq  %rax
-    popq  %r9
-    popq  %r8
-    popq  %rcx
+    gas_pop rax, r9, r8, rcx
     movq  %rax, (%r12,%rcx,8)
     incq  %rcx
     incq  %rbx
     jmp   1b
 .Lrun_skip_opt:
-    popq  %rax
-    popq  %r9
-    popq  %r8
-    popq  %rcx
+    gas_pop rax, r9, r8, rcx
     addq  $2, %rbx
     jmp   1b
 .Lrun_skip_one:
-    popq  %rax
-    popq  %r9
-    popq  %r8
-    popq  %rcx
+    gas_pop rax, r9, r8, rcx
     incq  %rbx
     jmp   1b
 2:
@@ -1486,9 +1432,7 @@ asmr_cmd_run:
 .Lrun_is_lib:
     fail_status str_err_run_lib
 .Lrun_ret:
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # ============================================================================
@@ -1544,10 +1488,7 @@ cmd_fetch_bin_tool:
 
 .globl asmr_cmd_x
 asmr_cmd_x:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     movq  %rdi, %r13          # tool_idx
 
     movq  asmr_g_argc(%rip), %rax
@@ -1599,10 +1540,7 @@ asmr_cmd_x:
 .Lx_fail:
     movq  $1, %rax
 .Lx_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # (asmr_cmd_install, asmr_cmd_update, asmr_cmd_uninstall are implemented in src/tools.s)
@@ -1631,9 +1569,7 @@ asmr_cmd_lint:
 # ============================================================================
 .globl asmr_cmd_doctor
 asmr_cmd_doctor:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     print_str str_doc_hdr, asmr_version_str, str_doc_native
 
     leaq  doc_native_paths(%rip), %rbx
@@ -1679,9 +1615,7 @@ asmr_cmd_doctor:
     call  std_print
     print_str str_nl2
     movl  %ebx, %eax
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # ============================================================================

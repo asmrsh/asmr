@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -102,8 +103,7 @@ asmr_pkg_extdir: .space 1024
 # Compute crates.io-style shard path: rdi = pkg_name, rsi = out_buf -> rax = out_buf
 .globl asmr_shard_path
 asmr_shard_path:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     call  std_strlen
@@ -156,8 +156,7 @@ asmr_shard_path:
     call  std_strcpy
 .Lsh_done:
     movq  %r13, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # HTTP GET url (rdi) into asmr_http_buf -> rax = bytes read (or <=0)
@@ -198,9 +197,7 @@ asmr_http_download:
 # rdi = package, rsi = version, rdx = archive URL -> eax = 1 if allowed.
 .globl asmr_release_source_allowed
 asmr_release_source_allowed:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -265,9 +262,7 @@ asmr_release_source_allowed:
 .Lsource_allowed:
     movl  $1, %eax
 .Lsource_return:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # Accept bounded URL components. Only version fields may contain dots or plus.
@@ -308,10 +303,7 @@ reg_release_component:
 # rdi = file_path, rsi = expected_hex_64 -> rax = 1 if match else 0
 .globl asmr_verify_file_sha256
 asmr_verify_file_sha256:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     subq  $152, %rsp
     movq  %rsi, %r13
     movq  $(STD_O_RDONLY | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
@@ -376,18 +368,12 @@ asmr_verify_file_sha256:
     xorl  %eax, %eax
 .Lvsha_done:
     addq  $152, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # Helper: reg_buf_contains(rdi=buf, rsi=len, rdx=needle_cstr) -> eax=1 if found else 0
 reg_buf_contains:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -422,21 +408,14 @@ reg_buf_contains:
 .Lrbc_no:
     xorl  %eax, %eax
 .Lrbc_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # Fetch shard metadata for pkg_name (rdi), optionally matching exact target_ver (rsi, NULL/"" = latest non-yanked)
 # Populates asmr_pkg_{vers,dl,cksum,asm,kind} -> rax = 1 on success, 0 on failure
 .globl asmr_fetch_version_meta
 asmr_fetch_version_meta:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $32, %rsp
     # 0(%rsp) = target_ver (or 0), 8(%rsp) = best_ptr, 16(%rsp) = best_len
     movq  %rdi, %r12
@@ -606,11 +585,7 @@ asmr_fetch_version_meta:
     xorl  %eax, %eax
 .Lmeta_ret:
     addq  $32, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Fetch latest non-yanked shard metadata for pkg_name (rdi) into asmr_pkg_{vers,dl,cksum,asm,kind}
@@ -768,11 +743,7 @@ asmr_ensure_cas_extracted:
 # Sync one package: rdi = pkg_name -> rax = number of files hardlinked (or <0 on error)
 .globl asmr_sync_one_pkg
 asmr_sync_one_pkg:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $64, %rsp
     movq  %rdi, %r12       # pkg_name
 
@@ -872,9 +843,5 @@ asmr_sync_one_pkg:
     movq  $-1, %rax
 .Lsync_ret:
     addq  $64, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret

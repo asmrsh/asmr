@@ -3,6 +3,7 @@
 # an instant, low-token overview of package metadata, dependencies, include paths,
 # and live register contracts (`in / clobber / ret`).
 
+.include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -111,8 +112,7 @@ tr_inc_file_buf:  .space 512
 
 # Internal: tr_ends_with(rdi=str, rsi=suffix) -> eax = 1 if match else 0
 tr_ends_with:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     call  std_strlen
@@ -125,22 +125,16 @@ tr_ends_with:
     leaq  (%r12,%rcx,1), %rdi
     movq  %r13, %rsi
     call  std_streq
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 .Ltew_no:
     xorl  %eax, %eax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Internal: tr_print_inc_list(rdi=dep_name) — prints ` (.include "<dep>/a.inc", ...)` if any
 tr_print_inc_list:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     movq  %rdi, %r12            # dep_name
     xorq  %r15, %r15            # printed count
@@ -217,20 +211,13 @@ tr_print_inc_list:
     print_str tr_s_rp
 
 .Ltpil_done:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Internal: tr_print_dep_api_inc(rdi=api_inc_path, rsi=line_prefix) -> rax = 1 if printed else 0
 # Reads an api.inc file and prints every `.extern <sym> ...` line with line_prefix.
 tr_print_dep_api_inc:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
 
     movq  %rsi, %r13            # line_prefix
     leaq  tr_api_buf(%rip), %rsi
@@ -286,27 +273,18 @@ tr_print_dep_api_inc:
 
 .Ltpd_done:
     movq  %r14, %rax
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 .Ltpd_none:
     xorq  %rax, %rax
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # Internal: tr_print_dep_api(rdi=dep_name, rsi=cksum_str)
 # In --api mode, prints all exported symbols + register contracts for a dependency.
 tr_print_dep_api:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
 
     movq  %rdi, %r12            # dep_name
     movq  %rsi, %r13            # cksum (may be empty)
@@ -374,8 +352,7 @@ tr_print_dep_api:
     cmpb  $'.', (%rdi)
     je    .Ltpda_ent
 
-    pushq %rcx
-    pushq %rdi
+    gas_push rcx, rdi
     leaq  tr_ext_inc(%rip), %rsi
     call  tr_ends_with
     popq  %rdi
@@ -408,16 +385,12 @@ tr_print_dep_api:
     syscall
 
 .Ltpda_done:
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # Callback for toml_iter_section(rdi=dep_name, rsi=range_str, rdx=ctx)
 tr_dep_cb:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12            # dep_name
     movq  %rsi, %r13            # range_str
     incq  tr_dep_count(%rip)
@@ -489,8 +462,7 @@ tr_dep_cb:
     call  tr_print_dep_api
 
 .Ltdc_ret:
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Callback for std_walk_asm(rdi=src_file_path)
@@ -513,8 +485,7 @@ tr_src_file_cb:
 # ============================================================================
 .globl asmr_cmd_tree
 asmr_cmd_tree:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
 
     movq  $0, tr_opt_deps_only(%rip)
     movq  $0, tr_opt_show_api(%rip)
@@ -639,12 +610,10 @@ asmr_cmd_tree:
 
 .Lact_ok:
     xorq  %rax, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 .Lact_no_toml:
     fail_status tr_err_toml
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret

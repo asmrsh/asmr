@@ -4,6 +4,7 @@
 #   asmr task <name> [args...] # run [tasks].<name> via /bin/sh -c (forwards args)
 #   asmr <name> [args...]      # shorthand fallback when <name> is a [tasks] entry
 
+.include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -45,8 +46,7 @@ tsk_argv:         .space 544      # up to 68 pointers (sh, -c, cmd, $0, 63 args,
 
 # Callback for toml_iter_section: rdi = key, rsi = val, rdx = ctx
 tsk_list_cb:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
 
@@ -58,8 +58,7 @@ tsk_list_cb:
     call  std_print
     print_str tsk_nl
 
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Helper: check if cmd in %rdi already references "$@" or "$1" -> eax = 1/0
@@ -84,11 +83,7 @@ tsk_has_pos_ref:
 
 # Execute task: rdi = task_name, rsi = cmd_str, rdx = extra_arg_start_idx -> rax = exit_code
 tsk_exec:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12           # task_name
     movq  %rsi, %r13           # cmd_str
     movq  %rdx, %r14           # extra_arg_start_idx
@@ -151,11 +146,7 @@ tsk_exec:
     movq  asmr_g_envp(%rip), %rdx
     call  std_spawn_wait
 
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -163,9 +154,7 @@ tsk_exec:
 # ============================================================================
 .globl asmr_cmd_task
 asmr_cmd_task:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
 
     leaq  tsk_fn_toml(%rip), %rdi
     leaq  tsk_toml_buf(%rip), %rsi
@@ -227,9 +216,7 @@ asmr_cmd_task:
     fail_status tsk_err_notfound
 
 .Ltsk_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # ============================================================================

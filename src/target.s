@@ -1,6 +1,7 @@
 # src/target.s — Cross-platform & cross-architecture target resolution, toolchain discovery, and QEMU runner
 # Supports: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows
 
+.include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -134,9 +135,7 @@ asmr_target_dep_inc_a:    .space 128
 
 # Helper: rdi = primary_path, rsi = fallback_path, rdx = dst_buf -> rax = 1 if primary, 2 if fallback, 0 if neither
 tgt_pick_tool:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -168,17 +167,12 @@ tgt_pick_tool:
     movb  $0, (%r14)
     xorq  %rax, %rax
 3:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # Helper: rdi = arch, rsi = os, rdx = triple, rcx = clang_triple
 tgt_set_names:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -197,10 +191,7 @@ tgt_set_names:
     movq  %r15, %rsi
     call  std_strcpy
 
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # ============================================================================
@@ -210,8 +201,7 @@ tgt_set_names:
 # ============================================================================
 .globl asmr_target_resolve
 asmr_target_resolve:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
 
     movq  $0, asmr_target_is_cross(%rip)
     movq  $0, asmr_target_use_clang_as(%rip)
@@ -565,18 +555,13 @@ asmr_target_resolve:
     fail_status tgt_err_no_ld
 
 .Ltgt_ret:
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # asmr_target_doctor() — Print available cross-compilation toolchains & QEMU
 .globl asmr_target_doctor
 asmr_target_doctor:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     print_str tgt_doc_cross_hdr
     leaq  tgt_doc_paths(%rip), %r12
     leaq  tgt_doc_paths_end(%rip), %r13
@@ -607,9 +592,5 @@ asmr_target_doctor:
     print_str tgt_doc_none
 .Ltgt_doc_newline:
     print_str tgt_doc_nl
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret

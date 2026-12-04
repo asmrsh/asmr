@@ -2,6 +2,7 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
+.include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -119,9 +120,7 @@ tb_print_u64:
 
 # Internal: tb_test_failure(rdi=path, rsi=exit code)
 tb_test_failure:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     print_str tb_str_fail
@@ -131,9 +130,7 @@ tb_test_failure:
     movq  %r13, %rdi
     call  tb_print_u64
     leaq  tb_str_exit_end(%rip), %rdi
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     jmp   std_print
 
 # Internal: tb_parse_u64(rdi=str) -> rax
@@ -186,8 +183,7 @@ tb_starts_with:
 
 # Internal: tb_ends_with(rdi=str, rsi=sfx) -> rax (1/0)
 tb_ends_with:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     call  std_strlen
@@ -204,8 +200,7 @@ tb_ends_with:
 .Ltew_no:
     xorq  %rax, %rax
 .Ltew_done:
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Internal: tb_strcpy(rdi=dst, rsi=src) -> rax=end_ptr
@@ -245,11 +240,7 @@ tb_load_manifest:
 tb_compile_and_link_s:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $88, %rsp
 
     movq  %rdi, %r12            # src_path
@@ -344,25 +335,17 @@ tb_compile_and_link_s:
     leaq  (%rax,%rbx,1), %r9
     movzwl 16(%r9), %edx        # d_reclen
     leaq  19(%r9), %rdi         # d_name
-    pushq %rcx
-    pushq %rdx
-    pushq %r8
-    pushq %rdi
+    gas_push rcx, rdx, r8, rdi
     leaq  tb_sfx_a(%rip), %rsi
     call  tb_ends_with
-    popq  %rdi
-    popq  %r8
-    popq  %rdx
-    popq  %rcx
+    gas_pop rdi, r8, rdx, rcx
     testl %eax, %eax
     jz    .Ltcal_dnext
     cmpq  $56, %r15
     jae   .Ltcal_dnext
 
     # Copy ".asmr/lib/<d_name>" into tb_dep_libs cursor r8
-    pushq %rcx
-    pushq %rdx
-    pushq %rdi
+    gas_push rcx, rdx, rdi
     movq  %r8, (%r14,%r15,8)
     incq  %r15
     movq  %r8, %rdi
@@ -372,8 +355,7 @@ tb_compile_and_link_s:
     movq  %rax, %rdi
     call  tb_strcpy
     leaq  1(%rax), %r8
-    popq  %rdx
-    popq  %rcx
+    gas_pop rdx, rcx
 
 .Ltcal_dnext:
     addq  %rdx, %rbx
@@ -392,12 +374,7 @@ tb_compile_and_link_s:
 
 .Ltcal_done:
     addq  $88, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # =============================================================================
@@ -407,11 +384,7 @@ tb_compile_and_link_s:
 asmr_cmd_test:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $56, %rsp             # [rsp..31]=argv, [rsp+32]=passed, [rsp+40]=failed, [rsp+48]=total_t0
 
     call  asmr_cmd_build
@@ -577,18 +550,12 @@ asmr_cmd_test:
 
 .Ltct_ret:
     addq  $56, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # Return a saved stdout fd after redirecting stdout, or -1 on failure.
 tb_quiet_stdout:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  $LINUX_FCNTL, %rax
     movl  $1, %edi
     movl  $TB_F_DUPFD_CLOEXEC, %esi
@@ -625,8 +592,7 @@ tb_quiet_stdout:
     movq  $-1, %r12
 .Ltbqs_return:
     movq  %r12, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # =============================================================================
@@ -635,11 +601,7 @@ tb_quiet_stdout:
 tb_bench_one:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $88, %rsp             # [0..23]=argv, [24]=min_ns, [32]=max_ns, [40]=sum_ns, [48]=sum_cyc, [56]=t0, [64]=c0
 
     movq  %rdi, %r12            # exe
@@ -759,12 +721,7 @@ tb_bench_one:
     print_str tb_str_nl
 
     addq  $88, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
 # =============================================================================
@@ -774,11 +731,7 @@ tb_bench_one:
 asmr_cmd_bench:
     pushq %rbp
     movq  %rsp, %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp
 
     call  asmr_cmd_build
@@ -975,10 +928,5 @@ asmr_cmd_bench:
 
 .Ltcb_ret:
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret

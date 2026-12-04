@@ -761,6 +761,7 @@ def main():
     scan = commands.add_parser("scan")
     scan.add_argument("--staged", action="store_true", required=True)
     scan.add_argument("--apply", action="store_true")
+    scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
     if opts.mode == "find":
@@ -780,8 +781,12 @@ def main():
             if subprocess.run(["git", "diff", "--quiet", "--", *files]).returncode != 0:
                 raise Error("stage or revert unstaged edits to the selected assembly files first")
             tool = os.environ.get("GAS_MACRO", "gas-macro")
-            raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan",
-                                              "--verify", *[x for path in opts.includes for x in ("-I", path)], "--", *files]))
+            flags = ["--verify"]
+            if opts.stack:
+                flags.append("--stack")
+            for path in opts.includes:
+                flags.extend(("-I", path))
+            raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan", *flags, "--", *files]))
         return
     require_target()
     with project_lock():

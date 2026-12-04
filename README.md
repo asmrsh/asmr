@@ -153,7 +153,8 @@ A legacy release with no sparse index entry produces an explicit error for
 that export. Use the existing package-level `asmr add` when you want the whole package.
 
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
-on PATH. Add `--apply` to write verified substitutions to the working tree. Review
+on PATH. Add `--stack` to group register saves and restores if using ASFF
+0.6.2 or later. Add `--apply` to write verified substitutions to the working tree. Review
 and stage the resulting changes before committing.
 
 ### Bootstrap trust

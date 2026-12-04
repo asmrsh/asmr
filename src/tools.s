@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -196,8 +197,7 @@ tls_is_safe_name:
 
 # Helper: tls_bin_path(rdi=out_buf, rsi=tool) -> rax = out_buf
 tls_bin_path:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %r12, %rdi
@@ -208,14 +208,12 @@ tls_bin_path:
     movq  %r13, %rsi
     call  std_strcpy
     movq  %r12, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Helper: tls_meta_path(rdi=out_buf, rsi=tool) -> rax = out_buf
 tls_meta_path:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %r12, %rdi
@@ -226,8 +224,7 @@ tls_meta_path:
     movq  %r13, %rsi
     call  std_strcpy
     movq  %r12, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Helper: tls_read_installed_ver(rdi=tool, rsi=out_ver) -> eax = 1 if found else 0
@@ -267,8 +264,7 @@ tls_read_installed_ver:
 
 # Helper: tls_write_installed_ver(rdi=tool, rsi=vers)
 tls_write_installed_ver:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
     # Ensure ~/.local/share/asmr/installed exists
@@ -293,16 +289,14 @@ tls_write_installed_ver:
     leaq  tls_meta_buf(%rip), %rdi
     leaq  tls_msg_buf(%rip), %rsi
     call  std_write_file
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Helper: asmr_fetch_bin_tool_ver(rdi=tool, rsi=ver_or_null, rdx=out_bin_path)
 # -> rax = 0 on success, 1 on error
 .globl asmr_fetch_bin_tool_ver
 asmr_fetch_bin_tool_ver:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rdx, %r13
 
@@ -332,8 +326,7 @@ asmr_fetch_bin_tool_ver:
     jz    .Lfbtv_miss
 
     xorl  %eax, %eax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 .Lfbtv_nf:
     print_error tls_err_pkg_nf
@@ -345,15 +338,13 @@ asmr_fetch_bin_tool_ver:
     print_error tls_err_bin_miss
 .Lfbtv_fail:
     movq  $1, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Helper: tls_install_binary(rdi=tool, rsi=src_bin_path) -> rax = 0 ok, 1 err
 # Installs src_bin_path atomically into ~/.local/bin/<tool> (stored in tls_dst_path) and records version.
 tls_install_binary:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
 
@@ -402,13 +393,11 @@ tls_install_binary:
     call  tls_write_installed_ver
 
     xorl  %eax, %eax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 .Lib_fail:
     movq  $1, %rax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # ============================================================================
@@ -416,10 +405,7 @@ tls_install_binary:
 # ============================================================================
 .globl asmr_cmd_install
 asmr_cmd_install:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     xorl  %r12d, %r12d        # raw spec
     xorl  %r13d, %r13d        # explicit --version arg
     movq  $2, %rbx
@@ -511,10 +497,7 @@ asmr_cmd_install:
 .Lci_fail:
     movq  $1, %rax
 .Lci_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -522,9 +505,7 @@ asmr_cmd_install:
 # -> rax = 0 on success, 1 on failure
 # ============================================================================
 tls_update_self:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r14          # target_ver (or 0)
     movq  %rsi, %r12          # is_check
     movq  %rdx, %r13          # is_force
@@ -630,9 +611,7 @@ tls_update_self:
 .Lus_fail:
     fail_status tls_err_upd_self
 .Lus_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # ============================================================================
@@ -640,11 +619,7 @@ tls_update_self:
 # -> rax = 0 on success, 1 on failure
 # ============================================================================
 tls_update_tool:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12          # tool
     movq  %rsi, %r13          # target_ver (or 0)
     movq  %rdx, %r14          # is_check
@@ -774,11 +749,7 @@ tls_update_tool:
     call  std_strcpy
     fail_status tls_msg_buf
 .Lut_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -786,9 +757,7 @@ tls_update_tool:
 # Adds name to tls_list_buf if safe, != "asmr", exists in ~/.local/bin, and not duplicate.
 # ============================================================================
 tls_add_discovered_tool:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     movq  %rdi, %r12
 
     movq  %r12, %rdi
@@ -838,9 +807,7 @@ tls_add_discovered_tool:
     incq  %r13
     movq  %r13, tls_list_cnt(%rip)
 .Ladt_ret:
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # ============================================================================
@@ -848,11 +815,7 @@ tls_add_discovered_tool:
 # Combines ~/.local/share/asmr/installed/* and registry search.json kind="bin"
 # ============================================================================
 tls_discover_installed_tools:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  $0, tls_list_cnt(%rip)
 
     # Pass 1: iterate ~/.local/share/asmr/installed
@@ -962,11 +925,7 @@ tls_discover_installed_tools:
 
 .Ldit_done:
     movq  tls_list_cnt(%rip), %rax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -974,11 +933,7 @@ tls_discover_installed_tools:
 # ============================================================================
 .globl asmr_cmd_update
 asmr_cmd_update:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $48, %rsp
     # 0(%rsp)=is_all, 8(%rsp)=is_check, 16(%rsp)=is_force,
     # 24(%rsp)=target_arg, 32(%rsp)=explicit_ver, 40(%rsp)=had_err
@@ -1155,11 +1110,7 @@ asmr_cmd_update:
     movq  $1, %rax
 .Lcu_ret:
     addq  $48, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
@@ -1167,11 +1118,7 @@ asmr_cmd_update:
 # ============================================================================
 .globl asmr_cmd_uninstall
 asmr_cmd_uninstall:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  asmr_g_argc(%rip), %r14
     cmpq  $3, %r14
     jl    .Lun_usage
@@ -1259,9 +1206,5 @@ asmr_cmd_uninstall:
 .Lun_done:
     movq  %r15, %rax
 .Lun_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret

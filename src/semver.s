@@ -1,6 +1,7 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -182,9 +183,7 @@ asmr_semver_parse:
 # ============================================================================
 .globl asmr_semver_parse_range
 asmr_semver_parse_range:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -240,9 +239,7 @@ asmr_semver_parse_range:
     movabsq $0x7fffffffffffffff, %rax
     movq  %rax, (%r14)
 .Lspr_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # ============================================================================
@@ -265,10 +262,7 @@ asmr_semver_in_range:
 # Adds package to table (if new) and intersects [lo, hi).
 # ============================================================================
 sv_add_constraint:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     subq  $24, %rsp
     movq  %rdi, %r12            # pkg_name
     movq  %rsi, %r13            # range_str
@@ -367,10 +361,7 @@ sv_add_constraint:
     xorq  %rax, %rax
 .Lsac_ret:
     addq  $24, %rsp
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # Callback for toml_iter_section(rdi=key, rsi=val, rdx=ctx)
@@ -380,9 +371,7 @@ sv_toml_dep_cb:
 # Add one edge and serialize it to the owning package's TOML dependency section.
 # rdi=name, rsi=range, rdx=owner buffer
 sv_record_dep:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     movq  %rdi, %rbx
     movq  %rsi, %r12
     movq  %rdx, %r13
@@ -443,17 +432,13 @@ sv_record_dep:
 
     movq  %rbx, %rdi
     movq  %r12, %rsi
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     jmp   sv_add_constraint
 .Lsrd_bad:
     print_error sv_bad_dep
     movq  $1, sv_err_flag(%rip)
     movq  $-1, %rax
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # rdi=slot -> rax points to its buffered dependency records.
@@ -468,10 +453,7 @@ sv_deps_slot:
 # Finds `"deps":{...}` in an index NDJSON line and adds each `"k":"v"` constraint.
 # ============================================================================
 sv_parse_json_deps:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
     movq  %rdi, %r12            # cursor
     leaq  (%rdi,%rsi,1), %r13   # end
     movq  %rdx, %r14
@@ -575,18 +557,14 @@ sv_parse_json_deps:
     jmp   .Lpjd_next_kv
 
 .Lpjd_done:
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret
 
 # ============================================================================
 # Internal: sv_try_lock(rdi=idx) -> rax = 1 if satisfied strictly from asmr.lock
 # ============================================================================
 sv_try_lock:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     movq  %rdi, %r12
 
     cmpq  $0, sv_has_lock(%rip)
@@ -665,21 +643,18 @@ sv_try_lock:
 
     movq  %r12, %rdi
     call  sv_collect_locked_deps
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 .Ltl_no:
     xorl  %eax, %eax
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # Read v2 lock edges or recover legacy edges from the verified archive.
 # rdi = package index and sv_sec_buf = its lock table, rax = 1 or -1.
 sv_collect_locked_deps:
-    pushq %r12
-    pushq %r13
+    gas_push r12, r13
     subq  $8, %rsp
     movq  %rdi, %r12
     call  sv_deps_slot
@@ -727,8 +702,7 @@ sv_collect_locked_deps:
     movq  $-1, %rax
 .Llocked_return:
     addq  $8, %rsp
-    popq  %r13
-    popq  %r12
+    gas_pop r13, r12
     ret
 
 # ============================================================================
@@ -737,11 +711,7 @@ sv_collect_locked_deps:
 # adds its transitive deps!
 # ============================================================================
 sv_resolve_from_index:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     subq  $40, %rsp
     # 0(%rsp)=best_ver_pack, 8(%rsp)=best_line_ptr, 16(%rsp)=best_line_len, 24(%rsp)=found
     movq  %rdi, %r12
@@ -927,22 +897,14 @@ sv_resolve_from_index:
     xorl  %eax, %eax
 .Lsri_ret:
     addq  $40, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # ============================================================================
 # Internal: sv_hardlink_dir(rdi=src_dir, rsi=dst_dir) -> rax = files linked
 # ============================================================================
 sv_hardlink_dir:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12            # src_dir
     movq  %rsi, %r13            # dst_dir
 
@@ -976,8 +938,7 @@ sv_hardlink_dir:
     addq  %rcx, %rax
     movzwl 16(%rax), %edx
     addq  %rdx, %rcx
-    pushq %rcx
-    pushq %rbx
+    gas_push rcx, rbx
     leaq  19(%rax), %rbx        # d_name
 
     movq  %rbx, %rdi
@@ -1012,8 +973,7 @@ sv_hardlink_dir:
     call  std_hardlink_or_copy
     incq  %r15
 .Lshd_next:
-    popq  %rbx
-    popq  %rcx
+    gas_pop rbx, rcx
     jmp   .Lshd_ent
 
 .Lshd_close:
@@ -1025,11 +985,7 @@ sv_hardlink_dir:
 .Lshd_zero:
     xorq  %rax, %rax
 .Lshd_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Write the lock table name for package index rdi.
@@ -1132,10 +1088,7 @@ sv_cache_package:
 # ============================================================================
 .globl asmr_resolve_and_sync
 asmr_resolve_and_sync:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push rbx, r12, r13, r14
 
     movq  %rdi, sv_mode(%rip)
     movq  %rsi, sv_target_pkg(%rip)
@@ -1425,8 +1378,5 @@ asmr_resolve_and_sync:
 .Lras_fail:
     movq  $1, %rax
 .Lras_ret:
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r14, r13, r12, rbx
     ret

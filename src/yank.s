@@ -1,6 +1,7 @@
 # src/yank.s — `asmr yank <pkg>@<ver> [--undo]` (or `asmr yank <ver> [--undo]`)
 # Flips `"yanked"` on a single version entry in asmr-index and opens a verified PR via `gh`.
 
+.include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
@@ -73,10 +74,7 @@ yk_argv:          .space 80
 
 # Helper: find substring rsi inside [rdi .. rdx) -> rax = ptr or 0
 yk_find_sub:
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push r12, r13, r14, r15
     movq  %rdi, %r12           # cur
     movq  %rdx, %r13           # end
     movq  %rsi, %r14           # needle
@@ -107,10 +105,7 @@ yk_find_sub:
 .Lyfs_fail:
     xorq  %rax, %rax
 .Lyfs_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r15, r14, r13, r12
     ret
 
 # Copy [rsi .. rdx) to rdi, return updated rdi in rax
@@ -132,12 +127,7 @@ yk_copy_range:
 # ============================================================================
 .globl asmr_cmd_yank
 asmr_cmd_yank:
-    pushq %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbp, rbx, r12, r13, r14, r15
     subq  $24, %rsp
 
     movq  $0, yk_undo(%rip)
@@ -436,10 +426,5 @@ asmr_cmd_yank:
     movq  $1, %rax
 .Lyk_done:
     addq  $24, %rsp
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbx, rbp
     ret

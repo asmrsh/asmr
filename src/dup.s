@@ -1,6 +1,7 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
 # Uses: std (mem, io, hash)
 
+.include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "gas-macros/equ.inc"
 .include "std/mem.inc"
@@ -56,9 +57,7 @@ dup_pairs:         .space DUP_MAX_FILES * DUP_MAX_FILES * DUP_PAIR_SIZE
 # Helper: dup_normalize_line(rdi=src, rsi=dst) -> rax=normalized len (0 if skip)
 # Strips comments, skips directives and pure labels, collapses whitespace, normalizes .L* and [0-9]+[fb].
 dup_normalize_line:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
+    gas_push rbx, r12, r13
     movq  %rdi, %r12     # src cursor
     movq  %rsi, %r13     # dst start
     movq  %rsi, %rbx     # dst cursor
@@ -225,26 +224,18 @@ dup_normalize_line:
     movb  $0, (%rbx)
     movq  %rbx, %rax
     subq  %r13, %rax
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 .Ldnl_skip:
     movb  $0, (%r13)
     xorq  %rax, %rax
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r13, r12, rbx
     ret
 
 # Helper: dup_ingest_file(rdi=path)
 dup_ingest_file:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     movq  dup_file_cnt(%rip), %r12
     cmpq  $DUP_MAX_FILES, %r12
@@ -337,11 +328,7 @@ dup_ingest_file:
     jmp   .Ldif_line
 
 .Ldif_ret:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Helper: dup_window_hash(rdi=start_idx, rsi=win_len) -> rax=combined hash (non-zero)
@@ -435,9 +422,7 @@ dup_record_match:
     ret
 
 dup_report_match:
-    pushq %r12
-    pushq %r13
-    pushq %r14
+    gas_push r12, r13, r14
     movq  %rdi, %r12
     movq  %rsi, %r13
     movq  %rdx, %r14
@@ -460,18 +445,12 @@ dup_report_match:
     call  std_print
     print_str dup_str_nl
 
-    popq  %r14
-    popq  %r13
-    popq  %r12
+    gas_pop r14, r13, r12
     ret
 
 # Print one line per file pair, in scan order.
 dup_print_pairs:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
     leaq  dup_pairs(%rip), %r14
     xorl  %r12d, %r12d          # later file
 .Ldpp_file:
@@ -532,21 +511,13 @@ dup_print_pairs:
     incq  %r12
     jmp   .Ldpp_file
 .Ldpp_done:
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
 
 # asmr dup [--min N] [--verbose] [dir...]
 .globl asmr_cmd_dup
 asmr_cmd_dup:
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbx, r12, r13, r14, r15
 
     # Reset state
     movq  $6, dup_min_win(%rip)
@@ -767,9 +738,5 @@ asmr_cmd_dup:
     print_str dup_str_sum4
 
     xorq  %rax, %rax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbx
+    gas_pop r15, r14, r13, r12, rbx
     ret
