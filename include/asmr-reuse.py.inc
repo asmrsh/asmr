@@ -41,6 +41,7 @@ ARCHIVE_SYMBOL = re.compile(
 )
 INSTALL_SCHEMA = "2"
 BUNDLE_LIMIT = 4 << 20
+EXACT_BUNDLE_LIMIT = 12
 METADATA_LIMIT = 1 << 20
 PIN_PREFETCH_WORKERS = 7
 GROUP_BUNDLES = (
@@ -1268,20 +1269,65 @@ def transfer(file):
 
 def choose_transfers(lock, artifacts):
     missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
-    individual = set(missing)
-    bundles = []
+    sizes = {key: transfer(artifacts[key])["size"] for key in missing}
     candidates = list(lock.get("bundles", []))
     for _, field, _ in GROUP_BUNDLES:
         candidates.extend(lock.get(field, []))
 
     def saved(bundle, covered):
-        return sum(transfer(artifacts[key])["size"] for key in covered) - bundle["size"]
+        return sum(sizes[key] for key in covered) - bundle["size"]
 
-    for bundle in sorted(candidates, key=lambda b: -saved(b, missing.intersection(b["members"]))):
-        covered = individual.intersection(bundle["members"])
-        if saved(bundle, covered) > 0:
-            bundles.append(bundle)
-            individual.difference_update(covered)
+    options = [(bundle, missing.intersection(bundle["members"])) for bundle in candidates]
+    options = sorted(((bundle, keys) for bundle, keys in options if saved(bundle, keys) > 0),
+                     key=lambda option: -saved(*option))
+    # Only bundles sharing an uncached member compete with one another.
+    by_member = {}
+    for i, (_, keys) in enumerate(options):
+        for key in keys:
+            by_member.setdefault(key, []).append(i)
+    pending = set(range(len(options)))
+    bundles = []
+    individual = set(missing)
+    for i in range(len(options)):
+        if i not in pending:
+            continue
+        pending.remove(i)
+        component, seen_keys = [i], set()
+        for j in component:
+            for key in options[j][1] - seen_keys:
+                peers = pending.intersection(by_member[key])
+                component.extend(peers)
+                pending.difference_update(peers)
+            seen_keys.update(options[j][1])
+
+        ordered = [options[j] for j in sorted(component)]
+        if len(ordered) <= EXACT_BUNDLE_LIMIT:
+            # A bundle with no marginal savings cannot gain value as more
+            # members become covered. Try both choices for the other bundles.
+            def best(start, remaining):
+                best_gain, best_choices = 0, ()
+                for index in range(start, len(ordered)):
+                    bundle, keys = ordered[index]
+                    covered = keys & remaining
+                    gain = saved(bundle, covered)
+                    if gain > 0:
+                        rest, choices = best(index + 1, remaining - covered)
+                        if gain + rest > best_gain:
+                            best_gain, best_choices = gain + rest, (index, *choices)
+                return best_gain, best_choices
+
+            _, choices = best(0, seen_keys)
+            for j in choices:
+                bundle, keys = ordered[j]
+                bundles.append(bundle)
+                individual.difference_update(keys)
+        else:
+            # Keep transfer planning bounded for large overlapping groups.
+            for bundle, keys in ordered:
+                covered = individual & keys
+                if saved(bundle, covered) > 0:
+                    bundles.append(bundle)
+                    individual.difference_update(covered)
     return missing, individual, bundles
 
 

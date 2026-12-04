@@ -5,6 +5,7 @@ from functools import partial
 import gzip
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -98,6 +99,47 @@ with tempfile.TemporaryDirectory() as temp:
             (restored / "asmr.reuse.lock").write_bytes((cold / "asmr.reuse.lock").read_bytes())
             assert call(restored, "sync") == ["/" + artifact.relative_to(root).as_posix()]
             assert (restored / installed).read_bytes() == (cold / installed).read_bytes()
+
+            # A bundle covering three objects saves more on its own than
+            # either pair, but downloading two separate pairs saves even more.
+            partial = new_project("partial")
+            call(partial, "add", *terms[:4])
+            partial_lock = json.loads((partial / "asmr.reuse.lock").read_bytes())
+            files = partial_lock["files"]
+            costs = [file.get("gzip", file)["size"] for file in files]
+            pair_savings = min(costs) // 3
+
+            def make_bundle(label, indexes, savings):
+                members = [files[i] for i in indexes]
+                payload = b"".join((root / file["url"].removeprefix(base + "/")).read_bytes()
+                                   for file in members)
+                target = sum(costs[i] for i in indexes) - savings
+                padding = target - len(gzip.compress(payload, mtime=0)) - 1
+                assert padding > 0
+                output = BytesIO()
+                with gzip.GzipFile(filename="x" * padding, fileobj=output, mode="wb", mtime=0) as stream:
+                    stream.write(payload)
+                wire = output.getvalue()
+                assert len(wire) == target
+                path = artifact.with_name(f"{label}.pack.gz")
+                path.write_bytes(wire)
+                url = "/" + path.relative_to(root).as_posix()
+                return {"members": [file["sha256"] for file in members], "package": "group",
+                        "url": base + url, "sha256": hashlib.sha256(wire).hexdigest(), "size": len(wire)}, url
+
+            wide, wide_url = make_bundle("wide", [0, 1, 2], pair_savings * 3 // 2)
+            left, left_url = make_bundle("left", [0, 1], pair_savings)
+            right, right_url = make_bundle("right", [2, 3], pair_savings)
+            partial_lock["object_bundles"] = [wide, left, right]
+            smaller = new_project("smaller")
+            (smaller / "asmr.reuse.lock").write_text(json.dumps(partial_lock))
+            urls = call(smaller, "sync")
+            assert sorted(urls) == sorted([left_url, right_url]) and wide_url not in urls, urls
+            optimized_bytes = left["size"] + right["size"]
+            greedy_bytes = wide["size"] + costs[3]
+            assert optimized_bytes < greedy_bytes
+            assert (smaller / installed).read_bytes() == (partial / installed).read_bytes()
+            print(f"Overlapping bundles: {optimized_bytes} bytes instead of {greedy_bytes}.")
 
             headers = root / "headers"
             (headers / "include/headers").mkdir(parents=True)

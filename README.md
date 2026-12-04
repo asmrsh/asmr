@@ -264,6 +264,9 @@ an identical SHA-256 share a machine-wide cache. A publisher can add a smaller g
 decoded object. With `--bundle` or `bundle = true` under `[reuse]`, the
 publisher can offer one gzip transfer for a set of objects. ASMR uses it only when the closure contains
 every member and it costs less than fetching the remaining objects separately.
+For up to 12 bundle options that overlap on uncached objects, ASMR compares
+combinations and takes the one with the fewest download bytes. Larger
+overlapping groups use a greedy selection to bound planning time.
 It verifies the bundle and each unpacked object against their SHA-256 digests.
 Standalone object URLs remain in the lock for clients without bundle support.
 A legacy release with no sparse index entry produces an explicit error for
