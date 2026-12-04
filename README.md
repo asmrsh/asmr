@@ -207,6 +207,10 @@ locks can restore the pinned bytes as long as the release assets are available.
 Whole-package locks record the dependency edges for each pinned version. A cold,
 locked restore can follow those edges without contacting the registry. Restoring
 an older lock reads dependencies from the verified archives and updates the lock.
+Use `[release.dependencies]` for additional dependencies of the whole release,
+such as a link library consumed by export in the source checkout. Whole-package
+registry records list the union of `[dependencies]` and `[release.dependencies]`.
+Each dependency name belongs in at most one of those tables.
 
 ### Publish sparse artifacts
 

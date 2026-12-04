@@ -32,7 +32,8 @@ def git(repo, *args):
 def stage(repo, version, dest):
     tag = f"v{version}"
     paths = git(repo, "ls-tree", "-rz", "--name-only", tag, "--",
-                "asmr.toml", "asmr.lock", "api.inc", "include", "src").decode().split("\0")
+                "asmr.toml", "asmr.lock", "asmr.reuse.lock", "asmr.reuse.trust.toml",
+                "api.inc", "include", "src").decode().split("\0")
     dest.mkdir(parents=True)
     for name in filter(None, paths):
         path = dest / name
@@ -45,6 +46,7 @@ def main():
     parser.add_argument("workspace", type=Path)
     parser.add_argument("registry", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--asmr", default="asmr", help="ASMR client for restoring per-export dependencies")
     parser.add_argument("--local", action="store_true", help="write file URLs for testing")
     args = parser.parse_args()
     out = args.out.resolve()
@@ -81,6 +83,8 @@ def main():
                     (inc / name).symlink_to(path, target_is_directory=True)
                 for plain in (provider.root / "include").glob("*.inc"):
                     (inc / plain.name).symlink_to(plain)
+            if (pkg.root / "asmr.reuse.lock").is_file():
+                subprocess.run([args.asmr, "reuse", "sync"], cwd=pkg.root, check=True)
             pkg.build()
         latest = {name: roots[name, max(choices, key=publisher.reuse.version)]
                   for name, choices in versions.items()}

@@ -13,7 +13,7 @@ import tempfile
 import tomllib
 
 asmr = Path(sys.argv[1]).resolve()
-packages = {"parent": {"child": "^1"}, "child": {"leaf": "^1"}, "leaf": {"child": "^1"}}
+packages = {"parent": {"child": "^1", "leaf": "^1"}, "child": {"leaf": "^1"}, "leaf": {"child": "^1"}}
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -21,7 +21,10 @@ with tempfile.TemporaryDirectory() as directory:
     for name, deps in packages.items():
         archive = root / f"{name}.tar.gz"
         manifest = f'[package]\nname = "{name}"\nversion = "1.0.0"\n[dependencies]\n'
-        manifest += "".join(f'{dep} = "{value}"\n' for dep, value in deps.items())
+        manifest += "".join(f'{dep} = "{value}"\n' for dep, value in deps.items()
+                            if (name, dep) != ("parent", "leaf"))
+        if name == "parent":
+            manifest += '[release.dependencies]\nleaf = "^1"\n'
         with tarfile.open(archive, "w:gz") as dst:
             for path, contents in (
                 ("asmr.toml", manifest),
