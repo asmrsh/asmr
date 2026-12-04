@@ -286,7 +286,8 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
     return None
 
 
-def code_fingerprints(data, standalone=False, external=False, read_only=False, private=False, sized=False):
+def code_fingerprints(data, standalone=False, external=False, read_only=False, private=False, sized=False,
+                      symbol_ranges=False):
     """Hash independent functions, optionally including sized entries in shared sections."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
@@ -396,8 +397,13 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False, p
             for position, entry in enumerate(entries):
                 name, info, visibility, value, extent = entry
                 limit = entries[position + 1][3] if position + 1 < len(entries) else size
+                # Only strong, visible exports can start a guessed range.
+                allowed = info in (2, 0x12)
+                if symbol_ranges and not extent and info in (0x10, 0x12) and not visibility:
+                    extent = limit - value
+                    allowed = True
                 end = value + extent
-                if (info in (2, 0x12) and not visibility and extent and value >= previous_end
+                if (allowed and not visibility and extent > 0 and value >= previous_end
                         and end <= min(limit, size)):
                     key = (index, value, extent)
                     windows[key] = [name]
@@ -1204,16 +1210,17 @@ def match_function_input(data, opts):
             remaining -= len(support)
         fingerprints = code_fingerprints(link_private_objects(objects), private=True)
     else:
-        fingerprints = code_fingerprints(data, sized=True)
+        fingerprints = code_fingerprints(data, sized=True, symbol_ranges=opts.symbol_ranges)
     if fingerprints is None:
         raise Error("expected a valid x86-64 relocatable object within the code size limit")
     if opts.extern_relocs:
-        external = code_fingerprints(data, external=True, sized=True)
+        external = code_fingerprints(data, external=True, sized=True, symbol_ranges=opts.symbol_ranges)
         if external is None:
             raise Error("invalid symbol in external-relocation match input")
         fingerprints.update(external)
     if opts.rodata:
-        constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True, sized=True)
+        constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True, sized=True,
+                                      symbol_ranges=opts.symbol_ranges)
         if constants is None:
             raise Error("invalid read-only-data match input")
         fingerprints.update(constants)
@@ -2277,6 +2284,8 @@ def main(asmr_executable=None):
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     match.add_argument("--rodata", action="store_true", help="include RIP-relative LEA references to local read-only data")
+    match.add_argument("--symbol-ranges", action="store_true",
+                       help="also check unsized exports up to the next symbol or section end")
     match.add_argument("--private-relocs", action="store_true", help="match reachable private ELF sections")
     match.add_argument("--support", type=Path, action="append", default=[],
                        help="add a private support object to --functions --private-relocs")
@@ -2382,6 +2391,8 @@ def main(asmr_executable=None):
             raise Error("--extern-relocs requires --functions")
         if opts.rodata and opts.functions is None:
             raise Error("--rodata requires --functions")
+        if opts.symbol_ranges and (opts.functions is None or opts.private_relocs):
+            raise Error("--symbol-ranges requires --functions without --private-relocs")
         if opts.private_relocs and (opts.functions is None or opts.extern_relocs or opts.rodata):
             raise Error("--private-relocs requires --functions and selects its own matching mode")
         if opts.support and not opts.private_relocs:

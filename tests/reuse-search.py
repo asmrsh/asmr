@@ -362,12 +362,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     relocated = assemble_fixture("relocated", ".text\n.globl relocated\nrelocated:\n"
                                  "    leaq external(%rip), %rax\n    ret\n")
     multiple = assemble_fixture("multiple", ".text\n.globl a, b\na:\n    ret\nb:\n    ret\n")
-    sized = assemble_fixture("sized", ".text\n.type code_original,@function\n" + "".join(
+    sized_source = ".text\n.type code_original,@function\n" + "".join(
         f".globl {name}\n.type {name},@function\n{name}:\n{text}.size {name},.-{name}\n"
         for name, text in (("plain", body), ("redirect", "    call code_original\n    ret\n"))
-    ))
+    )
+    sized = assemble_fixture("sized", sized_source)
+    unsized_external = assemble_fixture(
+        "unsized_external",
+        "\n".join(line for line in sized_source.split("\n") if not line.startswith(".size ")),
+    )
     unsized = assemble_fixture("unsized", ".text\n.globl plain\n.type plain,@function\nplain:\n" + body
                                + ".globl tail\ntail:\n    ret\n")
+    unsized_alias = assemble_fixture("unsized_alias", ".text\n.globl first, alias, end\nfirst:\nalias:\n"
+                                     + body + "end:\n    ret\n")
     overlap = assemble_fixture("overlap", ".text\n.globl first, second\n.type first,@function\n"
                                ".type second,@function\nfirst:\n    nop\nsecond:\n"
                                + body + ".size second,.-second\n.size first,.-first\n")
@@ -541,6 +548,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert match("--functions", unsized) == {"checked": 0, "matches": []}
             assert match("--functions", overlap) == {"checked": 0, "matches": []}
             assert not Handler.requests
+            assert match("--functions", unsized, "--symbol-ranges") == {
+                "checked": 2,
+                "matches": [{
+                    "symbols": ["plain"],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }
+            ret_hash = hashlib.sha256(b"asmr/x86_64/code/v1\0\xc3").hexdigest()
+            assert sorted(Handler.requests) == sorted(
+                f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, ret_hash)
+            ), Handler.requests
+            assert match("--functions", unsized_alias, "--symbol-ranges") == {"checked": 1, "matches": []}
+            assert match("--functions", overlap, "--symbol-ranges") == {"checked": 0, "matches": []}
+            assert match("--functions", unsized_external, "--symbol-ranges", "--extern-relocs") == sized_match
             assert match("--functions", combined) == {
                 "checked": 3,
                 "matches": [{

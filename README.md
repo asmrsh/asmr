@@ -156,6 +156,10 @@ accepts a sized local function that covers its section, or multiple strong
 exports that name the same section entry. A shared executable section can
 provide individual functions with explicit ELF function types and sizes,
 such as GAS `.type` and `.size` directives. Their ranges must be unambiguous.
+Add `--symbol-ranges` to look for matches in shared sections with unsized global
+entries. It hashes from each eligible entry to the next global symbol, typed
+local function, or section end. Review the inferred range and calling contract
+before adopting a match.
 ASMR skips functions with
 relocations by default and queries each distinct eligible code hash once.
 Results list the symbols for each match and omit ambiguous names.
