@@ -52,12 +52,17 @@ provider_value:
 middle_value:
     jmp provider_value
 """, """
-.include "asmr-reuse/provider/provider_add.inc"
+.include "provider/legacy.inc"
 .macro middle_add
 1:  provider_add
 .endm
 """)
+    manifest = middle / "asmr.toml"
+    manifest.write_text(manifest.read_text() + '[reuse.includes]\n"provider/legacy.inc" = ["provider_add"]\n')
     run(middle, "reuse", "add", "provider::provider_value", "provider::provider_add")
+    alias = middle / ".asmr/include/provider/legacy.inc"
+    assert alias.is_symlink()
+    assert alias.read_text() == '.include "asmr-reuse/provider/provider_add.inc"\n'
     publish(middle)
 
     consumer = package("consumer", "bin", """
@@ -103,5 +108,14 @@ _start:
     subprocess.run(["ar", "d", archive, f"{obj['sha256']}.o"], check=True)
     missing_object = publish(middle, root / "missing", check=False)
     assert missing_object.returncode and "does not match asmr.reuse.lock" in missing_object.stderr
+
+    alias.unlink()
+    alias.write_text("# local override\n")
+    refused = subprocess.run([asmr, "reuse", "sync"], cwd=middle, env=env, capture_output=True, text=True)
+    assert refused.returncode and "cannot replace unmanaged include" in refused.stderr
+    manifest.write_text(manifest.read_text().split("[reuse.includes]")[0])
+    run(middle, "reuse", "sync")
+    assert alias.read_text() == "# local override\n"
+    assert not (middle / ".asmr/include/asmr-reuse/.aliases/provider/legacy.inc").exists()
 
 print("Sparse publication preserved pinned function and macro dependencies.")

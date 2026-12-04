@@ -68,10 +68,11 @@ def main():
                     for name, choices in versions.items()}
         for pkg in roots.values():
             locked = publisher.reuse.read_toml(pkg.root / "asmr.lock").get("pkg", {})
+            sparse = (pkg.root / "asmr.reuse.lock").is_file()
             inc = pkg.root / ".asmr/include"
             inc.mkdir(parents=True)
             for name, choices in versions.items():
-                if name == pkg.name:
+                if name == pkg.name or (sparse and name not in locked):
                     continue
                 pinned = locked.get(name, {}).get("version")
                 available = [v for v in choices if publisher.reuse.allows(v, pkg.rule(name))]
@@ -83,7 +84,7 @@ def main():
                     (inc / name).symlink_to(path, target_is_directory=True)
                 for plain in (provider.root / "include").glob("*.inc"):
                     (inc / plain.name).symlink_to(plain)
-            if (pkg.root / "asmr.reuse.lock").is_file():
+            if sparse:
                 subprocess.run([args.asmr, "reuse", "sync"], cwd=pkg.root, check=True)
             pkg.build()
         latest = {name: roots[name, max(choices, key=publisher.reuse.version)]

@@ -214,6 +214,17 @@ Use `[release.dependencies]` for additional dependencies of the whole release,
 such as a link library consumed by export in the source checkout. Whole-package
 registry records list the union of `[dependencies]` and `[release.dependencies]`.
 Each dependency name belongs in at most one of those tables.
+For public GAS headers that use a whole-package include path, declare the
+subset needed in the source checkout under `[reuse.includes]` and lock those
+exports with `asmr reuse add`:
+
+```toml
+[reuse.includes]
+"gas-macros/elf.inc" = [".gas_comdat"]
+```
+
+`asmr sync` projects the listed headers into that include path. A whole
+package in `asmr.lock` supplies its own include files.
 
 ### Publish sparse artifacts
 

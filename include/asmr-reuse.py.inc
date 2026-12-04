@@ -30,6 +30,7 @@ FULL_LOCK = Path("asmr.lock")
 STATE = Path(".asmr")
 LIB = STATE / "lib/libasmr-reuse.a"
 INC = STATE / "include/asmr-reuse"
+INCLUDE_ALIASES = INC / ".aliases"
 IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 HASH = re.compile(r"[0-9a-f]{64}")
 BUNDLE_LIMIT = 4 << 20
@@ -692,8 +693,69 @@ def fetch_bundle(bundle, artifacts):
             atomic(cache_path(key), member)
 
 
-def install(lock):
+def include_aliases(lock, full):
+    specs = read_toml(Path("asmr.toml")).get("reuse", {}).get("includes", {})
+    if not isinstance(specs, dict):
+        raise Error("[reuse.includes] must be a table")
+    if specs or INCLUDE_ALIASES.exists() or INCLUDE_ALIASES.is_symlink():
+        for directory in (STATE, INC.parent, INC, INCLUDE_ALIASES):
+            if directory.is_symlink():
+                raise Error(f"cannot project includes through a symlink: {directory}")
+    available = {f["name"] for f in lock["files"] if f["kind"] == "inc"}
+    aliases = {}
+    for path, macros in specs.items():
+        parts = path.split("/")
+        if len(parts) != 2 or not parts[1].endswith(".inc"):
+            raise Error(f"expected package/header.inc in [reuse.includes]: {path}")
+        package = identity(parts[0])
+        identity(parts[1].removesuffix(".inc"))
+        if not isinstance(macros, list) or not macros or any(not isinstance(m, str) for m in macros):
+            raise Error(f"{path}: expected a list of sparse exports from {package}")
+        names = [f"{package}/{identity(m)}" for m in macros]
+        if package in full:
+            continue
+        missing = set(names) - available
+        if missing:
+            raise Error(f"{path}: missing locked includes: {', '.join(sorted(missing))}")
+        destination = STATE / "include" / path
+        target = os.path.relpath(INCLUDE_ALIASES / path, destination.parent)
+        if (destination.parent.is_symlink() or (INCLUDE_ALIASES / package).is_symlink()
+                or (destination.is_symlink() and os.readlink(destination) != target)
+                or (destination.exists() and not destination.is_symlink())):
+            raise Error(f"cannot replace unmanaged include: {destination}")
+        aliases[path] = "".join(f'.include "asmr-reuse/{name}.inc"\n' for name in dict.fromkeys(names)).encode()
+    return aliases
+
+
+def project_include_aliases(aliases):
+    changed = False
+    for old in INCLUDE_ALIASES.glob("*/*.inc"):
+        if old.parent.is_symlink():
+            continue
+        path = old.relative_to(INCLUDE_ALIASES)
+        if path.as_posix() not in aliases:
+            destination = STATE / "include" / path
+            target = os.path.relpath(old, destination.parent)
+            if not destination.parent.is_symlink() and destination.is_symlink() and os.readlink(destination) == target:
+                destination.unlink()
+            old.unlink()
+            changed = True
+    for path, data in aliases.items():
+        generated = INCLUDE_ALIASES / path
+        if generated.is_symlink() or not generated.is_file() or generated.read_bytes() != data:
+            atomic(generated, data)
+            changed = True
+        destination = STATE / "include" / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not destination.is_symlink():
+            destination.symlink_to(os.path.relpath(generated, destination.parent))
+            changed = True
+    return changed
+
+
+def install(lock, full):
     validate_sources(lock)
+    aliases = include_aliases(lock, full)
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
@@ -719,6 +781,8 @@ def install(lock):
     if marker.exists() and marker.read_text() == expected and all(
         dest.exists() and dest.read_bytes() == source.read_bytes() for dest, source in includes.items()
     ) and (not archive_inputs or LIB.is_file()):
+        if project_include_aliases(aliases):
+            atomic(marker, expected.encode())
         return
     with tempfile.TemporaryDirectory(dir=STATE) as scratch:
         temp = Path(scratch)
@@ -739,6 +803,7 @@ def install(lock):
         for old in INC.glob("*/*.inc"):
             if old not in includes:
                 old.unlink()
+        project_include_aliases(aliases)
         archive_hash = digest(LIB.read_bytes()) if LIB.is_file() else ""
         atomic(marker, (digest(encode(lock)) + " " + archive_hash).encode())
 
@@ -819,7 +884,7 @@ def main():
                 check_versions(old, full)
                 if approved is not None:
                     check_approvals(old, approved)
-                install(old)
+                install(old, full)
             return
         if LOCK.exists():
             validate_sources(old)
@@ -846,7 +911,7 @@ def main():
         else:
             describe(new)
         if opts.mode != "plan":
-            install(new)
+            install(new, full)
             atomic(LOCK, encode(new))
 
 if __name__ == "__main__":

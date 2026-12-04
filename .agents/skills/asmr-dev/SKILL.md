@@ -53,6 +53,10 @@ Use the macro's own include when it is generated with dependency includes.
 This works for the COMDAT aliases in gas-macros 0.1.7, `PATCH_SLOT` in Patch
 0.1.4, `HOTPLUG_LAZY_SLOT` in Hotplug 0.1.6, and `std_hex_rodata` in Std 0.5.4.
 Verify a macro import by assembling an invocation.
+For a public header that includes a whole-package path, declare the needed
+exports under `[reuse.includes]` and the whole-release dependency under
+`[release.dependencies]`. Check both a cold source sync and a whole-package
+consumer before publishing.
 
 Use the default index for public dependencies unless the project has an explicit
 trusted registry. Commit and review changes to `asmr.lock` and
