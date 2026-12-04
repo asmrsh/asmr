@@ -9,6 +9,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+from random import Random
 import subprocess
 import sys
 import tempfile
@@ -343,6 +344,31 @@ with tempfile.TemporaryDirectory() as temp:
                 "features::features_unused"
             }
             assert not call(single_closure, "sync")
+
+            inferred = root / "inferred"
+            (inferred / "src").mkdir(parents=True)
+            (inferred / "asmr.toml").write_text(
+                '[package]\nname = "inferred"\nversion = "1.0.0"\n'
+                '[reuse]\nsplit_local_sections = true\nbundle_single_exports = true\n'
+            )
+            (inferred / "payload").write_bytes(Random(0).randbytes(4096))
+            (inferred / "src/inferred.s").write_text(
+                '.section .text.big_support,"ax"\nbig_support: ret\n.incbin "payload"\n'
+                '.section .text.large,"ax"\n.globl inferred_large\ninferred_large: call big_support\nret\n.incbin "payload"\n'
+                '.section .text.tiny_support,"ax"\ntiny_support: ret\n'
+                '.section .text.small,"ax"\n.globl inferred_small\ninferred_small: call tiny_support\nret\n'
+            )
+            subprocess.run([sys.executable, publisher, "--compress", "--out", root,
+                            "--url", base + "/assets/{package}/{version}/{asset}", inferred], check=True)
+            skim = new_project("inferred-single-export")
+            urls = call(skim, "add", "inferred::inferred_large")
+            assert len(urls) == 1 and urls[0].endswith(".pack.gz"), urls
+            auto_lock = json.loads((skim / "asmr.reuse.lock").read_bytes())
+            assert len(auto_lock["files"]) == 2 and len(auto_lock["object_bundles"]) == 1, auto_lock
+            assert "inferred::inferred_small" not in {file["name"] for file in auto_lock["files"]}
+            tiny = new_project("inferred-unprofitable")
+            urls = call(tiny, "add", "inferred::inferred_small")
+            assert len(urls) == 2 and all(not url.endswith(".pack.gz") for url in urls), urls
 
             bad_member = new_project("bad-member")
             unpacked = bytearray(gzip.decompress(artifact.read_bytes()))

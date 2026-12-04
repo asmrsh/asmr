@@ -262,6 +262,10 @@ An object group may contain just one export when its closure has multiple
 objects. For example, `bundle_objects = [["find_substring"]]` bundles the
 objects needed by that function. The client still checks that every bundled
 object is needed and that the bundle saves bytes.
+Set `bundle_single_exports = true` to infer these one-export bundles from
+each export's own objects. The publisher keeps an inferred bundle only when
+its payload and additional metadata together are smaller than the individual
+transfers. Explicit groups still take precedence.
 
 For a new release, set `bundle_member_counts = true` under `[reuse]` to add
 the number of unique artifacts to each bundle reference. When the requested

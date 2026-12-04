@@ -65,6 +65,9 @@ class Package:
         self.bundle_member_counts = self.settings.get("bundle_member_counts", False)
         if type(self.bundle_member_counts) is not bool:
             raise reuse.Error(f"{self.name}: bundle_member_counts must be a boolean")
+        self.bundle_single_exports = self.settings.get("bundle_single_exports", False)
+        if type(self.bundle_single_exports) is not bool:
+            raise reuse.Error(f"{self.name}: bundle_single_exports must be a boolean")
         self.deps = manifest.get("dependencies", {})
         self.prefix = reuse.package_export_prefix(manifest)
         self.headers = sorted((root / "include").rglob("*.inc"))
@@ -349,7 +352,8 @@ def write_group_bundles(out, pkg, exports, url, setting, kind):
     groups = pkg.settings.get(setting, [])
     if not isinstance(groups, list):
         raise reuse.Error(f"{pkg.name}: {setting} must list groups of exports")
-    if not groups:
+    automatic = kind == "o" and pkg.bundle_single_exports
+    if not groups and not automatic:
         return {}
     eligible = {symbol: files for symbol, files, _ in exports
                 if files and all(file["kind"] == kind for file in files)}
@@ -361,16 +365,26 @@ def write_group_bundles(out, pkg, exports, url, setting, kind):
                 or len(set(group)) != len(group) or not used.isdisjoint(group)):
             raise reuse.Error(f"{pkg.name}: {setting} requires disjoint groups of at least {minimum} {kind} exports")
         used.update(group)
+    candidates = [(group, False) for group in groups]
+    if automatic:
+        candidates.extend(([name], True) for name, files in eligible.items() if name not in used and len(files) > 1)
+    for group, inferred in candidates:
         files = {file["sha256"]: file for name in group for file in eligible[name]}
         if len(files) < 2:
             continue
         if sum(f["size"] for f in files.values()) > reuse.BUNDLE_LIMIT:
+            if inferred:
+                continue
             raise reuse.Error(f"{pkg.name}: oversized artifacts in {setting}")
         asset, payload, metadata = bundle_payload(out, pkg, files, url)
+        count = len(files) if pkg.bundle_member_counts or len(group) == 1 else None
+        overhead = 0
+        if inferred:
+            reference = f',"object_bundle":"{"0" * 64}","object_bundle_member_count":{count}'
+            overhead = len(metadata) + len(reference)
         if (len(metadata) <= reuse.METADATA_LIMIT
-                and len(payload) < sum(reuse.transfer(f)["size"] for f in files.values())):
+                and len(payload) + overhead < sum(reuse.transfer(f)["size"] for f in files.values())):
             pointer = store_bundle(out, pkg, asset, payload, metadata)
-            count = len(files) if pkg.bundle_member_counts or len(group) == 1 else None
             pointers.update((name, (pointer, count)) for name in group)
     return pointers
 
