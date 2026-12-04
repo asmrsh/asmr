@@ -3,6 +3,7 @@
 # an instant, low-token overview of package metadata, dependencies, include paths,
 # and live register contracts (`in / clobber / ret`).
 
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
@@ -456,10 +457,7 @@ tr_src_file_cb:
 asmr_cmd_tree:
     gas_push r12, r13
 
-    movq  $0, tr_opt_deps_only(%rip)
-    movq  $0, tr_opt_show_api(%rip)
-    movq  $0, tr_has_lock(%rip)
-    movq  $0, tr_dep_count(%rip)
+    gas_clear_qwords tr_opt_deps_only(%rip), tr_opt_show_api(%rip), tr_has_lock(%rip), tr_dep_count(%rip)
 
     # Parse CLI flags
     movq  $2, %r12

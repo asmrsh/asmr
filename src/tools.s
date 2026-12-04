@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
@@ -828,12 +829,7 @@ asmr_cmd_update:
     subq  $48, %rsp
     # 0(%rsp)=is_all, 8(%rsp)=is_check, 16(%rsp)=is_force,
     # 24(%rsp)=target_arg, 32(%rsp)=explicit_ver, 40(%rsp)=had_err
-    movq  $0, 0(%rsp)
-    movq  $0, 8(%rsp)
-    movq  $0, 16(%rsp)
-    movq  $0, 24(%rsp)
-    movq  $0, 32(%rsp)
-    movq  $0, 40(%rsp)
+    gas_clear_qwords 0(%rsp), 8(%rsp), 16(%rsp), 24(%rsp), 32(%rsp), 40(%rsp)
 
     movq  $2, %rbx
     movq  asmr_g_argc(%rip), %r14

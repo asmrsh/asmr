@@ -1,6 +1,7 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
@@ -880,10 +881,7 @@ asmr_cmd_build:
 
     # Local inputs use mtime. Package headers can have an epoch mtime, so
     # use ctime for the files projected from the dependency cache.
-    movq  $0, cmd_max_inc_mt(%rip)
-    movq  $0, cmd_have_headers(%rip)
-    movq  $0, cmd_max_obj_mt(%rip)
-    movq  $0, cmd_need_link(%rip)
+    gas_clear_qwords cmd_max_inc_mt(%rip), cmd_have_headers(%rip), cmd_max_obj_mt(%rip), cmd_need_link(%rip)
 
     leaq  str_inc_dir(%rip), %rdi
     leaq  cmd_local_inc_cb(%rip), %rsi

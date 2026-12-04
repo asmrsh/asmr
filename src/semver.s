@@ -1,6 +1,7 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
@@ -666,10 +667,7 @@ sv_resolve_from_index:
     subq  $40, %rsp
     # 0(%rsp)=best_ver_pack, 8(%rsp)=best_line_ptr, 16(%rsp)=best_line_len, 24(%rsp)=found
     movq  %rdi, %r12
-    movq  $0, 0(%rsp)
-    movq  $0, 8(%rsp)
-    movq  $0, 16(%rsp)
-    movq  $0, 24(%rsp)
+    gas_clear_qwords 0(%rsp), 8(%rsp), 16(%rsp), 24(%rsp)
 
     # Build shard URL
     gas_index_addr_copy sv_pkg_names, $6, %r12, %rax, %rdi
@@ -1162,12 +1160,7 @@ asmr_resolve_and_sync:
 
     movq  %rdi, sv_mode(%rip)
     movq  %rsi, sv_target_pkg(%rip)
-    movq  $0, sv_pkg_cnt(%rip)
-    movq  $0, sv_has_lock(%rip)
-    movq  $0, sv_lock_has_deps(%rip)
-    movq  $0, sv_lock_dirty(%rip)
-    movq  $0, sv_err_flag(%rip)
-    movq  $0, sv_total_files(%rip)
+    gas_clear_qwords sv_pkg_cnt(%rip), sv_has_lock(%rip), sv_lock_has_deps(%rip), sv_lock_dirty(%rip), sv_err_flag(%rip), sv_total_files(%rip)
 
     # 1. Read asmr.toml
     leaq  sv_fn_manifest(%rip), %rdi
