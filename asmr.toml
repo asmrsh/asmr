@@ -18,7 +18,7 @@ description = "Zero-server, self-hosted assembly package manager written in pure
 "clasm/ansi.inc" = ["clasm_print_err", "clasm_print_ok"]
 "clasm/args.inc" = [
     "clasm_get_opt", "clasm_getenv", "clasm_has_flag",
-    "clasm_is_flag", "clasm_parse_argc_argv", "clasm_streq",
+    "clasm_is_flag", "clasm_parse_argc_argv",
 ]
 "gas-macros/branch.inc" = ["gas_je_any", "gas_je_space_tab"]
 "gas-macros/equ.inc" = ["gas_equ"]

@@ -1592,7 +1592,7 @@ asmr_cmd_self_test:
     testl %eax, %eax
     jz    .Lst_fail
     leaq  cmd_name_buf(%rip), %rdi
-    test_str str_pkg_asmr, clasm_streq
+    test_str str_pkg_asmr
     jz    .Lst_fail
 
     # 3. json

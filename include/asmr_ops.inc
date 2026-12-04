@@ -68,9 +68,9 @@
 .endm
 
 # Compare the string in %rdi with a static string. ZF means no match.
-.macro test_str src, compare=mem_streq
+.macro test_str src
     leaq  \src(%rip), %rsi
-    call  \compare
+    call  mem_streq
     testl %eax, %eax
 .endm
 

@@ -13,9 +13,7 @@
 # Match argv[1] in %r12 and jump to the given handler on equality.
 .macro match_cmd command, handler
     movq  %r12, %rdi
-    leaq  cmd_s_\command\()(%rip), %rsi
-    call  clasm_streq
-    testl %eax, %eax
+    test_str cmd_s_\command
     jnz   .Ldo_\handler
 .endm
 

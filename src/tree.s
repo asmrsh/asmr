@@ -474,17 +474,17 @@ asmr_cmd_tree:
     movq  (%rax,%r12,8), %r13
 
     movq  %r13, %rdi
-    test_str tr_flag_deps, clasm_streq
+    test_str tr_flag_deps
     jz    .Lact_chk_api1
     movq  $1, tr_opt_deps_only(%rip)
     jmp   .Lact_next_arg
 
 .Lact_chk_api1:
     movq  %r13, %rdi
-    test_str tr_flag_api1, clasm_streq
+    test_str tr_flag_api1
     jnz   .Lact_set_api
     movq  %r13, %rdi
-    test_str tr_flag_api2, clasm_streq
+    test_str tr_flag_api2
     jz    .Lact_next_arg
 .Lact_set_api:
     movq  $1, tr_opt_show_api(%rip)

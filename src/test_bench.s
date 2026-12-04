@@ -197,7 +197,7 @@ tb_ends_with:
     subq  %rax, %rcx
     leaq  (%r12,%rcx,1), %rdi
     movq  %r13, %rsi
-    call  clasm_streq
+    call  mem_streq
     jmp   .Ltew_done
 .Ltew_no:
     xorq  %rax, %rax
@@ -284,7 +284,7 @@ tb_compile_and_link_s:
 
     # If kind == "lib", include build/lib<name>.a
     leaq  tb_pkg_kind(%rip), %rdi
-    test_str tb_val_lib, clasm_streq
+    test_str tb_val_lib
     jz    .Ltcal_deps
 
     leaq  tb_own_lib(%rip), %rdi
@@ -733,11 +733,11 @@ asmr_cmd_bench:
     cmpq  %r14, %rbx
     jae   .Ltcb_arg_done
     movq  (%r15,%rbx,8), %rdi
-    test_str tb_flag_iters, clasm_streq
+    test_str tb_flag_iters
     jnz   .Ltcb_get_n
 
     movq  (%r15,%rbx,8), %rdi
-    test_str tb_flag_n, clasm_streq
+    test_str tb_flag_n
     jnz   .Ltcb_get_n
 
     movq  (%r15,%rbx,8), %r13
@@ -876,7 +876,7 @@ asmr_cmd_bench:
 .Ltcb_fallback_bin:
     # 3. Fallback: if kind == "bin", benchmark build/<name> --version
     leaq  tb_pkg_kind(%rip), %rdi
-    test_str tb_val_bin, clasm_streq
+    test_str tb_val_bin
     jz    .Ltcb_no_bench
 
     leaq  tb_bin_path(%rip), %rdi

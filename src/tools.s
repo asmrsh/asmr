@@ -407,14 +407,14 @@ asmr_cmd_install:
     pushq %rcx
     movq  %rcx, %rdi
     leaq  tls_flag_ver(%rip), %rsi
-    call  clasm_streq
+    call  mem_streq
     popq  %rcx
     testl %eax, %eax
     jnz   .Lci_take_ver
     pushq %rcx
     movq  %rcx, %rdi
     leaq  tls_flag_v(%rip), %rsi
-    call  clasm_streq
+    call  mem_streq
     popq  %rcx
     testl %eax, %eax
     jnz   .Lci_take_ver
@@ -907,27 +907,27 @@ asmr_cmd_update:
     movq  (%rax,%rbx,8), %r12
 
     movq  %r12, %rdi
-    test_str tls_flag_all, clasm_streq
+    test_str tls_flag_all
     jnz   .Lcu_set_all
 
     movq  %r12, %rdi
-    test_str tls_flag_a, clasm_streq
+    test_str tls_flag_a
     jnz   .Lcu_set_all
 
     movq  %r12, %rdi
-    test_str tls_flag_check, clasm_streq
+    test_str tls_flag_check
     jnz   .Lcu_set_check
 
     movq  %r12, %rdi
-    test_str tls_flag_force, clasm_streq
+    test_str tls_flag_force
     jnz   .Lcu_set_force
 
     movq  %r12, %rdi
-    test_str tls_flag_ver, clasm_streq
+    test_str tls_flag_ver
     jnz   .Lcu_take_ver
 
     movq  %r12, %rdi
-    test_str tls_flag_v, clasm_streq
+    test_str tls_flag_v
     jnz   .Lcu_take_ver
 
     # Positional argument
