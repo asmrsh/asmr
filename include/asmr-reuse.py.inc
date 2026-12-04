@@ -2403,7 +2403,7 @@ def main(asmr_executable=None):
     scan.add_argument("--clear", action="store_true", help="group consecutive qword stores of zero")
     scan.add_argument("--strings", action="store_true", help="group labeled strings with a GAS .irp")
     scan.add_argument("--tables", action="store_true", help="group symbol tables with a GAS .irp")
-    scan.add_argument("--globals", action="store_true", help="group COMDAT exports into GAS .globl lists")
+    scan.add_argument("--globals", action="store_true", help="group ELF function exports into GAS .globl lists")
     scan.add_argument("--cases", action="store_true", help="group equality branches that jump to different targets")
     scan.add_argument("--discover", type=int, metavar="N", help="report up to N recurring instruction templates")
     scan.add_argument("--min-instructions", type=int, choices=(2, 3, 4, 5),
