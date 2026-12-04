@@ -185,10 +185,7 @@ asmr_semver_parse_range:
     jmp   .Lspr_ws
 
 .Lspr_chk:
-    cmpb  $0, (%r12)
-    je    .Lspr_any
-    cmpb  $'*', (%r12)
-    je    .Lspr_any
+    gas_je_any b, (%r12), .Lspr_any, $0, $'*'
 
     cmpb  $'^', (%r12)
     je    .Lspr_caret
