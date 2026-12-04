@@ -15,7 +15,7 @@ import tomllib
 from urllib.parse import quote
 
 from reuse_elf import Object
-from reuse_macro import TOKEN, exported_macro_source, inline_branch_wrapper, literal_macro
+from reuse_macro import TOKEN, exported_macro_source, inline_branch_wrapper, macro_search_fields
 
 loader = importlib.machinery.SourceFileLoader("reuse", str(Path(__file__).with_name("asmr-reuse")))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -49,6 +49,7 @@ class Package:
         self.name = reuse.identity(self.info["name"])
         self.version = reuse.identity(self.info["version"])
         self.settings = manifest.get("reuse", {})
+        self.macro_fingerprints = self.settings.get("macro_fingerprints", self.settings.get("code_fingerprints", False))
         self.inline_branches = self.settings.get("inline_branch_wrappers", False)
         if type(self.inline_branches) is not bool:
             raise reuse.Error(f"{self.name}: inline_branch_wrappers must be a boolean")
@@ -216,7 +217,20 @@ class Package:
                                   "sha256": reuse.digest(payload)}
         return record
 
-def write_export(out, pkg, symbol, files, required, constant, bundles, macro_with_literals=None):
+def code_search_fields(out, pkg, symbol, files, requires):
+    if len(files) > 16 or sum(file["size"] for file in files) > reuse.CODE_OBJECT_LIMIT:
+        return {}
+    objects = [(out / "assets" / pkg.path / f"reuse-{file['sha256']}.o").read_bytes() for file in files]
+    if len(objects) == 1:
+        if sha := reuse.export_code_fingerprint(objects[0], requires, symbol=symbol):
+            return {"code_sha256": sha}
+    fingerprints = reuse.code_fingerprints(reuse.link_private_objects(objects), private=True)
+    if fingerprints and symbol in fingerprints:
+        return {"private_code_sha256": fingerprints[symbol]}
+    return {}
+
+
+def write_export(out, pkg, symbol, files, required, constant, bundles, macro_source=None):
     required = sorted(set(required))
     record = {"files": files, "requires": required, **bundles}
     if constant is not None:
@@ -227,31 +241,15 @@ def write_export(out, pkg, symbol, files, required, constant, bundles, macro_wit
         record["signature"] = macro.splitlines()[0].strip().removeprefix(".macro").strip()
         if contract := pkg.macro_contracts[symbol]:
             record["declared_contract"] = contract
-        if pkg.settings.get("macro_fingerprints") and not required:
-            guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{symbol}".encode())[:24]
-            standalone = f".ifndef {guard}\n.equ {guard}, 1\n{macro}\n.endif\n".encode()
-            source = macro.encode() if reuse.digest(standalone) == files[0]["sha256"] else macro_with_literals
-            if source is not None and max(len(source), len(standalone)) <= reuse.METADATA_LIMIT:
-                sha = reuse.macro_fingerprints(source).get(symbol)
-                if sha is not None:
-                    record["macro_sha256"] = sha
-                positional = reuse.macro_fingerprints(source, ignore_param_names=True).get(symbol)
-                if positional is not None:
-                    record["macro_params_sha256"] = positional
+        record.update(macro_search_fields(macro_source, symbol, required, reuse.macro_fingerprints))
     elif symbol in pkg.exports:
         section = pkg.elf.sections[pkg.exports[symbol]]
         record["kind"] = "function" if section[2] & 4 else "data"
         contract = pkg.declarations.get(symbol, pkg.contracts.get(symbol))
         if contract and contract.strip() != "in: none | clobber: none | ret: void":
             record["declared_contract"] = contract
-        if (pkg.settings.get("code_fingerprints") and record["kind"] == "function"
-                and len(files) == 1):
-            asset = out / "assets" / pkg.path / f"reuse-{files[0]['sha256']}.o"
-            with asset.open("rb") as stream:
-                data = stream.read(reuse.CODE_OBJECT_LIMIT + 1)
-            code = reuse.export_code_fingerprint(data, required)
-            if code is not None:
-                record["code_sha256"] = code
+        if pkg.settings.get("code_fingerprints") and record["kind"] == "function":
+            record.update(code_search_fields(out, pkg, symbol, files, required))
     else:
         record["kind"] = "alias"
     meta = reuse.encode(record)
@@ -407,7 +405,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                     need.extend(deps)
                 for name in exports:
                     records.append((name, files, need + declared(name)))
-        literal_macros = {}
+        macro_sources = {}
         branch_provider = None
         if (len(pkg.sparse_macros.get("gas_je_any", ())) == 1 and "gas_je_any" not in pkg.macros
                 and not (pkg.deps.keys() & (macro_owners.get("gas_je_any", {}).keys() - {"gas-macros"}))):
@@ -416,10 +414,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             branch_provider = pkg.macros.get("gas_je_any", "").encode()
         for name, macro in sorted(pkg.macros.items()):
             if branch_provider:
-                expanded = inline_branch_wrapper(macro, branch_provider)
-                if expanded != macro:
-                    macro = expanded
-                    literal_macros[name] = macro.encode()
+                macro = inline_branch_wrapper(macro, branch_provider)
             needed = []
             headers = set()
             tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))
@@ -445,14 +440,17 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             # GAS absolute equates are known after assembly, including included constants.
             values = {key: value for key, value in sorted(pkg.constants.items()) if key in tokens}
             equates = "".join(f".ifndef {key}\n.equ {key}, {value}\n.endif\n" for key, value in values.items())
-            if (values and not headers and pkg.settings.get("macro_fingerprints")
-                    and pkg.settings.get("macro_fingerprints_with_constants") is True):
-                literal_macros[name] = literal_macro(macro, values)
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{name}".encode())[:24]
             includes = "".join(f'.include "asmr-reuse/{path}"\n' for path in sorted(headers))
-            text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{includes}{macro}\n.endif\n"
-            file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url, compress)
-            records.append((name, [file], needed + declared(name)))
+            data = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{includes}{macro}\n.endif\n".encode()
+            required = needed + declared(name)
+            if pkg.macro_fingerprints and len(data) <= reuse.METADATA_LIMIT:
+                macro_sources[name] = exported_macro_source(
+                    data, name, guard, MACRO_EVENT, required,
+                    normalize_constants=pkg.settings.get("macro_fingerprints_with_constants") is True,
+                )
+            file = pkg.assets(out, f"{pkg.name}/{name}", "inc", data, url, compress)
+            records.append((name, [file], required))
         constants = pkg.constant_exports()
         names = pkg.exports.keys() | pkg.macros.keys()
         for name, value in constants.items():
@@ -478,7 +476,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             pointers = {field: pointer for field, (pointer, _) in references.items()}
             if pkg.bundle_member_counts:
                 pointers.update((f"{field}_member_count", count) for field, (_, count) in references.items())
-            write_export(out, pkg, name, files, requires, constants.get(name), pointers, literal_macros.get(name))
+            write_export(out, pkg, name, files, requires, constants.get(name), pointers, macro_sources.get(name))
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 
 def main():

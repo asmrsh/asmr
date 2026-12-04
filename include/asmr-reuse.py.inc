@@ -254,7 +254,10 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
             if target and (private or target == root and value == start and binding in (0x10, 0x12)
                            and visibility == 0 and operation == 4 and addend == -4 and raw[at - 1] == 0xe8):
                 displacement = value + addend
-                if not 0 <= displacement + 4 < sections[target][5]:
+                # PC32 operands can have an immediate after the displacement.
+                # Retain the exact addend, allowing up to four trailing bytes.
+                bias = 8 if operation == 2 else 4
+                if displacement < -bias or displacement + 4 >= sections[target][5]:
                     return None
                 if target not in slots:
                     if len(nodes) >= 128:
@@ -339,6 +342,8 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False, p
             continue
         entry = (name, info, visibility, value, extent)
         if info >> 4:
+            if private and visibility == 2 and strings.startswith(b"__asmr_private_", name):
+                continue
             exports.setdefault(section_id, []).append(entry)
         elif not standalone and info == 2:
             local_functions.setdefault(section_id, []).append(entry)

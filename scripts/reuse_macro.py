@@ -82,7 +82,7 @@ def literal_macro(macro, equates, calls=()):
     return "\n".join(lines).encode() if used == equates.keys() else None
 
 
-def exported_macro_source(data, symbol, guard, macro_event, requires=()):
+def exported_macro_source(data, symbol, guard, macro_event, requires=(), *, normalize_constants=True):
     source = data.decode()
     prefix = f".ifndef {guard}\n.equ {guard}, 1\n"
     suffix = "\n.endif\n"
@@ -91,6 +91,8 @@ def exported_macro_source(data, symbol, guard, macro_event, requires=()):
     end = len(prefix)
     equates = {}
     while match := GUARDED_EQUATE.match(source, end):
+        if not normalize_constants:
+            return None
         name, value = match.groups()
         if name in equates:
             return None
@@ -107,3 +109,13 @@ def exported_macro_source(data, symbol, guard, macro_event, requires=()):
             or re.search(r"(?:^|;|:)[ \t]*\.(?:include|incbin)\b", body, re.M)):
         return None
     return literal_macro(body, equates, {entry.split("::")[1] for entry in dependencies}) if equates else body.encode()
+
+
+def macro_search_fields(source, symbol, requires, fingerprints):
+    if source is None or (exact := fingerprints(source).get(symbol)) is None:
+        return {}
+    field = "macro_deps" if requires else "macro"
+    fields = {f"{field}_sha256": exact}
+    if positional := fingerprints(source, ignore_param_names=True).get(symbol):
+        fields[f"{field}_params_sha256"] = positional
+    return fields

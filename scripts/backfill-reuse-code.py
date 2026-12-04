@@ -6,7 +6,7 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 
-from reuse_macro import exported_macro_source
+from reuse_macro import exported_macro_source, macro_search_fields
 
 
 loader = importlib.machinery.SourceFileLoader("reuse", str(Path(__file__).with_name("asmr-reuse")))
@@ -18,12 +18,9 @@ loader.exec_module(reuse)
 def macro_fingerprints(data, entry, symbol, requires):
     guard = "ASMR_REUSE_" + reuse.digest(entry.encode())[:24]
     source = exported_macro_source(data, symbol, guard, reuse.MACRO_EVENT, requires)
-    if source is None or (exact := reuse.macro_fingerprints(source).get(symbol)) is None:
+    fields = macro_search_fields(source, symbol, requires, reuse.macro_fingerprints)
+    if not fields:
         raise reuse.Error(f"{entry}: unsupported macro fingerprint")
-    field = "macro_deps" if requires else "macro"
-    fields = {f"{field}_sha256": exact}
-    if positional := reuse.macro_fingerprints(source, ignore_param_names=True).get(symbol):
-        fields[f"{field}_params_sha256"] = positional
     return fields
 
 

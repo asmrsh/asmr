@@ -470,6 +470,14 @@ objects it can reach through relocations. Multiple imported exports share the
 same copy of each private object. Keep code and data in named GAS sections to
 give the publisher boundaries to split.
 
+With `code_fingerprints = true`, the publisher also fingerprints supported
+functions with reachable private sections, including multi-object exports.
+Macro fingerprints also default to enabled for these packages. Set
+`macro_fingerprints` explicitly to control them independently. Supported
+wrappers with sparse dependencies carry their direct requirements in discovery results.
+These fingerprints are generated during packaging. The backfill tool is
+available for earlier releases.
+
 Registry maintainers can run `python3 scripts/stage-reuse-registry.py WORKSPACE INDEX OUT`
 to stage artifacts from the published tags. Upload the generated objects to their
 versioned release URLs, verify their SHA-256, and then publish the text records
