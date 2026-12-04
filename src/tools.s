@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
@@ -707,10 +708,7 @@ tls_add_discovered_tool:
 .Ladt_dup:
     cmpq  %r13, %rbx
     jae   .Ladt_ins
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  tls_list_buf(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy tls_list_buf, $6, %rbx, %rax, %rdi
     movq  %r12, %rsi
     call  mem_streq
     testl %eax, %eax
@@ -719,10 +717,7 @@ tls_add_discovered_tool:
     jmp   .Ladt_dup
 
 .Ladt_ins:
-    movq  %r13, %rax
-    shlq  $6, %rax
-    leaq  tls_list_buf(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy tls_list_buf, $6, %r13, %rax, %rdi
     movq  %r12, %rsi
     call  mem_strcpy
     incq  %r13
@@ -903,10 +898,7 @@ asmr_cmd_update:
 .Lcu_all_loop:
     cmpq  %r15, %rbx
     jae   .Lcu_all_self
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  tls_list_buf(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy tls_list_buf, $6, %rbx, %rax, %rdi
     xorl  %esi, %esi          # latest version
     movq  8(%rsp), %rdx       # is_check
     movq  16(%rsp), %rcx      # is_force

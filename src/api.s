@@ -2,6 +2,7 @@
 # Scans `.globl` exported functions, computes live-in arg regs, clobbers, and return value,
 # and emits a GAS-valid, `asff`-clean interface header to stdout.
 
+.include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_cstr.inc"
@@ -470,9 +471,7 @@ api_is_globl:
     cmpq  %r13, %r14
     jae   .Laig_no
     movq  %r14, %rax
-    shlq  $6, %rax
-    leaq  api_globl_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr api_globl_names, $6, %rax, %rsi
     movq  %r12, %rdi
     call  mem_streq
     testl %eax, %eax
@@ -512,9 +511,7 @@ api_print_reg_list:
     print_str api_str_comma
 .Laprl_no_comma:
     gas_pop rcx
-    shlq  $2, %rcx
-    leaq  api_reg_names(%rip), %rdi
-    addq  %rcx, %rdi
+    gas_index_addr api_reg_names, $2, %rcx, %rdi
     call  std_print
     incq  %rbx
     gas_pop r8
@@ -1152,9 +1149,7 @@ api_scan_file:
     jmp   .Lasf_ag_sp
 .Lasf_ag_cp:
     movq  %r15, %rax
-    shlq  $6, %rax
-    leaq  api_globl_names(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr api_globl_names, $6, %rax, %rdi
     xorl  %ecx, %ecx
 .Lasf_ag_loop:
     movzbl (%r13), %eax

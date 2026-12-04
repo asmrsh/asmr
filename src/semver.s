@@ -1,6 +1,8 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "asmr-reuse/gas-macros/gas_index_addr.inc"
+.include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
@@ -264,10 +266,7 @@ sv_add_constraint:
 .Lsac_find:
     cmpq  %r14, %rbx
     jge   .Lsac_new
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_names, $6, %rbx, %rax, %rdi
     movq  %r12, %rsi
     call  mem_streq
     testl %eax, %eax
@@ -278,10 +277,7 @@ sv_add_constraint:
 .Lsac_new:
     cmpq  $SOLVER_MAX_PKGS, %r14
     jge   .Lsac_ok
-    movq  %r14, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_names, $6, %r14, %rax, %rdi
     movq  %r12, %rsi
     call  mem_strcpy
     leaq  sv_pkg_lo(%rip), %rcx
@@ -421,9 +417,7 @@ sv_record_dep:
 
 # rdi=slot -> rax points to its buffered dependency records.
 sv_deps_slot:
-    shlq  $SOLVER_DEPS_SHIFT, %rdi
-    leaq  sv_pkg_deps(%rip), %rax
-    addq  %rdi, %rax
+    gas_index_addr sv_pkg_deps, $SOLVER_DEPS_SHIFT, %rdi, %rax
     ret
 
 # Internal: sv_parse_json_deps(rdi=json_line, rsi=line_len, rdx=owner buffer)
@@ -549,10 +543,7 @@ sv_try_lock:
     jne   .Ltl_lookup
     movq  sv_target_pkg(%rip), %rsi
     gas_test_jz q, %rsi, .Ltl_no
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_names, $6, %r12, %rax, %rdi
     call  mem_streq
     testl %eax, %eax
     jnz   .Ltl_no
@@ -584,17 +575,11 @@ sv_try_lock:
     gas_test_jz l, %eax, .Ltl_no
 
     # Store into sv_pkg_*[idx]
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_vers(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_vers, $6, %r12, %rax, %rdi
     leaq  sv_tmp_vers(%rip), %rsi
     call  mem_strcpy
 
-    movq  %r12, %rax
-    shlq  $9, %rax
-    leaq  sv_pkg_dl(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_dl, $9, %r12, %rax, %rdi
     leaq  sv_tmp_dl(%rip), %rsi
     call  mem_strcpy
 
@@ -689,10 +674,7 @@ sv_resolve_from_index:
     movq  $0, 24(%rsp)
 
     # Build shard URL
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_names, $6, %r12, %rax, %rdi
     leaq  sv_shard_buf(%rip), %rsi
     call  asmr_shard_path
 
@@ -767,10 +749,7 @@ sv_resolve_from_index:
     movq  16(%rsp), %r15
 
     # Extract vers, dl, cksum from winning line into sv_pkg_*[r12]
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_vers(%rip), %rcx
-    addq  %rax, %rcx
+    gas_index_addr_copy sv_pkg_vers, $6, %r12, %rax, %rcx
     movq  %rbx, %rdi
     movq  %r15, %rsi
     leaq  sv_j_vers(%rip), %rdx
@@ -778,10 +757,7 @@ sv_resolve_from_index:
     call  json_get_str
     gas_test_jz l, %eax, .Lsri_fail
 
-    movq  %r12, %rax
-    shlq  $9, %rax
-    leaq  sv_pkg_dl(%rip), %rcx
-    addq  %rax, %rcx
+    gas_index_addr_copy sv_pkg_dl, $9, %r12, %rax, %rcx
     movq  %rbx, %rdi
     movq  %r15, %rsi
     leaq  sv_j_dl(%rip), %rdx
@@ -840,10 +816,7 @@ sv_resolve_from_index:
 .Lsri_fail:
     copy_str sv_msg_buf, sv_err_nomatch1
     movq  %rax, %rdi
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_names, $6, %r12, %rax, %rsi
     call  mem_strcpy
     append_str sv_err_nomatch2
     print_error sv_msg_buf
@@ -1113,9 +1086,7 @@ sv_lock_section:
     movq  %rdi, %r12
     copy_str sv_sec_buf, sv_pkg_pfx
     movq  %rax, %rdi
-    shlq  $6, %r12
-    leaq  sv_pkg_names(%rip), %rsi
-    addq  %r12, %rsi
+    gas_index_addr sv_pkg_names, $6, %r12, %rsi
     call  mem_strcpy
     gas_pop r12
     ret
@@ -1130,19 +1101,13 @@ sv_check_unchanged_release:
     call  sv_lock_section
     read_toml sv_lock_buf, sv_sec_buf, sv_k_vers, sv_tmp_vers, 64
     gas_test_jz l, %eax, .Lunchanged
-    movq  %r12, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_vers(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_vers, $6, %r12, %rax, %rdi
     test_str sv_tmp_vers
     jz    .Lunchanged
 
     read_toml sv_lock_buf, sv_sec_buf, sv_k_dl, sv_tmp_dl, 512
     gas_test_jz l, %eax, .Lrelease_changed
-    movq  %r12, %rax
-    shlq  $9, %rax
-    leaq  sv_pkg_dl(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_dl, $9, %r12, %rax, %rdi
     test_str sv_tmp_dl
     jz    .Lrelease_changed
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, sv_tmp_cksum, 80
@@ -1170,19 +1135,13 @@ sv_cache_package:
     leaq  sv_pkg_vers(%rip), %rsi
     addq  %rax, %rdi
     addq  %rax, %rsi
-    movq  %rbx, %rax
-    shlq  $9, %rax
-    leaq  sv_pkg_dl(%rip), %rdx
-    addq  %rax, %rdx
+    gas_index_addr_copy sv_pkg_dl, $9, %rbx, %rax, %rdx
     call  asmr_release_source_allowed
     gas_test_jz l, %eax, .Lcache_bad_source
 
     # Populate global asmr_pkg_{dl,cksum} for asmr_ensure_cas_extracted
     leaq  asmr_pkg_dl(%rip), %rdi
-    movq  %rbx, %rax
-    shlq  $9, %rax
-    leaq  sv_pkg_dl(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_dl, $9, %rbx, %rax, %rsi
     call  mem_strcpy
 
     leaq  asmr_pkg_cksum(%rip), %rdi
@@ -1290,18 +1249,12 @@ asmr_resolve_and_sync:
     copy_str sv_src_dir, asmr_pkg_extdir
     append_str sv_inc_pfx
     movq  %rax, %rdi
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_names, $6, %rbx, %rax, %rsi
     call  mem_strcpy
 
     copy_str sv_dst_dir, sv_dot_asmr_inc
     movq  %rax, %rdi
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_names, $6, %rbx, %rax, %rsi
     call  mem_strcpy
 
     load_arg_ptrs sv_src_dir, sv_dst_dir, sv_project_file
@@ -1338,24 +1291,15 @@ asmr_resolve_and_sync:
 
     copy_str sv_msg_buf, sv_lbrack_pkg
     movq  %rax, %rdi
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_names, $6, %rbx, %rax, %rsi
     call  mem_strcpy
     append_str sv_rbrack_nl, sv_eq_vers
     movq  %rax, %rdi
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_vers(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_vers, $6, %rbx, %rax, %rsi
     call  mem_strcpy
     append_str sv_q_nl, sv_eq_dl
     movq  %rax, %rdi
-    movq  %rbx, %rax
-    shlq  $9, %rax
-    leaq  sv_pkg_dl(%rip), %rsi
-    addq  %rax, %rsi
+    gas_index_addr_copy sv_pkg_dl, $9, %rbx, %rax, %rsi
     call  mem_strcpy
     append_str sv_q_nl, sv_eq_cksum
     movq  %rax, %rdi
@@ -1417,16 +1361,10 @@ asmr_resolve_and_sync:
     leaq  sv_resolved_sep(%rip), %rdi
 .Lras_version_print:
     call  std_print
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_names(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_names, $6, %rbx, %rax, %rdi
     call  std_print
     print_str sv_resolved_at
-    movq  %rbx, %rax
-    shlq  $6, %rax
-    leaq  sv_pkg_vers(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy sv_pkg_vers, $6, %rbx, %rax, %rdi
     call  std_print
     movl  $1, %r12d
 .Lras_versions_next:

@@ -1,6 +1,7 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
 # Uses: std (mem, io, hash)
 
+.include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "mem/mem.inc"
 .include "gas-macros/stack.inc"
@@ -240,9 +241,7 @@ dup_ingest_file:
 
     # Store file path in dup_file_paths[r12 * 256]
     movq  %r12, %rax
-    shlq  $8, %rax
-    leaq  dup_file_paths(%rip), %r13
-    addq  %rax, %r13
+    gas_index_addr dup_file_paths, $8, %rax, %r13
     movq  %rdi, %rsi
     movq  %r13, %rdi
     call  mem_strcpy
@@ -303,9 +302,7 @@ dup_ingest_file:
 
     # Copy preview text (up to 63 bytes) into dup_insn_text[r9 * 64]
     movq  %r9, %rax
-    shlq  $6, %rax
-    leaq  dup_insn_text(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr dup_insn_text, $6, %rax, %rdi
     leaq  dup_norm_buf(%rip), %rsi
     call  mem_strcpy
 
@@ -426,9 +423,7 @@ dup_report_match:
     movq  %r14, %rdi
     call  dup_print_length
 
-    shlq  $6, %r12
-    leaq  dup_insn_text(%rip), %r13
-    addq  %r12, %r13
+    gas_index_addr dup_insn_text, $6, %r12, %r13
     print_str dup_str_preview
     movq  %r13, %rdi
     call  std_print

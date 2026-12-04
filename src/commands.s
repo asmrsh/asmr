@@ -1,6 +1,7 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_cstr.inc"
@@ -929,10 +930,7 @@ asmr_cmd_build:
     append_cstr %r15
 
     # obj_path = cmd_obj_paths + r13*256 = <obj_dir> + "/" + d_name + ".o"
-    movq  %r13, %rax
-    shlq  $8, %rax
-    leaq  cmd_obj_paths(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy cmd_obj_paths, $8, %r13, %rax, %rdi
     gas_push rdi
     leaq  asmr_target_obj_dir(%rip), %rsi
     call  mem_strcpy
@@ -1103,10 +1101,7 @@ asmr_cmd_build:
 .Lbld_lib_take:
     cmpq  $32, %r15
     jge   .Lbld_lib_skip
-    movq  %r15, %rax
-    shlq  $8, %rax
-    leaq  cmd_lib_paths(%rip), %rdi
-    addq  %rax, %rdi
+    gas_index_addr_copy cmd_lib_paths, $8, %r15, %rax, %rdi
     gas_push rdi
     leaq  str_asmr_lib(%rip), %rsi
     call  mem_strcpy
