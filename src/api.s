@@ -130,6 +130,25 @@ api_op2_buf:       .space 128
     .endr
 .endm
 
+.macro api_reset_registers
+    .irp field, in, wr, saved, has_insn
+        movq  $0, api_cur_\field(%rip)
+    .endr
+.endm
+
+.macro api_reset_function
+    movq  $0, api_cur_active(%rip)
+    api_reset_registers
+    movq  $0, api_cur_declared(%rip)
+.endm
+
+.macro api_emit_registers order, count
+    leaq  \order(%rip), %rsi
+    movq  $\count, %rdx
+    leaq  api_str_none(%rip), %rcx
+    call  api_print_reg_list
+.endm
+
 .text
 
 # Helper: api_parse_reg(rdi=ptr to char after '%') -> rax=reg index (0..15) or -1
@@ -432,10 +451,7 @@ api_flush_func:
     # in:
     print_str api_str_in
     movq  api_cur_in(%rip), %rdi
-    leaq  api_arg_order(%rip), %rsi
-    movq  $6, %rdx
-    leaq  api_str_none(%rip), %rcx
-    call  api_print_reg_list
+    api_emit_registers api_arg_order, 6
 
     # clobber: written & ~saved & ~(1<<rsp)
     print_str api_str_clob
@@ -444,10 +460,7 @@ api_flush_func:
     notq  %rax
     andq  %rax, %rdi
     andq  $~16, %rdi
-    leaq  api_clob_order(%rip), %rsi
-    movq  $15, %rdx
-    leaq  api_str_none(%rip), %rcx
-    call  api_print_reg_list
+    api_emit_registers api_clob_order, 15
 
     # ret: rax if bit 0 in wr else void
     print_str api_str_ret
@@ -462,12 +475,7 @@ api_flush_func:
     print_str api_str_nl
 
 .Laff_clear:
-    movq  $0, api_cur_active(%rip)
-    movq  $0, api_cur_in(%rip)
-    movq  $0, api_cur_wr(%rip)
-    movq  $0, api_cur_saved(%rip)
-    movq  $0, api_cur_has_insn(%rip)
-    movq  $0, api_cur_declared(%rip)
+    api_reset_function
 .Laff_ret:
     popq  %r12
     ret
@@ -801,12 +809,7 @@ api_scan_file:
     movq  $1, api_in_text(%rip)
     movq  $0, api_macro_depth(%rip)
     movq  $0, api_globl_cnt(%rip)
-    movq  $0, api_cur_active(%rip)
-    movq  $0, api_cur_in(%rip)
-    movq  $0, api_cur_wr(%rip)
-    movq  $0, api_cur_saved(%rip)
-    movq  $0, api_cur_has_insn(%rip)
-    movq  $0, api_cur_declared(%rip)
+    api_reset_function
 
     leaq  api_file_buf(%rip), %r12
 
@@ -917,10 +920,7 @@ api_scan_file:
     jz    .Lasf_next
     # Start tracking this exported function!
     movq  $1, api_cur_active(%rip)
-    movq  $0, api_cur_in(%rip)
-    movq  $0, api_cur_wr(%rip)
-    movq  $0, api_cur_saved(%rip)
-    movq  $0, api_cur_has_insn(%rip)
+    api_reset_registers
     copy_cstr api_cur_name, %r14
 
     # An explicit contract belongs to the exported label on this line.
