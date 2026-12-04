@@ -1054,6 +1054,8 @@ def main():
     scan = commands.add_parser("scan")
     scan.add_argument("--staged", action="store_true", required=True)
     scan.add_argument("--apply", action="store_true")
+    scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
+                      help="verify rewrites using a locked linear macro")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--unit", action="append", default=[],
                       help="verify one staged header through a GAS source that directly includes it")
@@ -1079,6 +1081,8 @@ def main():
             flags = ["--verify"]
             if opts.stack:
                 flags.append("--stack")
+            for macro in opts.macro:
+                flags.extend(("--macro", macro))
             for path in opts.unit:
                 flags.extend(("--unit", path))
             for path in opts.includes:
