@@ -644,6 +644,10 @@ Macro fingerprints also default to enabled for these packages. Set
 wrappers with sparse dependencies carry their direct requirements in discovery results.
 These fingerprints are generated during packaging. The backfill tool is
 available for earlier releases.
+The publisher rejects provable cycles through the first statically resolved
+macro call, including calls across the packages being staged. Conditional
+macro expansion and linkable function dependency cycles still use their
+normal GAS and linker rules.
 
 Registry maintainers can run `python3 scripts/stage-reuse-registry.py WORKSPACE INDEX OUT`
 to stage artifacts from the published tags. Upload the generated objects to their

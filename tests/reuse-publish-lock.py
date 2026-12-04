@@ -38,6 +38,41 @@ with tempfile.TemporaryDirectory() as directory:
         return subprocess.run([sys.executable, publisher, "--out", out, project], env=env, text=True,
                               capture_output=True, check=check, timeout=20)
 
+    direct = package("loop", "lib", "", ".macro loop_forever\n    loop_forever\n.endm\n")
+    result = publish(direct, check=False)
+    assert result.returncode and "loop::loop_forever -> loop::loop_forever" in result.stderr, result
+    assert not registry.exists()
+
+    first = package("left", "lib", "", ".macro left_expand\n    nop\n    right_expand\n.endm\n")
+    second = package("right", "lib", "", ".macro right_expand\n    left_expand\n.endm\n")
+    for consumer, needed in ((first, "right"), (second, "left")):
+        with (consumer / "asmr.toml").open("a") as config:
+            config.write(f'\n[dependencies]\n{needed} = "1.0.0"\n')
+    result = subprocess.run([sys.executable, publisher, "--out", registry, first, second], env=env,
+                            text=True, capture_output=True, timeout=20)
+    assert result.returncode and "left::left_expand -> right::right_expand -> left::left_expand" in result.stderr
+    assert not registry.exists()
+
+    guarded = package("guarded", "lib", "", r""".macro guarded_count count
+    .if \count == 0
+        .exitm
+    .endif
+    .byte \count
+    guarded_count "(\count-1)"
+.endm
+""")
+    publish(guarded)
+    resolved = json.loads(run(guarded, "reuse", "api", "guarded::guarded_count", "--brief"))
+    assert resolved["includes"] == ["asmr-reuse/guarded/guarded_count.inc"]
+    run(guarded, "reuse", "add", "guarded::guarded_count")
+    probe = root / "guarded.s"
+    probe.write_text('.include "asmr-reuse/guarded/guarded_count.inc"\n.text\nguarded_count 3\n')
+    obj = probe.with_suffix(".o")
+    subprocess.run(["as", "--fatal-warnings", "-I", guarded / ".asmr/include", "-o", obj, probe], check=True)
+    raw = probe.with_suffix(".bin")
+    subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
+    assert raw.read_bytes() == bytes((3, 2, 1))
+
     branch_helper = r""".macro gas_je_any width, value, target, immediates:vararg
     .irp immediate, \immediates
         cmp\width\() \immediate, \value

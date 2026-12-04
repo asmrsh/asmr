@@ -399,6 +399,59 @@ def write_group_bundles(out, pkg, exports, url, setting, kind):
     return pointers
 
 
+def macro_providers(pkg, operator, owners):
+    choices = dict(pkg.sparse_macros.get(operator, ()))
+    for provider in owners.get(operator, {}).values():
+        if provider is pkg or provider.name in pkg.deps:
+            entry = f"{provider.name}::{operator}"
+            choices.setdefault(entry, pkg.rule(provider.name))
+    return choices
+
+
+def check_macro_cycles(packages, owners, only):
+    def first_call(pkg, name):
+        for line in pkg.macros[name].splitlines()[1:]:
+            code = line.partition("#")[0].strip()
+            if not code or re.fullmatch(r"[.\w$]+:", code):
+                continue
+            match = MACRO_OPCODE.match(code)
+            if match is None or ";" in code or "/*" in code:
+                return None
+            operator = match[1]
+            if operator == name:
+                return pkg, name
+            choices = macro_providers(pkg, operator, owners)
+            if choices:
+                if len(choices) == 1:
+                    entry, rule = next(iter(choices.items()))
+                    package = entry.split("::", 1)[0]
+                    provider = owners.get(operator, {}).get(package)
+                    if provider and reuse.allows(provider.version, rule):
+                        return provider, operator
+                return None
+            # Assembly directives can conditionally skip expansion or alter
+            # macro definitions. Do not infer a call beyond one.
+            if operator.startswith("."):
+                return None
+        return None
+
+    finished = set()
+    for pkg in packages:
+        if only is not None and pkg.name != only:
+            continue
+        for symbol in sorted(pkg.macros):
+            path = {}
+            node = pkg, symbol
+            while node is not None and node not in finished:
+                if node in path:
+                    cycle = list(path)[path[node]:] + [node]
+                    names = " -> ".join(f"{provider.name}::{name}" for provider, name in cycle)
+                    raise reuse.Error(f"unconditional GAS macro expansion cycle: {names}")
+                path[node] = len(path)
+                node = first_call(*node)
+            finished.update(path)
+
+
 def emit(out, packages, url, only=None, compress=False, bundle=False):
     owners = {}
     macro_owners = {}
@@ -409,6 +462,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             owners[name] = pkg
         for name in pkg.macros:
             macro_owners.setdefault(name, {})[pkg.name] = pkg
+    check_macro_cycles(packages, macro_owners, only)
     for pkg in packages:
         if only is not None and pkg.name != only:
             continue
@@ -481,14 +535,8 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                 if match is None:
                     continue
                 operator = match[1]
-                providers = macro_owners.get(operator, {})
-                pinned = pkg.sparse_macros.get(operator, [])
-                if operator != name and (providers or pinned):
-                    choices = dict(pinned)
-                    for provider in providers.values():
-                        if provider is pkg or provider.name in pkg.deps:
-                            entry = f"{provider.name}::{operator}"
-                            choices.setdefault(entry, pkg.rule(provider.name))
+                if operator != name and (operator in macro_owners or operator in pkg.sparse_macros):
+                    choices = macro_providers(pkg, operator, macro_owners)
                     if len(choices) != 1:
                         raise reuse.Error(f"{pkg.name}::{name}: ambiguous macro {operator}")
                     entry, rule = next(iter(choices.items()))
