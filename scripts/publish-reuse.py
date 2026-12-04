@@ -272,6 +272,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                     records.append((name, files, need + declared(name)))
         for name, macro in sorted(pkg.macros.items()):
             needed = []
+            headers = set()
             tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))
             for line in macro.splitlines()[1:]:
                 operator = line.strip().partition(" ")[0].partition("\t")[0]
@@ -282,12 +283,14 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                         raise reuse.Error(f"{pkg.name}::{name}: ambiguous macro {operator}")
                     provider = choices[0]
                     needed.append((f"{provider.name}::{operator}", pkg.rule(provider.name)))
+                    headers.add(f"{provider.name}/{reuse.identity(operator)}.inc")
             needed.extend(dependency(token) for token in tokens & owners.keys())
             # GAS absolute equates are known after assembly, including included constants.
             equates = "".join(f".ifndef {key}\n.equ {key}, {value}\n.endif\n"
                               for key, value in sorted(pkg.constants.items()) if key in tokens)
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{name}".encode())[:24]
-            text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{macro}\n.endif\n"
+            includes = "".join(f'.include "asmr-reuse/{path}"\n' for path in sorted(headers))
+            text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{includes}{macro}\n.endif\n"
             file = pkg.assets(out, f"{pkg.name}/{name}", "inc", text.encode(), url, compress)
             records.append((name, [file], needed + declared(name)))
         constants = pkg.constant_exports()

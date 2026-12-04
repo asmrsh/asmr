@@ -32,8 +32,11 @@ with tempfile.TemporaryDirectory() as temporary:
 .endm
 demo_private_macro
 .purgem demo_private_macro
+.macro demo_read_constant value
+    movq \\value, %rax
+.endm
 .macro demo_load_fd
-    movq $DEMO_FD, %rax
+    demo_read_constant $DEMO_FD
 .endm
 .text
 DEMO_LABEL:
@@ -49,7 +52,7 @@ demo_func:
     subprocess.run([sys.executable, "-B", publisher, "--out", root, package], check=True)
     index = root / "index"
     names = {shard.stem for shard in (index / "reuse/v1/symbols").glob("*/*.json")}
-    assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT", "demo_load_fd", "demo_func"}, names
+    assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT", "demo_load_fd", "demo_read_constant", "demo_func"}, names
     project = root / "consumer"
     project.mkdir()
     (project / "asmr.toml").write_text('[package]\nname="consumer"\nversion="1.0.0"\n')
