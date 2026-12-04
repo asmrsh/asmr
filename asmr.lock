@@ -23,9 +23,9 @@ cksum = "7c122896d65c20becbbb366ef248118df286865c3425a3ab074a349593772992"
 gas-macros = "^0.1.2"
 
 [pkg.std]
-version = "0.5.2"
-dl = "https://github.com/asmrsh/std/releases/download/v0.5.2/std-0.5.2.tar.gz"
-cksum = "97dc94a499116730646feda653c74047eea447e5e672b17cb09ff2ec357a3b6e"
+version = "0.5.3"
+dl = "https://github.com/asmrsh/std/releases/download/v0.5.3/std-0.5.3.tar.gz"
+cksum = "af980896048850ddf370aa45a87cd8b5295645b95c9d6ac4de42f03e18d29faf"
 
 [pkg.std.deps]
 linux = "^0.2"
@@ -44,12 +44,13 @@ std = "^0.5"
 gas-macros = "^0.1.2"
 
 [pkg.sha256]
-version = "0.2.1"
-dl = "https://github.com/asmrsh/sha256/releases/download/v0.2.1/sha256-0.2.1.tar.gz"
-cksum = "c5bfe7da999d2c9a0a0e39307ed8716bf4d2f1c8fb0f41fa2b5c4aa1da9cd9af"
+version = "0.2.2"
+dl = "https://github.com/asmrsh/sha256/releases/download/v0.2.2/sha256-0.2.2.tar.gz"
+cksum = "05a85019c6779f4f692b05b80f407369b578280aa3c6c7ac94b187442fa75108"
 
 [pkg.sha256.deps]
 gas-macros = "^0.1.2"
+std = "^0.5.3"
 
 [pkg.toml]
 version = "0.2.1"
