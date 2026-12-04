@@ -4,8 +4,11 @@
 
 - **34 KB static ELF binary** (`ld -nostdlib -static`, instant startup, raw Linux syscalls)
 - **Zero-server registry (`$0/mo`)**: [GitHub Pages Sparse Index](https://asmrsh.github.io/asmr-index/) + GitHub Releases CDN + GitHub Actions PR auto-merge bot
-- **Bit-for-bit self-hosted**: `asmr` builds itself from pure x86_64 GAS assembly (`Stage 1 SHA-256 == Stage 2 SHA-256`) using 5 modular pure-assembly libraries from `asmr-index`:
-  - [`std`](https://github.com/asmrsh/std) — raw syscalls, memory/string utils, file I/O, hardlinks, process spawning
+- **Bit-for-bit self-hosted**: `asmr` builds itself from pure x86_64 GAS assembly (`Stage 1 SHA-256 == Stage 2 SHA-256`) using locked exports from eight ASMR packages:
+  - [`gas-macros`](https://github.com/asmrsh/gas-macros) — GAS macros for branches, constants and register saves
+  - [`linux`](https://github.com/asmrsh/linux) — Linux syscall and file descriptor constants
+  - [`mem`](https://github.com/asmrsh/mem) — memory operations and string conversion
+  - [`std`](https://github.com/asmrsh/std) — file I/O, hardlinks and process spawning
   - [`clasm`](https://github.com/asmrsh/clasm) — general-purpose x86_64 assembly CLI framework (`argc`/`argv`/`envp`, flags, ANSI)
   - [`sha256`](https://github.com/asmrsh/sha256) — native FIPS 180-4 SHA-256 in pure x86_64 assembly
   - [`toml`](https://github.com/asmrsh/toml) — pure x86_64 assembly TOML parser
@@ -244,6 +247,11 @@ An empty list keeps a legacy include path available when the source checkout
 uses no exports from that particular header. Its package still needs an
 entry in the dependency lock. A whole-package installation uses the original
 header with all its exports.
+
+If a checkout already has generated whole-package headers from an older
+lockfile, `asmr sync` may report `cannot replace unmanaged include`. Verify that
+the reported paths are generated headers in `.asmr/include/` and remove those
+paths before syncing again. The source bootstrap uses a fresh dependency directory.
 
 ### Publish sparse artifacts
 
