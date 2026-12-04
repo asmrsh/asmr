@@ -1098,6 +1098,7 @@ def main():
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
                       help="verify rewrites using a locked linear macro")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
+    scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
     scan.add_argument("--unit", action="append", default=[],
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
@@ -1122,6 +1123,8 @@ def main():
             flags = ["--verify"]
             if opts.stack:
                 flags.append("--stack")
+            if opts.args:
+                flags.append("--args")
             for macro in opts.macro:
                 flags.extend(("--macro", macro))
             for path in opts.unit:
