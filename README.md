@@ -299,7 +299,10 @@ to read one page of macros. Combine `--kind` with `--package` to narrow the sear
 without fetching each result's API metadata.
 Both forms fetch one package-specific result page.
 Add `--contracts --brief` to see available register contracts, macro
-signatures and constant values in the same page. Use `reuse api` when the
+signatures and constant values in the same page. Add `--costs` to see
+own artifact bytes and direct dependency counts when the page supplies them.
+Use `reuse plan --brief` for the full closure with bundling and cache hits.
+Use `reuse api` when the
 registry omits a contract or you need the exact version and dependency details.
 Pass several terms to search them in parallel with the same filters, for
 example `asmr reuse search read write --package std --contracts --brief`.

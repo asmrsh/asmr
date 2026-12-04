@@ -663,6 +663,11 @@ def discovery_page(data, page, label):
                 or any(field in row and not isinstance(row[field], str)
                        for field in ("declared_contract", "signature", "value"))):
             raise Error(f"invalid {label} result")
+        if "cost" in row:
+            cost = row["cost"]
+            if (not isinstance(cost, list) or len(cost) != 2
+                    or any(type(value) is not int or value < 0 for value in cost)):
+                raise Error(f"invalid {label} result cost")
     return rows, following
 
 
@@ -899,7 +904,7 @@ class Index:
         self.release_head_index = True
         return selected
 
-    def search(self, terms, page, package=None, kind=None, contracts=False, *, exact=False):
+    def search(self, terms, page, package=None, kind=None, contracts=False, *, exact=False, costs=False):
         if page < 1:
             raise Error("search page must be positive")
         if not terms and package is None:
@@ -933,7 +938,13 @@ class Index:
                 if ((package is not None and owner != package) or (kind is not None and row.get("kind") != kind)
                         or not matches):
                     raise Error("API search result is outside the requested scope")
-            return {"results": [discovery_fields(row, contracts, contracts) for row in rows], "next_page": following}
+            results = []
+            for row in rows:
+                result = discovery_fields(row, contracts, contracts)
+                if costs and "cost" in row:
+                    result["download_bytes"], result["direct_dependencies"] = row["cost"]
+                results.append(result)
+            return {"results": results, "next_page": following}
 
         if len(terms) == 1:
             pages = [lookup(terms[0])]
@@ -2105,6 +2116,7 @@ def main(asmr_executable=None):
     search.add_argument("--kind", choices=("alias", "constant", "data", "function", "macro"),
                         help="return only one type of API")
     search.add_argument("--contracts", action="store_true", help="include API contracts available in the search page")
+    search.add_argument("--costs", action="store_true", help="include own artifact bytes and direct dependency counts")
     search.add_argument("--page", type=int, default=1)
     search.add_argument("--brief", action="store_true", help="print the result page as compact JSON")
     match = commands.add_parser("match", help="find exports by the SHA-256 of their published artifact")
@@ -2251,7 +2263,8 @@ def main(asmr_executable=None):
         return
     if opts.mode in ("search", "api"):
         if opts.mode == "search":
-            result = Index().search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts, exact=opts.exact)
+            result = Index().search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts,
+                                    exact=opts.exact, costs=opts.costs)
         else:
             lock = None
             if opts.locked:

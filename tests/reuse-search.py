@@ -146,7 +146,10 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             dest = schema / "symbols/01" / f"{name}.json"
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(json.dumps({"typed": {"1.0.0": pointer}}))
-    exact_record_bytes = json.dumps({"kind": "macro", "files": [], "requires": [],
+    exact_record_bytes = json.dumps({"kind": "macro",
+                                     "files": [{"kind": "inc", "sha256": "e" * 64, "size": 512,
+                                                "gzip": {"size": 121}}],
+                                     "requires": [["dep::seed", ""]],
                                      "signature": "exact_needle target"}).encode()
     exact_pointer = hashlib.sha256(exact_record_bytes).hexdigest()
     exact_record_path = schema / "packages/precise/2.0.0" / f"{exact_pointer}.json"
@@ -692,6 +695,24 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 key = hashlib.sha256(query.encode()).hexdigest()
                 assert Handler.requests == [f"/reuse/v1/search/{directory}/{key[:2]}/{key}/1.json"]
             exact_page = Handler.requests[0]
+            Handler.requests.clear()
+            cost_args = [*exact_args, "--costs", "--package", "precise", "--kind", "macro"]
+            found = json.loads(subprocess.check_output([asmr, "reuse", *cost_args], cwd=root, env=env))
+            assert found == {"results": [expected | {"download_bytes": 121, "direct_dependencies": 1}],
+                             "next_page": None}, found
+            assert Handler.requests == [exact_page]
+            Handler.compressed[exact_page] = gzip.compress(json.dumps({
+                "results": [expected], "next_page": None,
+            }).encode())
+            Handler.requests.clear()
+            old_page = json.loads(subprocess.check_output([asmr, "reuse", *cost_args], cwd=root, env=env))
+            assert old_page == {"results": [expected], "next_page": None}
+            assert Handler.requests == [exact_page]
+            Handler.compressed[exact_page] = gzip.compress(json.dumps({
+                "results": [expected | {"cost": [-1, 1]}], "next_page": None,
+            }).encode())
+            invalid = subprocess.run([asmr, "reuse", *cost_args], cwd=root, env=env, capture_output=True)
+            assert invalid.returncode and b"invalid API search result cost" in invalid.stderr, invalid
             Handler.compressed[exact_page] = gzip.compress(json.dumps({
                 "results": [{**expected, "export": "precise::exact_NEEDLE"}], "next_page": None,
             }).encode())

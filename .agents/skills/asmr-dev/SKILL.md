@@ -45,6 +45,8 @@ use `--package <package>` to search one package. Omit the term to browse its
 published exports. Each request reads one result page.
 Use `--kind macro`, `--kind function` or `--kind constant` when the client and registry support it.
 When available, use `--contracts --brief` to read contracts directly in the results.
+Use `--costs` to compare available artifact sizes and direct dependency counts
+in the result page before planning an import.
 Use `asmr reuse match --macros local.inc` to check existing GAS macro definitions
 against registry fingerprints before publishing another copy.
 Add `--ignore-param-names` for positional calls when only GAS formal parameter
