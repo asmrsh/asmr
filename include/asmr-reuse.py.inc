@@ -2090,7 +2090,7 @@ def project_lock():
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
-def main():
+def main(asmr_executable=None):
     parser = argparse.ArgumentParser(prog="asmr reuse", description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("find").add_argument("symbol")
@@ -2294,7 +2294,10 @@ def main():
                 flags.extend(("--unit", path))
             for path in opts.includes:
                 flags.extend(("-I", path))
-            raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan", *flags, "--", *files]))
+            env = os.environ
+            if opts.api_check and asmr_executable and "ASMR_API" not in env:
+                env = dict(env, ASMR_API=asmr_executable)
+            raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan", *flags, "--", *files], env=env))
         return
     require_target()
     with project_lock():
@@ -2403,7 +2406,10 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        executable = None
+        if sys.argv[0] == "-c" and len(sys.argv) > 1 and sys.argv[1].startswith("/"):
+            executable = sys.argv.pop(1)
+        main(executable)
     except (Error, OSError, EOFError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"asmr-reuse: {exc}", file=sys.stderr)
         sys.exit(1)

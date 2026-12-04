@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check explicit source contracts in the native API and project tree."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -120,4 +121,25 @@ sample_address_macro:
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_address_raw " in line or "sample_address_macro " in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax"] * 2, output
+
+    # A checkout build must use its own API extractor even when another asmr
+    # appears first on PATH.
+    tools = project / "bin"
+    tools.mkdir()
+    stale = tools / "asmr"
+    stale.write_text("#!/bin/sh\nexit 42\n")
+    stale.chmod(0o755)
+    scanner = tools / "gas-macro"
+    scanner.write_text("#!/bin/sh\nexec \"$ASMR_API\" api src/main.s\n")
+    scanner.chmod(0o755)
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    subprocess.run(["git", "add", "src/main.s"], cwd=project, check=True)
+    env = os.environ.copy()
+    env.pop("ASMR_API", None)
+    env.update(PATH=f"{tools}{os.pathsep}{env.get('PATH', os.defpath)}", GAS_MACRO=str(scanner))
+    command = [asmr, "reuse", "scan", "--staged", "--api-check"]
+    output = subprocess.check_output(command, cwd=project, env=env, text=True)
+    assert f"# {declared}" in output
+    result = subprocess.run(command, cwd=project, env=env | {"ASMR_API": str(stale)})
+    assert result.returncode == 42
 print("Declared contracts and ordinary source inference verified.")

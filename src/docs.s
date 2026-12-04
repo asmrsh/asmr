@@ -1,6 +1,7 @@
 .include "std/syscall.inc"
 .include "clasm/ansi.inc"
 .include "include/asmr_ops.inc"
+.include "asmr-reuse/linux/linux_syscall0.inc"
 
 .section .rodata
 docs_env:          .asciz "/usr/bin/env"
@@ -14,7 +15,11 @@ reuse_program:
     .incbin "include/asmr-reuse.py.inc"
     .byte 0
 reuse_lock_path:   .asciz "asmr.reuse.lock"
+reuse_self_path:   .asciz "/proc/self/exe"
 docs_exec_error:   .asciz "cannot start python3 for this asmr command"
+
+.bss
+reuse_executable:  .skip 4096
 
 .text
 ## Generate a static site from a project's manifest and source files.
@@ -52,7 +57,7 @@ asmr_reuse_after_sync:
     movq  %rsp, %rbp
     # /usr/bin/env python3 -I -c <program> [arguments...] NULL
     movq  asmr_g_argc(%rip), %rcx
-    leaq  48(,%rcx,8), %rax
+    leaq  56(,%rcx,8), %rax
     subq  %rax, %rsp
     leaq  docs_env(%rip), %rdi
     movq  %rdi, 0(%rsp)
@@ -64,6 +69,24 @@ asmr_reuse_after_sync:
     movq  %rax, 24(%rsp)
     movq  %r10, 32(%rsp)
     leaq  40(%rsp), %r10
+    leaq  reuse_program(%rip), %rax
+    cmpq  %rax, 32(%rsp)
+    jne   .Lpython_copy
+    # Resolve this binary before execve switches /proc/self/exe to Python.
+    leaq  reuse_self_path(%rip), %rdi
+    leaq  reuse_executable(%rip), %rsi
+    movl  $4096, %edx
+    linux_syscall0 $STD_SYS_READLINK
+    movq  asmr_g_argc(%rip), %rcx
+    testq %rax, %rax
+    jle   .Lpython_copy
+    cmpq  $4096, %rax
+    jae   .Lpython_copy
+    leaq  reuse_executable(%rip), %rsi
+    movb  $0, (%rsi,%rax)
+    movq  %rsi, (%r10)
+    addq  $8, %r10
+.Lpython_copy:
     movq  asmr_g_argv(%rip), %r9
 .Ldocs_copy:
     movq  (%r9,%r8,8), %rax
@@ -72,6 +95,7 @@ asmr_reuse_after_sync:
     incq  %r8
     cmpq  %rcx, %r8
     jle   .Ldocs_copy
+    leaq  docs_env(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
     movq  $STD_SYS_EXECVE, %rax
