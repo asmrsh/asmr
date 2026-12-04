@@ -414,6 +414,20 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     )
     filter_batch = assemble_fixture("filter_batch", ".text\n.globl known\nknown:\n" + body + extra_functions)
     filter_misses = assemble_fixture("filter_misses", extra_functions)
+    prefixes = [code_hash[0], *(prefix for prefix in "0123456789abcdef" if prefix != code_hash[0])][:3]
+    selected_hashes = {prefix: [] for prefix in prefixes}
+    for n in range(10_000, 15_000):
+        instruction_bytes = b"\xb8" + n.to_bytes(4, "little") + b"\xc3"
+        fingerprint = hashlib.sha256(b"asmr/x86_64/code/v1\0" + instruction_bytes).hexdigest()
+        if fingerprint[0] in selected_hashes:
+            bucket_hashes = selected_hashes[fingerprint[0]]
+            if len(bucket_hashes) < (1 if fingerprint[0] == prefixes[2] else 12):
+                bucket_hashes.append((n, fingerprint))
+    assert list(map(len, selected_hashes.values())) == [12, 12, 1]
+    shard_batch = assemble_fixture("shard_batch", ".text\n.globl known\nknown:\n" + body + "".join(
+        f'.section .text.unknown_{n},"ax"\n.globl unknown_{n}\nunknown_{n}:\n    movl ${n}, %eax\n    ret\n'
+        for selected in selected_hashes.values() for n, _ in selected
+    ))
     table_fixture = ('.section .rodata.renamed,"a"\n.p2align 3\nlocal_table: .quad 7, 11\n'
                      '.text\n.globl local_lookup\nlocal_lookup:\n'
                      '    leaq local_table+8(%rip), %rax\n    movq (%rax), %rax\n    ret\n')
@@ -580,6 +594,24 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert match("--functions", filter_batch) == expected_batch
             assert Handler.requests[0] == presence_path and len(Handler.requests) == 34
             assert known_path in Handler.requests
+            del Handler.compressed[presence_path]
+
+            Handler.compressed[presence_path] = gzip.compress(b"ASMRSHARD1\x01")
+            shard_paths = [f"/reuse/v1/code/presence-shards-v1/{prefix}.bin" for prefix in prefixes]
+            shards = [bytearray(256), bytearray(256)]
+            for i in range(1, 17, 4):
+                bit = int(code_hash[i:i + 4], 16) & 2047
+                shards[0][bit >> 3] |= 1 << (bit & 7)
+            for path, bits in zip(shard_paths[:2], shards, strict=True):
+                Handler.compressed[path] = gzip.compress(hashlib.sha256(bits).digest() + bits)
+            sparse_digest = selected_hashes[prefixes[2]][0][1]
+            sparse_path = f"/reuse/v1/code/{sparse_digest[:2]}/{sparse_digest}/1.json"
+            assert match("--functions", shard_batch) == expected_batch | {"checked": 26}
+            assert sorted(Handler.requests) == sorted([presence_path, *shard_paths[:2], known_path, sparse_path])
+            del Handler.compressed[shard_paths[0]]
+            assert match("--functions", shard_batch) == expected_batch | {"checked": 26}
+            assert len(Handler.requests) == 17 and known_path in Handler.requests, Handler.requests
+            del Handler.compressed[shard_paths[1]]
             del Handler.compressed[presence_path]
 
             for name, key, value in zip(section_names, section_hashes, (401, 402), strict=True):

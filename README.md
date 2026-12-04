@@ -171,6 +171,8 @@ Repeat `--functions` or `--macros` to search multiple files in one command.
 The batch deduplicates fingerprints and groups matching symbols by input path.
 For eight or more fingerprints, ASMR tries one small registry filter to skip
 definite misses. Possible matches still read their exact result pages.
+Large indexes split the filter by hash prefix. Clients fetch only shards
+with at least eight requested hashes and query the other hashes directly.
 When the filter is unavailable, the batch uses the result pages directly.
 A batch accepts up to 64 files, 256 distinct fingerprints and
 4096 eligible definitions. When passing `--support`, use one primary object.

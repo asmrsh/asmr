@@ -47,6 +47,8 @@ EXACT_BUNDLE_LIMIT = 12
 METADATA_LIMIT = 1 << 20
 PIN_PREFETCH_WORKERS = 7
 MATCH_FILTER_LIMIT = 8 << 10
+MATCH_FILTER_SHARDED = b"ASMRSHARD1"
+MATCH_FILTER_MIN_BATCH = 8
 GROUP_BUNDLES = (
     ("header_bundle", "header_bundles", "inc"),
     ("object_bundle", "object_bundles", "o"),
@@ -1034,6 +1036,55 @@ class Index:
         return [{"term": term, **(result if result is not None else empty)}
                 for term, result in zip(terms, pages, strict=True)]
 
+    def match_presence(self, directory, candidates):
+        def optional_filter(path):
+            try:
+                return self.fetch(path, MATCH_FILTER_LIMIT + 32)
+            except (Error, OSError):
+                return b""  # Exact pages remain authoritative.
+
+        def filter_group(group, payload, offset):
+            checksum, bits = payload[:32], payload[32:]
+            size = len(bits)
+            if (not 256 <= size <= MATCH_FILTER_LIMIT or size & (size - 1)
+                    or hashlib.sha256(bits).digest() != checksum):
+                return group, False
+            mask = size * 8 - 1
+
+            def possibly_present(sha):
+                positions = (int(sha[i:i + 4], 16) & mask for i in range(offset, offset + 16, 4))
+                return all(bits[bit >> 3] & (1 << (bit & 7)) for bit in positions)
+
+            return tuple(sha for sha in group if possibly_present(sha)), True
+
+        if len(candidates) < MATCH_FILTER_MIN_BATCH:
+            return candidates, False
+        payload = optional_filter(f"{directory}/presence-v1.bin")
+        if (len(payload) != len(MATCH_FILTER_SHARDED) + 1
+                or not payload.startswith(MATCH_FILTER_SHARDED) or not 1 <= payload[-1] <= 4):
+            return filter_group(candidates, payload, 0)
+
+        width = payload[-1]
+        groups = {}
+        for sha in candidates:
+            groups.setdefault(sha[:width], []).append(sha)
+        dense = [(prefix, group) for prefix, group in groups.items() if len(group) >= MATCH_FILTER_MIN_BATCH]
+        kept = set(candidates)
+
+        def read_shard(item):
+            prefix, group = item
+            data = optional_filter(f"{directory}/presence-shards-v1/{prefix}.bin")
+            matches, _ = filter_group(group, data, width)
+            return set(group).difference(matches)
+
+        if len(dense) > 1:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for absent in pool.map(read_shard, dense):
+                    kept.difference_update(absent)
+        elif dense:
+            kept.difference_update(read_shard(dense[0]))
+        return tuple(sha for sha in candidates if sha in kept), True
+
     def match_artifacts(self, shas, page, index_name="artifacts", *, contracts=False):
         if page < 1:
             raise Error("artifact match page must be positive")
@@ -1042,26 +1093,7 @@ class Index:
         directory = f"{SCHEMA}/{index_name}"
         kind = "function" if index_name == "code" else "macro" if index_name.startswith("macro") else None
         dependent = index_name.startswith("macro-deps")
-        candidates = tuple(dict.fromkeys(shas))
-        filtered = False
-        if len(candidates) >= 8:
-            try:
-                payload = self.fetch(f"{directory}/presence-v1.bin", MATCH_FILTER_LIMIT + 32)
-            except (Error, OSError):
-                pass  # Older registries and unavailable filters use direct lookup.
-            else:
-                checksum, bits = payload[:32], payload[32:]
-                size = len(bits)
-                if (256 <= size <= MATCH_FILTER_LIMIT and not size & (size - 1)
-                        and hashlib.sha256(bits).digest() == checksum):
-                    mask = size * 8 - 1
-
-                    def possibly_present(sha):
-                        positions = (int(sha[offset:offset + 4], 16) & mask for offset in range(0, 16, 4))
-                        return all(bits[bit >> 3] & (1 << (bit & 7)) for bit in positions)
-
-                    candidates = tuple(sha for sha in candidates if possibly_present(sha))
-                    filtered = True
+        candidates, filtered = self.match_presence(directory, tuple(dict.fromkeys(shas)))
 
         def lookup(sha):
             path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
