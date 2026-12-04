@@ -14,7 +14,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 from struct import Struct
 import subprocess
@@ -599,11 +598,38 @@ def cache_path(key):
     return cache_root() / key[:2] / key
 
 def cached(key, size):
-    path = cache_path(key)
+    return checked_copy(cache_path(key), key, size)
+
+
+def checked_copy(path, key, size, output=None):
+    # Open a single regular file and hash the exact bytes passed to the caller.
     try:
-        return path.stat().st_size == size and digest(path.read_bytes()) == key
-    except FileNotFoundError:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
         return False
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+            return False
+        checksum = hashlib.sha256()
+        remaining = size
+        while remaining:
+            data = source.read(min(remaining, 1 << 20))
+            if not data:
+                return False
+            checksum.update(data)
+            if output is not None:
+                output.write(data)
+            remaining -= len(data)
+        return not source.read(1) and checksum.hexdigest() == key
+
+
+def stage_artifact(file, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    key = file["sha256"]
+    with destination.open("wb") as output:
+        if not checked_copy(cache_path(key), key, file["size"], output):
+            raise Error(f"cached artifact changed during installation: {file['name']}")
 
 def metadata_cache_path(key):
     return cache_root().parent / "metadata" / key[:2] / key
@@ -1872,9 +1898,10 @@ def include_aliases(lock, full):
     return aliases, externs, legacy_projections(collisions, full)
 
 
-def verify_include_externs(lock, externs):
+def verify_include_externs(lock, externs, object_paths=None):
     for package, symbols in externs.items():
-        objects = [cache_path(f["sha256"]) for f in lock["files"]
+        objects = [(cache_path(f["sha256"]) if object_paths is None else object_paths[f["sha256"]])
+                   for f in lock["files"]
                    if f["kind"] == "o" and f["name"].split("::", 1)[0] == package]
         missing = set(symbols)
         for start in range(0, len(objects), 128):
@@ -1945,14 +1972,12 @@ def install(lock, full):
         jobs.extend(pool.submit(fetch, artifacts[key]) for key in sorted(individual))
         for job in jobs:
             job.result()
-    verify_include_externs(lock, externs)
     for file in lock["files"]:
-        source = cache_path(file["sha256"])
         if file["kind"] == "o":
-            archive_inputs[file["sha256"]] = source
+            archive_inputs[file["sha256"]] = file
         elif file["kind"] == "inc":
             package, macro = file["name"].split("/")
-            includes[INC / identity(package) / (identity(macro) + ".inc")] = source
+            includes[INC / identity(package) / (identity(macro) + ".inc")] = file
         else:
             raise Error(f"unsupported artifact kind {file['kind']}")
     STATE.mkdir(exist_ok=True)
@@ -1961,28 +1986,35 @@ def install(lock, full):
     install_id = f"{INSTALL_SCHEMA} {digest(encode(lock))}"
     expected = f"{install_id} {current_archive}"
     if marker.exists() and marker.read_text() == expected and all(
-        dest.exists() and dest.read_bytes() == source.read_bytes() for dest, source in includes.items()
+        checked_copy(dest, file["sha256"], file["size"]) for dest, file in includes.items()
     ) and (not archive_inputs or LIB.is_file()):
+        verify_include_externs(lock, externs)
         unproject_legacy(obsolete, aliases)
         if project_include_aliases(aliases):
             atomic(marker, expected.encode())
         return
     with tempfile.TemporaryDirectory(dir=STATE) as scratch:
         temp = Path(scratch)
+        headers = {}
+        for dest, file in includes.items():
+            header = temp / "include" / dest.relative_to(INC)
+            stage_artifact(file, header)
+            headers[dest] = header
         if archive_inputs:
-            inputs = []
-            for key, source in sorted(archive_inputs.items()):
+            inputs = {}
+            for key, file in sorted(archive_inputs.items()):
                 obj = temp / (key + ".o")
-                shutil.copyfile(source, obj)
-                inputs.append(obj)
+                stage_artifact(file, obj)
+                inputs[key] = obj
+            verify_include_externs(lock, externs, inputs)
             archive = temp / LIB.name
-            subprocess.run(["ar", "rcsD", archive, *inputs], check=True)
+            subprocess.run(["ar", "rcsD", archive, *inputs.values()], check=True)
             verify_archive_symbols(archive, artifacts)
             LIB.parent.mkdir(exist_ok=True)
             archive.replace(LIB)
         else:
             LIB.unlink(missing_ok=True)
-        for dest, source in includes.items():
+        for dest, source in headers.items():
             atomic(dest, source.read_bytes())
         for old in INC.glob("*/*.inc"):
             if old not in includes:

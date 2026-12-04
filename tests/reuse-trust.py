@@ -6,11 +6,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 from threading import Lock, Thread
 import time
+from unittest.mock import patch
 
 asmr = Path(sys.argv[1]).resolve()
 
@@ -337,3 +339,70 @@ with tempfile.TemporaryDirectory() as directory:
             worker.join()
 
 print("Sparse approvals reject unreviewed transitive exports and changed pointers before any artifact fetch.")
+
+with tempfile.TemporaryDirectory(prefix="asmr-cache-integrity-") as directory:
+    root = Path(directory)
+    index = root / "index"
+    index.mkdir()
+    env = {"ASMR_INDEX": index.as_uri(), "XDG_CACHE_HOME": str(root / "cache")}
+    (root / "asmr.toml").write_text('[package]\nname="cache-consumer"\n')
+    install = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/asmr-reuse"))["install"]
+    reuse = install.__globals__
+
+    def prepare(value):
+        assembly = f".text\n.globl demo_call\ndemo_call:\n movl ${value}, %eax\n ret\n"
+        obj = root / "sample.o"
+        subprocess.run(["as", "-o", obj, "-"], input=assembly.encode(), check=True)
+        files = []
+        for kind, name, data in (("inc", "demo/value", f".equ VALUE, {value}\n".encode()),
+                                 ("o", "demo::demo_call", obj.read_bytes())):
+            key = hashlib.sha256(data).hexdigest()
+            asset = index / f"{key}.{kind}"
+            asset.write_bytes(data)
+            path = reuse["cache_path"](key)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            files.append({"kind": kind, "name": name, "sha256": key, "size": len(data), "url": asset.as_uri()})
+        return {"schema": 1, "registry": index.as_uri(), "roots": [], "versions": {"demo": f"1.0.{value}"},
+                "files": files}
+
+    consumer = root / "asmr.reuse.lock"
+    header = root / ".asmr/include/asmr-reuse/demo/value.inc"
+    archive = root / ".asmr/lib/libasmr-reuse.a"
+    marker = root / ".asmr/reuse-installed.json"
+    with patch.dict(os.environ, env):
+        old, new = prepare(1), prepare(2)
+        consumer.write_text(json.dumps(old))
+        subprocess.run([asmr, "reuse", "sync"], cwd=root, check=True)
+        before = [path.read_bytes() for path in (consumer, header, archive, marker)]
+        real_transfers = reuse["choose_transfers"]
+        cache = reuse["cache_path"](new["files"][0]["sha256"])
+
+        def damaged_after_check(lock, artifacts):
+            result = real_transfers(lock, artifacts)
+            assert result[0] == set(), result
+            cache.write_bytes(b".equ VALUE, 9\n")
+            return result
+
+        prior = Path.cwd()
+        try:
+            os.chdir(root)
+            with patch.dict(reuse, choose_transfers=damaged_after_check):
+                try:
+                    install(new, {})
+                except reuse["Error"] as error:
+                    assert "cached artifact changed during installation" in str(error), error
+                else:
+                    raise AssertionError("accepted a changed cache header")
+            assert [path.read_bytes() for path in (consumer, header, archive, marker)] == before
+        finally:
+            os.chdir(prior)
+
+        cache.unlink()
+        cache.symlink_to(index / f'{new["files"][0]["sha256"]}.inc')
+        consumer.write_text(json.dumps(new))
+        subprocess.run([asmr, "reuse", "sync"], cwd=root, check=True)
+        assert not cache.is_symlink() and header.read_text() == ".equ VALUE, 2\n"
+        assert archive.read_bytes() != before[2]
+
+print("A changed cache header leaves all projections intact, and sync rebuilds from a regular verified cache file.")
