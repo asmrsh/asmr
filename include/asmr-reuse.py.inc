@@ -472,7 +472,7 @@ class Index:
         self.release_head_index = True
         return selected
 
-    def search(self, term, page, package=None, kind=None):
+    def search(self, term, page, package=None, kind=None, contracts=False):
         if page < 1:
             raise Error("search page must be positive")
         if term is None and package is None:
@@ -485,7 +485,7 @@ class Index:
         directory = base if kind is None else f"{base}/kinds/{kind}"
         path = f"{directory}/{key[:2]}/{key}/{page}.json"
         try:
-            return json.loads(get(urljoin(self.base, path), 32 << 10))
+            result = json.loads(get(urljoin(self.base, path), 32 << 10))
         except Missing:
             if kind is None:
                 raise
@@ -496,6 +496,10 @@ class Index:
             if schema != {"schema": 1}:
                 raise Error("unsupported API search kind index schema")
             return {"results": [], "next_page": None}
+        if not contracts:
+            result["results"] = [{field: row[field] for field in ("export", "version")}
+                                 for row in result["results"]]
+        return result
 
     def match_artifacts(self, shas, page, code=False):
         if page < 1:
@@ -1259,6 +1263,7 @@ def main():
     search.add_argument("--package", help="scope a search or list the package’s published exports")
     search.add_argument("--kind", choices=("alias", "constant", "data", "function", "macro"),
                         help="return only one type of API")
+    search.add_argument("--contracts", action="store_true", help="include API contracts available in the search page")
     search.add_argument("--page", type=int, default=1)
     search.add_argument("--brief", action="store_true", help="print the result page as compact JSON")
     match = commands.add_parser("match", help="find exports by the SHA-256 of their published artifact")
@@ -1333,7 +1338,7 @@ def main():
     if opts.mode in ("search", "api"):
         index = Index(prefer_locked=opts.mode == "api" and opts.locked)
         if opts.mode == "search":
-            result = index.search(opts.term, opts.page, opts.package, opts.kind)
+            result = index.search(opts.term, opts.page, opts.package, opts.kind, opts.contracts)
         else:
             lock = None
             if opts.locked:

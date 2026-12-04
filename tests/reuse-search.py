@@ -110,8 +110,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         dest = schema / "symbols" / key[:2] / f"{name}.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(rows))
-    for kind, count in (("macro", 35), ("constant", 1), ("function", 1)):
-        typed = json.dumps({"kind": kind, "files": [], "requires": []}).encode()
+    contracts = {
+        "macro": {"signature": "tag_pick_macro target, width"},
+        "constant": {"value": "17"},
+        "function": {"declared_contract": "in: rdi | clobber: rax | ret: rax"},
+        "data": {},
+    }
+    for kind, count in (("macro", 35), ("constant", 1), ("function", 1), ("data", 1)):
+        typed = json.dumps({"kind": kind, "files": [], "requires": [], **contracts[kind]}).encode()
         pointer = hashlib.sha256(typed).hexdigest()
         dest = schema / "packages/typed/1.0.0" / f"{pointer}.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +127,11 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             dest = schema / "symbols/01" / f"{name}.json"
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(json.dumps({"typed": {"1.0.0": pointer}}))
+    oversized = json.dumps({"kind": "macro", "files": [], "requires": [],
+                            "signature": "wide " + "字" * 100}).encode()
+    pointer = hashlib.sha256(oversized).hexdigest()
+    (schema / "packages/typed/1.0.0" / f"{pointer}.json").write_bytes(oversized)
+    (schema / "symbols/01/tag_wide.json").write_text(json.dumps({"typed": {"1.0.0": pointer}}))
     raw = b".equ TEST_CONSTANT, 1\n"
     artifact = root / "local-export.inc"
     artifact.write_bytes(raw)
@@ -259,6 +270,35 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                                             "--package", "typed"], cwd=root, env=env)
             assert json.loads(hits)["results"] == [{"export": "typed::tag_pick_function_00", "version": "1.0.0"}]
             assert len(Handler.requests) == 1 and "/search/kinds/function/" in Handler.requests[0]
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--package", "typed",
+                                            "--kind", "macro", "--contracts", "--brief"], cwd=root, env=env)
+            page = json.loads(hits)
+            assert page["next_page"] == 2 and len(page["results"]) == 32
+            assert page["results"][0] == {
+                "export": "typed::tag_pick_macro_00", "version": "1.0.0",
+                "kind": "macro", **contracts["macro"],
+            }
+            assert Handler.requests == [f"/reuse/v1/search/kinds/macro/{key[:2]}/{key}/1.json"]
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--package", "typed",
+                                            "--contracts", "--page", "2"], cwd=root, env=env)
+            assert {hit["kind"] for hit in json.loads(hits)["results"]} == {"macro"}
+            hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--package", "typed",
+                                            "--contracts"], cwd=root, env=env)
+            for hit in json.loads(hits)["results"]:
+                for field, value in contracts[hit["kind"]].items():
+                    assert hit[field] == value
+            assert len(Handler.requests) == 2 and all("/search/" in req for req in Handler.requests)
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "wide", "--contracts"],
+                                            cwd=root, env=env)
+            assert json.loads(hits)["results"] == [
+                {"export": "typed::tag_wide", "version": "1.0.0", "kind": "macro"},
+            ]
+            assert len(Handler.requests) == 1 and "/search/" in Handler.requests[0]
 
             Handler.requests.clear()
             hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--kind", "alias"],

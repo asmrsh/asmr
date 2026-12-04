@@ -194,6 +194,9 @@ On registries that publish API kinds, use `asmr reuse search space --kind macro`
 to read one page of macros. Combine `--kind` with `--package` to narrow the search
 without fetching each result's API metadata.
 Both forms fetch one package-specific result page.
+Add `--contracts --brief` to see available register contracts, macro
+signatures and constant values in the same page. Use `reuse api` when the
+registry omits a contract or you need the exact version and dependency details.
 `asmr reuse api` reads an export's requirements, object sizes and available
 GAS or register contracts. Pass several exports to inspect them in one command:
 
