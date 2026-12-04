@@ -4,6 +4,7 @@
 
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
+.include "mem/mem.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"

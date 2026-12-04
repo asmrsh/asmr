@@ -46,7 +46,7 @@ yay -S asmr-bin      # or: paru -S asmr-bin
 yay -S asmr-git      # or: paru -S asmr-git
 ```
 
-Or bootstrap manually from pure assembly source (requires GNU `as`, `ld`, `curl`, `tar` and Python 3.11+):
+Or bootstrap manually from pure assembly source (requires GNU binutils and Python 3.11+):
 
 ```sh
 git clone https://github.com/asmrsh/asmr
@@ -175,14 +175,15 @@ and stage the resulting changes before committing.
 
 ### Bootstrap trust
 
-The source bootstrap reads archive locations and hashes from `asmr.lock`.
-It verifies the seeds before extraction, builds in a private temporary directory,
-and checks that the two native rebuilds agree before replacing the output binary.
+The source bootstrap restores the macros, constants and function objects pinned in
+`asmr.reuse.lock`, including the exports they depend on. It uses the public
+ASMR index and SHA-256 verification in a private cache shared by the build stages.
+The two native rebuilds must match byte for byte before replacing the output binary.
 
 ### Dependency trust
 
 For the public index, the package and version must match the GitHub release
-path for whole archives, bootstrap seeds and sparse artifacts. Native index
+path for whole archives and sparse artifacts. Native index
 requests reject redirects. Sparse metadata and objects use the configured
 registry origin, with an exception for GitHub's release CDN. Setting
 `ASMR_INDEX` explicitly selects a registry you trust.

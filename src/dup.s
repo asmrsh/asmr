@@ -1,6 +1,7 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
 # Uses: std (mem, io, hash)
 
+.include "mem/mem.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "gas-macros/equ.inc"

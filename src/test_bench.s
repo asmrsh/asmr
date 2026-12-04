@@ -3,6 +3,7 @@
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
 .include "gas-macros/stack.inc"
+.include "linux/syscall.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
 .include "std/io.inc"
