@@ -935,11 +935,7 @@ sv_hardlink_dir:
 .Lshd_start:
     xorq  %r15, %r15            # count
 .Lshd_read:
-    movq  $STD_SYS_GETDENTS64, %rax
-    movq  %r14, %rdi
-    leaq  sv_dent_buf(%rip), %rsi
-    movq  $8192, %rdx
-    syscall
+    read_dirents %r14, sv_dent_buf
     testq %rax, %rax
     jle   .Lshd_close
     movq  %rax, %rbx            # nread

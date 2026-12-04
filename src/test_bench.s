@@ -306,11 +306,7 @@ tb_compile_and_link_s:
 
 .Ltcal_deps:
     # Scan .asmr/lib/ for *.a
-    movq  $STD_SYS_OPEN, %rax
-    leaq  tb_asmr_lib_dir(%rip), %rdi
-    movq  $STD_O_RDONLY, %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path tb_asmr_lib_dir, $STD_O_RDONLY
     testq %rax, %rax
     js    .Ltcal_link
     movq  %rax, %rbx            # dirfd
@@ -426,11 +422,7 @@ asmr_cmd_test:
 
 .Ltct_scan_dir:
     # Priority 2: scan tests/ for test_*.s
-    movq  $STD_SYS_OPEN, %rax
-    leaq  tb_tests_dir(%rip), %rdi
-    movq  $STD_O_RDONLY, %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path tb_tests_dir, $STD_O_RDONLY
     testq %rax, %rax
     js    .Ltct_none
     movq  %rax, %rbx
@@ -806,11 +798,7 @@ asmr_cmd_bench:
 
 .Ltcb_scan_benches:
     # 2. Check benches/bench_*.s
-    movq  $STD_SYS_OPEN, %rax
-    leaq  tb_benches_dir(%rip), %rdi
-    movq  $STD_O_RDONLY, %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path tb_benches_dir, $STD_O_RDONLY
     testq %rax, %rax
     js    .Ltcb_fallback_bin
     movq  %rax, %rbx

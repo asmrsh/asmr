@@ -40,6 +40,28 @@
     testl %eax, %eax
 .endm
 
+# Open a static path with flags that do not require a creation mode.
+.macro open_path path, flags=
+    movq  $STD_SYS_OPEN, %rax
+    leaq  \path(%rip), %rdi
+    .ifb \flags
+        xorq  %rsi, %rsi
+    .else
+        movq  \flags, %rsi
+    .endif
+    xorq  %rdx, %rdx
+    syscall
+.endm
+
+# Read a directory batch into a static 8 KiB buffer.
+.macro read_dirents fd, buffer
+    movq  $STD_SYS_GETDENTS64, %rax
+    movq  \fd, %rdi
+    leaq  \buffer(%rip), %rsi
+    movq  $8192, %rdx
+    syscall
+.endm
+
 # Load three static pointers into the first three SysV argument registers.
 .macro load_arg_ptrs first, second, third
     leaq  \first(%rip), %rdi

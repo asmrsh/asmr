@@ -145,11 +145,7 @@ tr_print_inc_list:
     append_cstr %r12
 
     # open(path, O_RDONLY|O_DIRECTORY)
-    movq  $STD_SYS_OPEN, %rax
-    leaq  tr_path_buf(%rip), %rdi
-    movq  $0x10000, %rsi        # O_DIRECTORY
-    xorq  %rdx, %rdx
-    syscall
+    open_path tr_path_buf, $STD_O_DIRECTORY
     testq %rax, %rax
     js    .Ltpil_done
     movq  %rax, %r13            # dir_fd
@@ -314,11 +310,7 @@ tr_print_dep_api:
     copy_str tr_path_buf, tr_asmr_inc
     append_cstr %r12
 
-    movq  $STD_SYS_OPEN, %rax
-    leaq  tr_path_buf(%rip), %rdi
-    movq  $0x10000, %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path tr_path_buf, $STD_O_DIRECTORY
     testq %rax, %rax
     js    .Ltpda_done
     movq  %rax, %rbx            # dir_fd

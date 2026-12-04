@@ -814,11 +814,7 @@ tls_discover_installed_tools:
     movq  %rax, %r12          # dirfd
 
 .Ldit_gd:
-    movq  $STD_SYS_GETDENTS64, %rax
-    movq  %r12, %rdi
-    leaq  tls_dent_buf(%rip), %rsi
-    movq  $8192, %rdx
-    syscall
+    read_dirents %r12, tls_dent_buf
     testq %rax, %rax
     jle   .Ldit_gd_close
     movq  %rax, %r13

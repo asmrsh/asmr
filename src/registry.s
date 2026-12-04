@@ -756,22 +756,14 @@ asmr_sync_one_pkg:
     call  std_mkdir_p
 
     # Open reg_src_dir and iterate entries with getdents64
-    movq  $STD_SYS_OPEN, %rax
-    leaq  reg_src_dir(%rip), %rdi
-    movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path reg_src_dir, $(STD_O_RDONLY | STD_O_DIRECTORY)
     testq %rax, %rax
     jl    .Lsync_done_zero
     movq  %rax, %r13       # dir fd
     xorq  %r14, %r14       # linked file count
 
 .Ldents_loop:
-    movq  $STD_SYS_GETDENTS64, %rax
-    movq  %r13, %rdi
-    leaq  reg_dent_buf(%rip), %rsi
-    movq  $8192, %rdx
-    syscall
+    read_dirents %r13, reg_dent_buf
     testq %rax, %rax
     jle   .Ldents_close
     movq  %rax, %r15       # bytes in buf

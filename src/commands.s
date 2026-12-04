@@ -925,11 +925,7 @@ asmr_cmd_build:
     call  cmd_inc_mtime_cb
 
     # Open target src dir (src/<triple>, src/<arch>, or src) and assemble *.s incrementally
-    movq  $STD_SYS_OPEN, %rax
-    leaq  asmr_target_src_dir(%rip), %rdi
-    movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path asmr_target_src_dir, $(STD_O_RDONLY | STD_O_DIRECTORY)
     cmpq  $-2, %rax      # ENOENT: header-only packages can omit src/
     je    .Lbld_no_objects
     testq %rax, %rax
@@ -938,11 +934,7 @@ asmr_cmd_build:
     xorq  %r13, %r13       # obj count
 
 .Lbld_dents:
-    movq  $STD_SYS_GETDENTS64, %rax
-    movq  %r12, %rdi
-    leaq  cmd_dent_buf(%rip), %rsi
-    movq  $8192, %rdx
-    syscall
+    read_dirents %r12, cmd_dent_buf
     testq %rax, %rax
     jle   .Lbld_dents_done
     movq  %rax, %r14
@@ -1129,11 +1121,7 @@ asmr_cmd_build:
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Lbld_ld_go
     pushq %rcx
-    movq  $STD_SYS_OPEN, %rax
-    leaq  str_asmr_lib(%rip), %rdi
-    movq  $(STD_O_RDONLY | STD_O_DIRECTORY), %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path str_asmr_lib, $(STD_O_RDONLY | STD_O_DIRECTORY)
     popq  %rcx
     testq %rax, %rax
     jl    .Lbld_ld_go
@@ -1142,11 +1130,7 @@ asmr_cmd_build:
     xorq  %r15, %r15       # lib slot count
 .Lbld_lib_rd:
     pushq %rcx
-    movq  $STD_SYS_GETDENTS64, %rax
-    movq  %r12, %rdi
-    leaq  cmd_dent_buf(%rip), %rsi
-    movq  $8192, %rdx
-    syscall
+    read_dirents %r12, cmd_dent_buf
     popq  %rcx
     testq %rax, %rax
     jle   .Lbld_lib_cl

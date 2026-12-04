@@ -1,5 +1,6 @@
 .include "std/syscall.inc"
 .include "clasm/ansi.inc"
+.include "include/asmr_ops.inc"
 
 .section .rodata
 docs_env:          .asciz "/usr/bin/env"
@@ -33,11 +34,7 @@ asmr_cmd_reuse:
 ## Restore sparse dependencies after native sync, when a sparse lock exists.
 .globl asmr_reuse_after_sync
 asmr_reuse_after_sync:
-    movq  $STD_SYS_OPEN, %rax
-    leaq  reuse_lock_path(%rip), %rdi
-    xorq  %rsi, %rsi
-    xorq  %rdx, %rdx
-    syscall
+    open_path reuse_lock_path
     testq %rax, %rax
     js    .Lreuse_absent
     movq  %rax, %rdi
