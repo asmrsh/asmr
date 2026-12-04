@@ -1,6 +1,7 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "mem/mem.inc"
 .include "std/syscall.inc"
@@ -316,13 +317,9 @@ asmr_cmd_init:
 
     # Write <name>/asmr.toml
     copy_str cmd_msg_buf, str_toml_p1
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     append_str str_toml_p2
-    movq  %rax, %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
+    append_cstr %r13
     append_str str_toml_p3
 
     leaq  cmd_path_buf(%rip), %rdi
@@ -411,9 +408,7 @@ asmr_cmd_init:
     addq  $64, %rsp
 
     copy_str cmd_msg_buf, str_init_ok
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     leaq  cmd_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax
@@ -730,9 +725,7 @@ asmr_cmd_add:
 
 .Ladd_ok_msg:
     copy_str cmd_path_buf, str_added_ok
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     leaq  cmd_path_buf(%rip), %rdi
     call  clasm_print_ok
 
@@ -801,23 +794,17 @@ cmd_run_prebuild_asff:
     movq  asmr_g_home(%rip), %rsi
     call  mem_strcpy
     append_mem str_asff_local
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists cmd_path_buf
     jnz   .Lasff_run
 
     # Check /usr/local/bin/asff
     copy_str cmd_path_buf, str_asff_usrlocal, mem_strcpy
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists cmd_path_buf
     jnz   .Lasff_run
 
     # Check /usr/bin/asff
     copy_str cmd_path_buf, str_asff_usr, mem_strcpy
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists cmd_path_buf
     jz    .Lasff_skip
 
 .Lasff_run:
@@ -976,9 +963,7 @@ asmr_cmd_build:
     # src_path = <src_dir> + "/" + d_name
     copy_str cmd_path_buf, asmr_target_src_dir
     append_str str_slash2
-    movq  %rax, %rdi
-    movq  %r15, %rsi
-    call  std_strcpy
+    append_cstr %r15
 
     # obj_path = cmd_obj_paths + r13*256 = <obj_dir> + "/" + d_name + ".o"
     movq  %r13, %rax
@@ -989,9 +974,7 @@ asmr_cmd_build:
     leaq  asmr_target_obj_dir(%rip), %rsi
     call  std_strcpy
     append_str str_slash2
-    movq  %rax, %rdi
-    movq  %r15, %rsi
-    call  std_strcpy
+    append_cstr %r15
     append_str str_ext_o
     popq  %rcx             # obj_path
 
@@ -1047,9 +1030,7 @@ asmr_cmd_build:
     jl    .Lbld_entry
 
 .Lbld_dents_done:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r12, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r12
 
     testq %r13, %r13
     jz    .Lbld_no_objects
@@ -1214,9 +1195,7 @@ asmr_cmd_build:
     jmp   .Lbld_lib_ent
 .Lbld_lib_cl:
     pushq %rcx
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r12, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r12
     popq  %rcx
 
     argv_append %r14, %rcx, arg_end_group
@@ -1312,9 +1291,7 @@ asmr_cmd_build:
     fail_status str_err_nosrc
     jmp   .Lbld_ret
 .Lbld_err_as:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r12, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r12
     fail_status str_err_as
     jmp   .Lbld_ret
 .Lbld_err_ld:
@@ -1484,13 +1461,9 @@ cmd_fetch_bin_tool:
 
     copy_str cmd_path_buf, asmr_pkg_extdir
     append_str str_slash2
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
 
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists cmd_path_buf
     jz    .Lcfbt_bin_miss
 
     xorq  %rax, %rax

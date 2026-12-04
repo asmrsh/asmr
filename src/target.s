@@ -340,9 +340,7 @@ asmr_target_resolve:
 
 # ---- Target configurations ----
 .Ltgt_x86_linux:
-    leaq  tgt_arch_x86_64(%rip), %rdi
-    leaq  tgt_os_linux(%rip), %rsi
-    leaq  tgt_s_x86_linux(%rip), %rdx
+    load_arg_ptrs tgt_arch_x86_64, tgt_os_linux, tgt_s_x86_linux
     leaq  tgt_s_x86_linux_gnu(%rip), %rcx
     call  tgt_set_names
     movq  $0, asmr_target_is_cross(%rip)
@@ -352,16 +350,12 @@ asmr_target_resolve:
     jmp   .Ltgt_paths
 
 .Ltgt_a64_linux:
-    leaq  tgt_arch_aarch64(%rip), %rdi
-    leaq  tgt_os_linux(%rip), %rsi
-    leaq  tgt_s_a64_linux(%rip), %rdx
+    load_arg_ptrs tgt_arch_aarch64, tgt_os_linux, tgt_s_a64_linux
     leaq  tgt_s_a64_linux_unk(%rip), %rcx
     call  tgt_set_names
     movq  $1, asmr_target_is_cross(%rip)
 
-    leaq  tgt_path_a64_as(%rip), %rdi
-    leaq  tgt_path_clang(%rip), %rsi
-    leaq  asmr_target_as_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_a64_as, tgt_path_clang, asmr_target_as_bin
     call  tgt_pick_tool
     testq %rax, %rax
     jz    .Ltgt_err_as
@@ -369,38 +363,28 @@ asmr_target_resolve:
     jne   1f
     movq  $1, asmr_target_use_clang_as(%rip)
 1:
-    leaq  tgt_path_a64_ld(%rip), %rdi
-    leaq  tgt_path_lld(%rip), %rsi
-    leaq  asmr_target_ld_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_a64_ld, tgt_path_lld, asmr_target_ld_bin
     call  tgt_pick_tool
     testq %rax, %rax
     jz    .Ltgt_err_ld
 
-    leaq  tgt_path_a64_ar(%rip), %rdi
-    leaq  tgt_path_llvm_ar(%rip), %rsi
-    leaq  asmr_target_ar_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_a64_ar, tgt_path_llvm_ar, asmr_target_ar_bin
     call  tgt_pick_tool
     testq %rax, %rax
     jnz   2f
     copy_str asmr_target_ar_bin, tgt_path_ar
 2:
-    leaq  tgt_path_qemu_a64(%rip), %rdi
-    leaq  tgt_path_qemu_a64_s(%rip), %rsi
-    leaq  asmr_target_qemu_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_qemu_a64, tgt_path_qemu_a64_s, asmr_target_qemu_bin
     call  tgt_pick_tool
     jmp   .Ltgt_paths
 
 .Ltgt_rv64_linux:
-    leaq  tgt_arch_riscv64(%rip), %rdi
-    leaq  tgt_os_linux(%rip), %rsi
-    leaq  tgt_s_rv64_linux(%rip), %rdx
+    load_arg_ptrs tgt_arch_riscv64, tgt_os_linux, tgt_s_rv64_linux
     leaq  tgt_s_rv64_linux_unk(%rip), %rcx
     call  tgt_set_names
     movq  $1, asmr_target_is_cross(%rip)
 
-    leaq  tgt_path_rv64_as(%rip), %rdi
-    leaq  tgt_path_clang(%rip), %rsi
-    leaq  asmr_target_as_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_rv64_as, tgt_path_clang, asmr_target_as_bin
     call  tgt_pick_tool
     testq %rax, %rax
     jz    .Ltgt_err_as
@@ -408,39 +392,29 @@ asmr_target_resolve:
     jne   1f
     movq  $1, asmr_target_use_clang_as(%rip)
 1:
-    leaq  tgt_path_rv64_ld(%rip), %rdi
-    leaq  tgt_path_lld(%rip), %rsi
-    leaq  asmr_target_ld_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_rv64_ld, tgt_path_lld, asmr_target_ld_bin
     call  tgt_pick_tool
     testq %rax, %rax
     jz    .Ltgt_err_ld
 
-    leaq  tgt_path_rv64_ar(%rip), %rdi
-    leaq  tgt_path_llvm_ar(%rip), %rsi
-    leaq  asmr_target_ar_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_rv64_ar, tgt_path_llvm_ar, asmr_target_ar_bin
     call  tgt_pick_tool
     testq %rax, %rax
     jnz   2f
     copy_str asmr_target_ar_bin, tgt_path_ar
 2:
-    leaq  tgt_path_qemu_rv64(%rip), %rdi
-    leaq  tgt_path_qemu_rv64_s(%rip), %rsi
-    leaq  asmr_target_qemu_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_qemu_rv64, tgt_path_qemu_rv64_s, asmr_target_qemu_bin
     call  tgt_pick_tool
     jmp   .Ltgt_paths
 
 .Ltgt_a64_macos:
-    leaq  tgt_arch_aarch64(%rip), %rdi
-    leaq  tgt_os_macos(%rip), %rsi
-    leaq  tgt_s_a64_macos(%rip), %rdx
+    load_arg_ptrs tgt_arch_aarch64, tgt_os_macos, tgt_s_a64_macos
     leaq  tgt_s_a64_darwin(%rip), %rcx
     call  tgt_set_names
     jmp   .Ltgt_macos_common
 
 .Ltgt_x86_macos:
-    leaq  tgt_arch_x86_64(%rip), %rdi
-    leaq  tgt_os_macos(%rip), %rsi
-    leaq  tgt_s_x86_macos(%rip), %rdx
+    load_arg_ptrs tgt_arch_x86_64, tgt_os_macos, tgt_s_x86_macos
     leaq  tgt_s_x86_darwin(%rip), %rcx
     call  tgt_set_names
 
@@ -455,24 +429,18 @@ asmr_target_resolve:
     testq %rax, %rax
     jz    .Ltgt_err_as
     copy_str asmr_target_ld_bin, tgt_path_clang
-    leaq  tgt_path_llvm_ar(%rip), %rdi
-    leaq  tgt_path_ar(%rip), %rsi
-    leaq  asmr_target_ar_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_llvm_ar, tgt_path_ar, asmr_target_ar_bin
     call  tgt_pick_tool
     jmp   .Ltgt_paths
 
 .Ltgt_x86_windows:
-    leaq  tgt_arch_x86_64(%rip), %rdi
-    leaq  tgt_os_windows(%rip), %rsi
-    leaq  tgt_s_x86_windows(%rip), %rdx
+    load_arg_ptrs tgt_arch_x86_64, tgt_os_windows, tgt_s_x86_windows
     leaq  tgt_s_x86_win_msvc(%rip), %rcx
     call  tgt_set_names
     jmp   .Ltgt_win_common
 
 .Ltgt_a64_windows:
-    leaq  tgt_arch_aarch64(%rip), %rdi
-    leaq  tgt_os_windows(%rip), %rsi
-    leaq  tgt_s_a64_windows(%rip), %rdx
+    load_arg_ptrs tgt_arch_aarch64, tgt_os_windows, tgt_s_a64_windows
     leaq  tgt_s_a64_win_msvc(%rip), %rcx
     call  tgt_set_names
 
@@ -492,9 +460,7 @@ asmr_target_resolve:
     call  tgt_pick_tool
     testq %rax, %rax
     jz    .Ltgt_err_ld
-    leaq  tgt_path_llvm_ar(%rip), %rdi
-    leaq  tgt_path_ar(%rip), %rsi
-    leaq  asmr_target_ar_bin(%rip), %rdx
+    load_arg_ptrs tgt_path_llvm_ar, tgt_path_ar, asmr_target_ar_bin
     call  tgt_pick_tool
 
 # ---- Compute target-aware src, out, obj, and include paths ----
@@ -515,16 +481,12 @@ asmr_target_resolve:
     # Source dir: prefer src/<triple> -> src/<arch> -> src
     copy_str asmr_target_src_dir, tgt_str_src_slash
     append_str asmr_target_triple
-    leaq  asmr_target_src_dir(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists asmr_target_src_dir
     jnz   .Ltgt_out_dirs
 
     copy_str asmr_target_src_dir, tgt_str_src_slash
     append_str asmr_target_arch
-    leaq  asmr_target_src_dir(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists asmr_target_src_dir
     jnz   .Ltgt_out_dirs
 
     copy_str asmr_target_src_dir, tgt_str_src

@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "asmr-reuse/linux/linux_syscall0.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "linux/fcntl.inc"
@@ -133,17 +134,13 @@ asmr_shard_path:
     movq  %r13, %rdi
     leaq  str_1s(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     jmp   .Lsh_done
 .Lsh2:
     movq  %r13, %rdi
     leaq  str_2s(%rip), %rsi
     call  std_strcpy
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     jmp   .Lsh_done
 .Lsh3:
     movq  %r13, %rdi
@@ -217,21 +214,13 @@ asmr_release_source_allowed:
     jz    .Lsource_denied
 
     copy_str reg_release_buf, str_release_url
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     append_str str_release_tag
-    movq  %rax, %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
+    append_cstr %r13
     append_str str_slash
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     append_str str_dash
-    movq  %rax, %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
+    append_cstr %r13
     movq  %rax, %r12
     append_str str_tar_suffix
     movq  %r14, %rdi
@@ -309,15 +298,13 @@ asmr_verify_file_sha256:
     movq  %rsi, %r13
     movq  $(STD_O_RDONLY | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
     xorq  %rdx, %rdx
-    movq  $STD_SYS_OPEN, %rax
-    syscall
+    linux_syscall0 $STD_SYS_OPEN
     testq %rax, %rax
     js    .Lvsha_fail
     movq  %rax, %r12
     movq  %r12, %rdi
     movq  %rsp, %rsi
-    movq  $STD_SYS_FSTAT, %rax
-    syscall
+    linux_syscall0 $STD_SYS_FSTAT
     testq %rax, %rax
     js    .Lvsha_close_fail
     movl  24(%rsp), %eax         # Linux x86-64 stat.st_mode
@@ -335,16 +322,14 @@ asmr_verify_file_sha256:
     movq  $STD_MAP_PRIVATE, %r10
     movq  %r12, %r8
     xorq  %r9, %r9
-    movq  $STD_SYS_MMAP, %rax
-    syscall
+    linux_syscall0 $STD_SYS_MMAP
     cmpq  $-4095, %rax
     jae   .Lvsha_close_fail
     movq  %rax, %r14
 
 .Lvsha_close:
     movq  %r12, %rdi
-    movq  $STD_SYS_CLOSE, %rax
-    syscall
+    linux_syscall0 $STD_SYS_CLOSE
     movq  %r14, %rdi
     movq  %r15, %rsi
     leaq  reg_hex_buf(%rip), %rdx
@@ -353,8 +338,7 @@ asmr_verify_file_sha256:
     jz    .Lvsha_compare
     movq  %r14, %rdi
     movq  %r15, %rsi
-    movq  $STD_SYS_MUNMAP, %rax
-    syscall
+    linux_syscall0 $STD_SYS_MUNMAP
 .Lvsha_compare:
     leaq  reg_hex_buf(%rip), %rdi
     movq  %r13, %rsi
@@ -363,8 +347,7 @@ asmr_verify_file_sha256:
 
 .Lvsha_close_fail:
     movq  %r12, %rdi
-    movq  $STD_SYS_CLOSE, %rax
-    syscall
+    linux_syscall0 $STD_SYS_CLOSE
 .Lvsha_fail:
     xorl  %eax, %eax
 .Lvsha_done:
@@ -638,9 +621,7 @@ asmr_ensure_cas_extracted:
     call  asmr_cas_path
     testq %rax, %rax
     js    .Lcas_err_sha
-    leaq  asmr_pkg_extdir(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists asmr_pkg_extdir
     jnz   .Lcas_ok
 
     leaq  reg_cas_dir(%rip), %rdi
@@ -650,24 +631,20 @@ asmr_ensure_cas_extracted:
     leaq  reg_cas_lock(%rip), %rdi
     movq  $(STD_O_WRONLY | STD_O_CREAT | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
     movq  $0600, %rdx
-    movq  $STD_SYS_OPEN, %rax
-    syscall
+    linux_syscall0 $STD_SYS_OPEN
     testq %rax, %rax
     js    .Lcas_err_cache
     movq  %rax, %r12
 .Lcas_flock:
     movq  %r12, %rdi
     movq  $REG_LOCK_EX, %rsi
-    movq  $REG_SYS_FLOCK, %rax
-    syscall
+    linux_syscall0 $REG_SYS_FLOCK
     cmpq  $-4, %rax
     je    .Lcas_flock
     testq %rax, %rax
     js    .Lcas_err_cache
 
-    leaq  asmr_pkg_extdir(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists asmr_pkg_extdir
     jnz   .Lcas_ok
 
     copy_str reg_tar_path, reg_cas_dir
@@ -711,8 +688,7 @@ asmr_ensure_cas_extracted:
     # Publish only a verified, fully extracted directory. Both paths share a mount.
     leaq  reg_temp_path(%rip), %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
-    movq  $STD_SYS_RENAME, %rax
-    syscall
+    linux_syscall0 $STD_SYS_RENAME
     testq %rax, %rax
     js    .Lcas_err_stage
 
@@ -742,8 +718,7 @@ asmr_ensure_cas_extracted:
     js    .Lcas_return
     movq  %rax, 0(%rsp)
     movq  %r12, %rdi
-    movq  $STD_SYS_CLOSE, %rax
-    syscall
+    linux_syscall0 $STD_SYS_CLOSE
     movq  0(%rsp), %rax
 .Lcas_return:
     addq  $48, %rsp
@@ -772,14 +747,10 @@ asmr_sync_one_pkg:
     # Hardlink files from <asmr_pkg_extdir>/include/<pkg>/* -> .asmr/include/<pkg>/*
     copy_str reg_src_dir, asmr_pkg_extdir
     append_str str_inc_pfx
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
 
     copy_str reg_dst_dir, str_dot_asmr
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
 
     leaq  reg_dst_dir(%rip), %rdi
     call  std_mkdir_p

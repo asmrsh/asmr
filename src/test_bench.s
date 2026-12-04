@@ -2,6 +2,7 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
+.include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "linux/syscall.inc"
 .include "std/syscall.inc"
@@ -320,9 +321,7 @@ tb_compile_and_link_s:
     movq  $4096, %rdx
     syscall
     pushq %rax                  # nread
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %rbx, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %rbx
     popq  %rcx                  # nread
     testq %rcx, %rcx
     jle   .Ltcal_link
@@ -442,9 +441,7 @@ asmr_cmd_test:
     movq  $8192, %rdx
     syscall
     movq  %rax, %r12            # nread
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %rbx, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %rbx
     testq %r12, %r12
     jle   .Ltct_none
 
@@ -580,16 +577,12 @@ tb_quiet_stdout:
     movl  $1, %esi
     syscall
     movq  %rax, %rdx
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r13, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r13
     testq %rdx, %rdx
     jns   .Ltbqs_return
 
 .Ltbqs_failed:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r12, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r12
     movq  $-1, %r12
 .Ltbqs_return:
     movq  %r12, %rax
@@ -670,9 +663,7 @@ tb_bench_one:
     movq  %r15, %rdi
     movl  $1, %esi
     syscall
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r15, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r15
 
 .Ltbo_metrics:
     movq  %r12, %rdi
@@ -830,9 +821,7 @@ asmr_cmd_bench:
     movq  $8192, %rdx
     syscall
     movq  %rax, %r14            # nread
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %rbx, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %rbx
     testq %r14, %r14
     jle   .Ltcb_fallback_bin
 

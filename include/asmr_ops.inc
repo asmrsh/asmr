@@ -26,6 +26,27 @@
     .endr
 .endm
 
+# Append the string pointed to by an operand at the cursor in %rax.
+.macro append_cstr src, copy=std_strcpy
+    movq  %rax, %rdi
+    movq  \src, %rsi
+    call  \copy
+.endm
+
+# Test a static path. ZF is set when std_file_exists returns zero.
+.macro path_exists path
+    leaq  \path(%rip), %rdi
+    call  std_file_exists
+    testl %eax, %eax
+.endm
+
+# Load three static pointers into the first three SysV argument registers.
+.macro load_arg_ptrs first, second, third
+    leaq  \first(%rip), %rdi
+    leaq  \second(%rip), %rsi
+    leaq  \third(%rip), %rdx
+.endm
+
 # Compare the string in %rdi with a static string. ZF means no match.
 .macro test_str src, compare=std_streq
     leaq  \src(%rip), %rsi

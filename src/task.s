@@ -196,9 +196,7 @@ asmr_cmd_task:
 
 .Ltsk_list:
     print_str tsk_hdr_list
-    leaq  tsk_toml_buf(%rip), %rdi
-    leaq  tsk_sec_tasks(%rip), %rsi
-    leaq  tsk_list_cb(%rip), %rdx
+    load_arg_ptrs tsk_toml_buf, tsk_sec_tasks, tsk_list_cb
     xorq  %rcx, %rcx
     call  toml_iter_section
     testq %rax, %rax

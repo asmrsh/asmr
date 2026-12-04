@@ -3,6 +3,7 @@
 # an instant, low-token overview of package metadata, dependencies, include paths,
 # and live register contracts (`in / clobber / ret`).
 
+.include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "std/mem.inc"
@@ -141,9 +142,7 @@ tr_print_inc_list:
 
     # path = ".asmr/include/<dep>"
     copy_str tr_path_buf, tr_asmr_inc
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
 
     # open(path, O_RDONLY|O_DIRECTORY)
     movq  $STD_SYS_OPEN, %rax
@@ -203,9 +202,7 @@ tr_print_inc_list:
     jmp   .Ltpil_ent
 
 .Ltpil_close:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r13, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %r13
     testq %r15, %r15
     jz    .Ltpil_done
     print_str tr_s_rp
@@ -303,9 +300,7 @@ tr_print_dep_api:
     movq  asmr_g_home(%rip), %rsi
     call  std_strcpy
     append_str tr_cas_mid
-    movq  %rax, %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
+    append_cstr %r13
     append_str tr_cas_api
 
     leaq  tr_path_buf(%rip), %rdi
@@ -317,9 +312,7 @@ tr_print_dep_api:
 .Ltpda_scan_inc:
     # 2. Fallback: scan .asmr/include/<dep>/*.inc with live register-contract scanner
     copy_str tr_path_buf, tr_asmr_inc
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
 
     movq  $STD_SYS_OPEN, %rax
     leaq  tr_path_buf(%rip), %rdi
@@ -380,9 +373,7 @@ tr_print_dep_api:
     jmp   .Ltpda_read
 
 .Ltpda_close:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %rbx, %rdi
-    syscall
+    linux_syscall1 $STD_SYS_CLOSE, %rbx
 
 .Ltpda_done:
     gas_pop r14, r13, r12, rbx
@@ -416,9 +407,7 @@ tr_dep_cb:
     je    .Ltdc_unlocked
 
     copy_str tr_sec_buf, tr_pkg_dot
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
 
     read_toml tr_lock_buf, tr_sec_buf, tr_k_ver, tr_lver_buf, 64
     testl %eax, %eax
@@ -435,13 +424,9 @@ tr_dep_cb:
 .Ltdc_extras:
     # Check if .asmr/lib/lib<dep>.a exists
     copy_str tr_path_buf, tr_asmr_lib
-    movq  %rax, %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    append_cstr %r12
     append_str tr_ext_a
-    leaq  tr_path_buf(%rip), %rdi
-    call  std_file_exists
-    testl %eax, %eax
+    path_exists tr_path_buf
     jz    .Ltdc_inc
     print_str tr_s_lib_tag
     movq  %r12, %rdi
@@ -583,9 +568,7 @@ asmr_cmd_tree:
 .Lact_dh:
     call  std_print
 
-    leaq  tr_toml_buf(%rip), %rdi
-    leaq  tr_sec_deps(%rip), %rsi
-    leaq  tr_dep_cb(%rip), %rdx
+    load_arg_ptrs tr_toml_buf, tr_sec_deps, tr_dep_cb
     xorq  %rcx, %rcx
     call  toml_iter_section
 
