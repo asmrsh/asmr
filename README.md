@@ -248,10 +248,10 @@ uses no exports from that particular header. Its package still needs an
 entry in the dependency lock. A whole-package installation uses the original
 header with all its exports.
 
-If a checkout already has generated whole-package headers from an older
-lockfile, `asmr sync` may report `cannot replace unmanaged include`. Verify that
-the reported paths are generated headers in `.asmr/include/` and remove those
-paths before syncing again. The source bootstrap uses a fresh dependency directory.
+When a checkout switches to sparse dependencies, `asmr sync` can replace old
+headers and remove their companion libraries if they are hardlinked to the
+local verified package cache. Files with unverified ownership stay in place.
+The source bootstrap uses a fresh dependency directory.
 
 ### Publish sparse artifacts
 

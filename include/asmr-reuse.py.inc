@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -802,6 +803,70 @@ def fetch_bundle(bundle, artifacts):
             atomic(cache_path(key), member)
 
 
+def regular_inode(path):
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return info.st_dev, info.st_ino
+    return None
+
+
+def legacy_projections(collisions, full):
+    # An updated checkout can already have the new lock, so the native solver
+    # no longer knows which whole-package files it projected. Recognize only
+    # hardlinks to its local verified cache, and only for conflicting aliases.
+    if not collisions:
+        return {}
+    cas = Path.home() / ".cache/asmr/cas"
+    active = {pkg.get("cksum") for pkg in full.values()}
+    pending = {path: regular_inode(path) for path in collisions}
+    for path, inode in pending.items():
+        if inode is None:
+            raise Error(f"cannot replace unmanaged include: {path}")
+    obsolete = {}
+    for entry in cas.iterdir() if cas.is_dir() else ():
+        if not pending:
+            break
+        if not HASH.fullmatch(entry.name) or entry.name in active or entry.is_symlink():
+            continue
+        tree = entry / "verified-v2"
+        if tree.is_symlink() or (tree / "include").is_symlink():
+            continue
+        owners = set()
+        for path, inode in list(pending.items()):
+            source = tree / "include" / path.parent.name / path.name
+            if inode and not source.parent.is_symlink() and regular_inode(source) == inode:
+                owners.add(path.parent.name)
+                del pending[path]
+        if not owners:
+            continue
+        directories = [(tree / "include" / name, INC.parent / name) for name in sorted(owners)]
+        directories.append((tree / "lib", LIB.parent))
+        for source_dir, dest_dir in directories:
+            if source_dir.is_symlink() or dest_dir.is_symlink() or not source_dir.is_dir():
+                continue
+            for source in source_dir.iterdir():
+                dest = dest_dir / source.name
+                inode = regular_inode(source)
+                if dest != LIB and inode and regular_inode(dest) == inode:
+                    obsolete[dest] = inode
+    if pending:
+        raise Error(f"cannot replace unmanaged include: {next(iter(pending))}")
+    return obsolete
+
+
+def unproject_legacy(obsolete, aliases):
+    # Keep the alias collision as proof of ownership until the other links
+    # from that package are gone, so an interrupted migration can be retried.
+    aliases = {INC.parent / path for path in aliases}
+    for path in sorted(obsolete, key=lambda path: path in aliases):
+        if path.parent.is_symlink() or regular_inode(path) != obsolete[path]:
+            raise Error(f"legacy projection changed during sync: {path}")
+        path.unlink()
+
+
 def include_aliases(lock, full):
     specs = read_toml(Path("asmr.toml")).get("reuse", {}).get("includes", {})
     if not isinstance(specs, dict):
@@ -814,6 +879,7 @@ def include_aliases(lock, full):
     object_packages = {f["name"].split("::", 1)[0] for f in lock["files"] if f["kind"] == "o"}
     aliases = {}
     externs = {}
+    collisions = []
     for path, exports in specs.items():
         parts = path.split("/")
         if len(parts) != 2 or not parts[1].endswith(".inc"):
@@ -840,11 +906,12 @@ def include_aliases(lock, full):
         destination = STATE / "include" / path
         target = os.path.relpath(INCLUDE_ALIASES / path, destination.parent)
         if (destination.parent.is_symlink() or (INCLUDE_ALIASES / package).is_symlink()
-                or (destination.is_symlink() and os.readlink(destination) != target)
-                or (destination.exists() and not destination.is_symlink())):
+                or (destination.is_symlink() and os.readlink(destination) != target)):
             raise Error(f"cannot replace unmanaged include: {destination}")
+        if destination.exists() and not destination.is_symlink():
+            collisions.append(destination)
         aliases[path] = "".join(lines).encode()
-    return aliases, externs
+    return aliases, externs, legacy_projections(collisions, full)
 
 
 def verify_include_externs(lock, externs):
@@ -891,7 +958,7 @@ def project_include_aliases(aliases):
 
 def install(lock, full):
     validate_sources(lock)
-    aliases, externs = include_aliases(lock, full)
+    aliases, externs, obsolete = include_aliases(lock, full)
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
@@ -918,6 +985,7 @@ def install(lock, full):
     if marker.exists() and marker.read_text() == expected and all(
         dest.exists() and dest.read_bytes() == source.read_bytes() for dest, source in includes.items()
     ) and (not archive_inputs or LIB.is_file()):
+        unproject_legacy(obsolete, aliases)
         if project_include_aliases(aliases):
             atomic(marker, expected.encode())
         return
@@ -940,6 +1008,7 @@ def install(lock, full):
         for old in INC.glob("*/*.inc"):
             if old not in includes:
                 old.unlink()
+        unproject_legacy(obsolete, aliases)
         project_include_aliases(aliases)
         archive_hash = digest(LIB.read_bytes()) if LIB.is_file() else ""
         atomic(marker, (digest(encode(lock)) + " " + archive_hash).encode())

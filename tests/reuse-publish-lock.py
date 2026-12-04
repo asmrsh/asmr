@@ -3,9 +3,11 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 asmr = Path(sys.argv[1]).resolve()
 publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
@@ -126,6 +128,40 @@ _start:
     subprocess.run(["ar", "d", archive, f"{obj['sha256']}.o"], check=True)
     missing_object = publish(middle, root / "missing", check=False)
     assert missing_object.returncode and "does not match asmr.reuse.lock" in missing_object.stderr
+
+    # Checkout updates can replace asmr.lock before sync sees the old projections.
+    # Model a verified full package without writing a fixture to the user's CAS.
+    native_tree = root / ".cache/asmr/cas" / ("1" * 64) / "verified-v2"
+    native_headers = native_tree / "include/provider"
+    native_headers.mkdir(parents=True)
+    native_libs = native_tree / "lib"
+    native_libs.mkdir()
+    alias.unlink()
+    extra = alias.with_name("extra.inc")
+    old_archive = archive.with_name("libprovider.a")
+    for original, projected in (
+        (native_headers / alias.name, alias),
+        (native_headers / extra.name, extra),
+        (native_libs / old_archive.name, old_archive),
+    ):
+        original.write_bytes(b"old verified projection")
+        os.link(original, projected)
+    local = extra.with_name("local.inc")
+    local.write_text("# local include\n")
+    install = runpy.run_path(str(publisher.parent.parent / "include/asmr-reuse.py.inc"))["install"]
+    original_directory = Path.cwd()
+    try:
+        os.chdir(middle)
+        with patch.object(Path, "home", return_value=root), patch.dict(os.environ, env):
+            install(middle_lock, {})
+            install(middle_lock, {})
+    finally:
+        os.chdir(original_directory)
+    assert alias.is_symlink()
+    assert not extra.exists() and not old_archive.exists()
+    assert local.read_text() == "# local include\n"
+    assert (native_headers / alias.name).read_bytes() == b"old verified projection"
+    assert (native_libs / old_archive.name).read_bytes() == b"old verified projection"
 
     alias.unlink()
     alias.write_text("# local override\n")
