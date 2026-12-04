@@ -231,6 +231,32 @@ with tempfile.TemporaryDirectory() as temp:
     assert lock.read_bytes() == original
     cli("remove", "withdraw::invoke")
 
+    for symbol in ("keep", "read", "write"):
+        publish("exact-api", symbol, "1.0.0", content=f"# {symbol}\n", **contract)
+    cli("add", "exact-api::write", "exact-api::keep", "exact-api::read")
+    original = lock.read_bytes()
+    installed_api = project / ".asmr/include/asmr-reuse/exact-api"
+    old_headers = {file.name: file.read_bytes() for file in installed_api.glob("*.inc")}
+    publish("exact-api", "keep", "2.0.0", content="# changed\n", **contract)
+    cli("upgrade", "exact-api", "--to", "2.0.0",
+        error="exact-api@2.0.0 has no published sparse exports for exact-api::read, exact-api::write")
+    report = subprocess.run([asmr, "reuse", "upgrade", "exact-api", "--to", "2.0.0",
+                             "--dry-run", "--json", "--allow-api-change"],
+                            cwd=project, env=env, text=True, capture_output=True)
+    assert report.returncode == 1, report
+    preview = json.loads(report.stdout)
+    assert preview == {"updates": {}, "api_changes": [], "review_required": False,
+                       "missing_exports": [{"package": "exact-api", "version": "2.0.0",
+                                            "exports": ["exact-api::read", "exact-api::write"]}]}, preview
+    assert lock.read_bytes() == original
+    assert {file.name: file.read_bytes() for file in installed_api.glob("*.inc")} == old_headers
+    publish("exact-api", "read", "2.0.0", [("peer::stable", "=2.0.0")], **contract)
+    publish("exact-api", "write", "2.0.0", **contract)
+    assert cli("upgrade", "exact-api", "--to", "2.0.0", "--dry-run", "--json",
+               error="already selected") == ""
+    assert lock.read_bytes() == original
+    cli("remove", "exact-api::keep", "exact-api::read", "exact-api::write")
+
     # An unconstrained upgrade also checks transitive APIs whose versions change.
     publish("dep", "token", "1.0.0", kind="constant", value="7")
     publish("client2", "entry", "1.0.0", [("dep::token", "^1")], kind="macro", signature="entry target")

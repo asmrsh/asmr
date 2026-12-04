@@ -222,6 +222,12 @@ with tempfile.TemporaryDirectory() as directory:
             assert json.loads(lock.read_bytes()) == planned
             assert run("sync").returncode == 0 and not SparseRegistry.requests
 
+            locked_bytes = lock.read_bytes()
+            result = run("upgrade", "main", "--to", "2.0.0", "--dry-run", "--json")
+            assert result.returncode and "no approved and published sparse release" in result.stderr, result
+            assert not result.stdout and not SparseRegistry.requests, result
+            assert lock.read_bytes() == locked_bytes
+
             invalid_files = planned | {"files": [{
                 "kind": "inc", "name": "main/unapproved", "size": 7,
                 "sha256": hashlib.sha256(b"fixture").hexdigest(),

@@ -212,6 +212,9 @@ and new value. A preview requiring API review returns exit status 1 and still
 writes the JSON report, with `review_required` set to true.
 If a newer release lacks a requested export, the preview lists it under
 `missing_exports` and returns exit status 1 even with `--allow-api-change`.
+If an exact target supplied with `--to` cannot resolve because direct exports
+are unavailable, ASMR lists all of them before installing. The JSON preview
+includes the same list.
 If a macro has no previous declared contract, automatic upgrading requires
 identical implementation hashes and requirements.
 A function can add its first register contract automatically when its

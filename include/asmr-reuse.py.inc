@@ -1241,6 +1241,21 @@ def removed_exports(index, new, pinned):
     return missing
 
 
+def upgrade_preview(updates, changes, missing, allow_api_change):
+    review_required = bool(changes) and not allow_api_change
+    sys.stdout.buffer.write(encode({
+        "updates": updates, "api_changes": [asdict(change) for change in changes],
+        "missing_exports": missing, "review_required": review_required,
+    }))
+    if review_required or missing:
+        raise SystemExit(1)
+
+
+def missing_exports_report(missing):
+    return "\n  ".join(f"{row['package']}@{row['version']} has no published sparse exports for "
+                       + ", ".join(row["exports"]) for row in missing)
+
+
 def check_versions(lock, full):
     for name, selected in lock["versions"].items():
         installed = full.get(name, {}).get("version")
@@ -1934,6 +1949,7 @@ def main():
         if opts.mode == "remove":
             for spec in opts.exports:
                 roots.pop(parse_spec(spec)[0], None)
+        target_exports = []
         if opts.mode == "upgrade":
             target = identity(opts.package) if opts.package is not None else None
             if opts.with_deps and target is None:
@@ -1944,33 +1960,40 @@ def main():
                 if target is None:
                     raise Error("--to requires a direct dependency package name")
                 version(opts.to)
-                entries = [entry for entry in roots if entry.split("::", 1)[0] == target]
-                if not entries:
+                target_exports = [entry for entry in roots if entry.split("::", 1)[0] == target]
+                if not target_exports:
                     raise Error(f"{target} has no direct sparse dependency to pin")
-                for entry in entries:
+                for entry in target_exports:
                     roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
-        new = Resolver(index, pinned, old, approved, locked_pins_only=opts.mode == "upgrade").plan(roots.values())
+        json_preview = opts.mode == "upgrade" and getattr(opts, "json", False)
+        resolver = Resolver(index, pinned, old, approved, locked_pins_only=opts.mode == "upgrade")
+        try:
+            new = resolver.plan(roots.values())
+        except Conflict:
+            if not target_exports or approved is not None:
+                raise
+            # Report every unavailable direct API after an exact upgrade fails.
+            # The normal resolution path uses the same cached pin lookups.
+            lost = [entry for entry in sorted(target_exports)
+                    if next(index.candidates(target, entry.split("::", 1)[1], f"={opts.to}", None), None) is None]
+            if not lost:
+                raise
+            missing = [{"package": target, "version": opts.to, "exports": lost}]
+            if json_preview:
+                return upgrade_preview({}, [], missing, opts.allow_api_change)
+            raise Error("Target release is missing requested APIs:\n  " + missing_exports_report(missing)) from None
         check_unchanged_releases(old, new)
         missing = removed_exports(index, new, pinned) if opts.mode == "upgrade" and approved is None else []
-        json_preview = opts.mode == "upgrade" and getattr(opts, "json", False)
         if missing and not json_preview:
-            report = "\n  ".join(f"{row['package']}@{row['version']} has no published sparse exports for "
-                                 + ", ".join(row["exports"]) for row in missing)
-            raise Error("Newer releases are missing requested APIs:\n  " + report)
+            raise Error("Newer releases are missing requested APIs:\n  " + missing_exports_report(missing))
         changes = api_upgrade_changes(index, old, new) if opts.mode in ("add", "upgrade") else []
         if opts.mode == "upgrade":
             updates = {package: {"from": old["versions"][package], "to": after}
                        for package, after in new["versions"].items()
                        if package in old["versions"] and old["versions"][package] != after}
             if json_preview:
-                review_required = bool(changes) and not opts.allow_api_change
-                sys.stdout.buffer.write(encode({
-                    "updates": updates, "api_changes": [asdict(change) for change in changes],
-                    "missing_exports": missing, "review_required": review_required,
-                }))
-                if review_required or missing:
-                    raise SystemExit(1)
+                upgrade_preview(updates, changes, missing, opts.allow_api_change)
                 return
         if changes:
             report = "\n  ".join(change.describe() for change in changes)
