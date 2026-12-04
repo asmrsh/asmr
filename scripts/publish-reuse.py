@@ -246,7 +246,10 @@ def code_search_fields(out, pkg, symbol, files, requires):
         return {}
     objects = [(out / "assets" / pkg.path / f"reuse-{file['sha256']}.o").read_bytes() for file in files]
     if len(objects) == 1:
-        if sha := reuse.export_code_fingerprint(objects[0], requires, symbol=symbol):
+        sha = reuse.export_code_fingerprint(objects[0], requires, symbol=symbol)
+        if not sha and not requires:
+            sha = (reuse.code_fingerprints(objects[0], public_only=True) or {}).get(symbol)
+        if sha:
             return {"code_sha256": sha}
     fingerprints = reuse.code_fingerprints(reuse.link_private_objects(objects), private=True)
     if fingerprints and symbol in fingerprints:

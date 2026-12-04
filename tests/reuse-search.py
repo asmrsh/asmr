@@ -301,6 +301,30 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
          "--private-relocs", "code::code_lookup@=1.0.0"],
         env=dict(legacy_env, ASMR_INDEX=(published / "index").as_uri()), text=True).strip())
     private_hash = json.loads(private_path.read_bytes())["private_code_sha256"]
+    section_package = root / "section-package"
+    (section_package / "src").mkdir(parents=True)
+    (section_package / "asmr.toml").write_text('[package]\nname="sectioned"\nversion="1.0.0"\n')
+    section_names = ["sectioned_first", "sectioned_second"]
+    (section_package / "src/kernel.s").write_text("".join(
+        f'.section .text.{name},"ax",@progbits\n.globl {name}\n.type {name},@function\n{name}:\n'
+        f".cfi_startproc\n    movl ${value}, %eax\n    ret\n.cfi_endproc\n.size {name},.-{name}\n"
+        for name, value in zip(section_names, (401, 402), strict=True)
+    ))
+    section_release = root / "section-release"
+    subprocess.run([sys.executable, publisher, "--out", section_release, section_package], check=True)
+    section_schema = section_release / "index/reuse/v1"
+    section_metadata, = (section_schema / "packages/sectioned/1.0.0").glob("*.json")
+    original_metadata = section_metadata.read_bytes()
+    section_hashes = []
+    for name in section_names:
+        sidecar = Path(subprocess.check_output(
+            [sys.executable, publisher.with_name("backfill-reuse-code.py"), "--out", section_schema,
+             "--function-section", f"sectioned::{name}@=1.0.0"],
+            env=dict(legacy_env, ASMR_INDEX=(section_release / "index").as_uri()), text=True).strip())
+        assert sidecar == section_schema / "code-records/sectioned/1.0.0" / name / section_metadata.name
+        section_hashes.append(json.loads(sidecar.read_bytes())["code_sha256"])
+    assert section_metadata.read_bytes() == original_metadata and len(set(section_hashes)) == 2
+    shutil.copytree(section_schema, schema, dirs_exist_ok=True)
     dependent_macros = root / "dependent-macros.inc"
     dependent_macros.write_text(".macro wrapper value\n    movq \\value, %rdi\n    addq $7, %rdi\n"
                                 "    call code_original\n.endm\n")
@@ -490,6 +514,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 "next_page": None,
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            for name, key, value in zip(section_names, section_hashes, (401, 402), strict=True):
+                leaf = assemble_fixture(f"{name}-leaf", f".text\n.globl leaf\nleaf:\n    movl ${value}, %eax\n    ret\n")
+                assert match("--code", leaf)["results"] == [
+                    {"export": f"sectioned::{name}", "version": "1.0.0", "kind": "function"}
+                ]
+                assert Handler.requests == [f"/reuse/v1/code/{key[:2]}/{key}/1.json"]
             matched_sources = match("--sources", source_projects[0], "--sources", source_projects[1])
             assert matched_sources == {
                 "checked": 2,

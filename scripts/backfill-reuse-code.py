@@ -24,7 +24,7 @@ def macro_fingerprints(data, entry, symbol, requires):
     return fields
 
 
-def backfill(index, root, request, macros=False, macro_deps=False, private=False):
+def backfill(index, root, request, macros=False, macro_deps=False, private=False, function_section=False):
     entry, rule = reuse.parse_spec(request)
     package, symbol = entry.split("::")
     if reuse.exact_release(rule) is None:
@@ -45,8 +45,11 @@ def backfill(index, root, request, macros=False, macro_deps=False, private=False
         raise reuse.Error(f"{request}: unexpected {kind} artifact layout")
     # Several exports can share one published object. The graph still starts
     # at the requested symbol, which must be present in the verified object.
-    if files[0]["name"] != name and not (private and files[0]["name"].startswith(f"{package}::")):
+    if files[0]["name"] != name and not (
+            (private or function_section) and files[0]["name"].startswith(f"{package}::")):
         raise reuse.Error(f"{request}: unexpected primary artifact name")
+    if function_section and record["requires"]:
+        raise reuse.Error(f"{request}: function section matching requires no declared dependencies")
     if macros and record["requires"] and not macro_deps:
         raise reuse.Error(f"{request}: macro has sparse dependencies")
     if macro_deps and not record["requires"]:
@@ -67,7 +70,10 @@ def backfill(index, root, request, macros=False, macro_deps=False, private=False
             raise reuse.Error(f"{request}: unsupported private function fingerprint")
         fields = {"private_code_sha256": fingerprints[symbol]}
     else:
-        code = reuse.export_code_fingerprint(data, record["requires"], symbol=symbol)
+        if function_section:
+            code = (reuse.code_fingerprints(objects[0], public_only=True) or {}).get(symbol)
+        else:
+            code = reuse.export_code_fingerprint(data, record["requires"], symbol=symbol)
         if code is None:
             raise reuse.Error(f"{request}: unsupported standalone function fingerprint")
         fields = {"code_sha256": code}
@@ -81,7 +87,7 @@ def backfill(index, root, request, macros=False, macro_deps=False, private=False
     else:
         directory = "private-code-records" if private else "code-records"
     destination = root / directory / package / selected
-    if private:
+    if private or function_section:
         destination /= symbol
     path = destination / f"{pointer}.json"
     contents = reuse.encode({"artifact_sha256": files[0]["sha256"], **fields})
@@ -100,16 +106,21 @@ def main():
     parser.add_argument("--macros", action="store_true", help="backfill GAS macros")
     parser.add_argument("--macro-deps", action="store_true", help="backfill GAS macros with sparse dependencies")
     parser.add_argument("--private-relocs", action="store_true", help="backfill functions with private support sections")
+    parser.add_argument("--function-section", action="store_true",
+                        help="backfill one independent function section within a shared object")
     parser.add_argument("exports", nargs="+", metavar="PACKAGE::SYMBOL@=VERSION")
     args = parser.parse_args()
     if args.macro_deps and not args.macros:
         parser.error("--macro-deps requires --macros")
     if args.private_relocs and args.macros:
         parser.error("--private-relocs requires a function export")
+    if args.function_section and (args.macros or args.private_relocs):
+        parser.error("--function-section selects its own function matching mode")
     index = reuse.Index()
     for request in dict.fromkeys(args.exports):
         try:
-            backfill(index, args.out, request, args.macros, args.macro_deps, args.private_relocs)
+            backfill(index, args.out, request, args.macros, args.macro_deps,
+                     args.private_relocs, args.function_section)
         except (reuse.Error, OSError, ValueError, KeyError) as error:
             parser.exit(1, f"{parser.prog}: {error}\n")
 

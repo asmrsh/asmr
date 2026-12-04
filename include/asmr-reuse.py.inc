@@ -287,7 +287,7 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
 
 
 def code_fingerprints(data, standalone=False, external=False, read_only=False, private=False, sized=False,
-                      symbol_ranges=False):
+                      symbol_ranges=False, public_only=False):
     """Hash independent functions, optionally including sized entries in shared sections."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
@@ -357,7 +357,7 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False, p
             if private and visibility == 2 and strings.startswith(b"__asmr_private_", name):
                 continue
             exports.setdefault(section_id, []).append(entry)
-        elif not standalone and info == 2:
+        elif not (standalone or public_only) and info == 2:
             local_functions.setdefault(section_id, []).append(entry)
     entry_points = {}
     for index, public in exports.items():

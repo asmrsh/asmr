@@ -148,6 +148,9 @@ Registry maintainers can backfill a published function by running
 The script verifies the sparse object and writes a separate search record bound
 to the existing release metadata and artifact hashes. The index generator
 uses the record without changing the published export or any consumer lock.
+Use `--function-section` when several exports share one object but the target
+has an independent code section without relocations or declared dependencies.
+The search record is keyed by symbol as well as the immutable release record.
 
 Use `asmr reuse match --functions module.o` to check multiple functions in one
 object. This accepts objects assembled with
