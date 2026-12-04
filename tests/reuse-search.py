@@ -154,11 +154,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     code_package = root / "code-fixture"
     (code_package / "src").mkdir(parents=True)
     (code_package / "asmr.toml").write_text(
-        '[package]\nname="code"\nversion="1.0.0"\n[reuse]\ncode_fingerprints=true\n'
+        '[package]\nname="code"\nversion="1.0.0"\n[reuse]\n'
+        'code_fingerprints=true\nmacro_fingerprints=true\n'
+    )
+    (code_package / "include").mkdir()
+    macro_body = "    movq \\source, %rax\n    addq $7, %rax\n"
+    (code_package / "include/macros.inc").write_text(
+        ".macro code_add source\n" + macro_body + ".endm\n"
+        ".macro code_call\n    call code_original\n.endm\n"
+        ".macro code_step\n    addq $CODE_STEP, %rax\n.endm\n"
     )
     body = "    movq %rdi, %rax\n    addq $7, %rax\n    ret\n"
     (code_package / "src/code.s").write_text(
-        '.section .text.code_original,"axG",@progbits,code_original,comdat\n'
+        '.equ CODE_STEP, 7\n.section .text.code_original,"axG",@progbits,code_original,comdat\n'
         '.globl code_original\n.type code_original,@function\ncode_original:\n'
         + body + '.size code_original,.-code_original\n'
     )
@@ -166,8 +174,13 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     published = root / "fingerprinted"
     subprocess.run([sys.executable, publisher, "--out", published, code_package], check=True)
     shutil.copytree(published / "index/reuse/v1", schema, dirs_exist_ok=True)
-    record = next((schema / "packages/code/1.0.0").glob("*.json"))
-    code_hash = json.loads(record.read_bytes())["code_sha256"]
+    records = [json.loads(record.read_bytes()) for record in (schema / "packages/code/1.0.0").glob("*.json")]
+    (code_hash,) = [record["code_sha256"] for record in records if "code_sha256" in record]
+    (macro_hash,) = [record["macro_sha256"] for record in records if "macro_sha256" in record]
+    macros = root / "local-macros.inc"
+    macros.write_text("".join(f".macro {name} source\n{text}.endm\n"
+                               for name, text in (("alpha", macro_body), ("beta", macro_body),
+                                                  ("gamma", macro_body.replace("$7", "$8")))))
 
     def assemble_fixture(name, source):
         assembly = root / f"{name}.s"
@@ -234,6 +247,16 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             ]), Handler.requests
             assert match("--functions", multiple) == {"checked": 0, "matches": []}
             assert not Handler.requests
+            assert match("--macros", macros) == {
+                "checked": 3,
+                "matches": [{
+                    "symbols": ["alpha", "beta"],
+                    "results": [{"export": "code::code_add", "version": "1.0.0", "kind": "macro"}],
+                    "next_page": None,
+                }],
+            }
+            assert len(Handler.requests) == 2 and all("/reuse/v1/macros/" in path for path in Handler.requests)
+            assert f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json" in Handler.requests
             for path in (relocated, multiple, sections, artifact):
                 Handler.requests.clear()
                 proc = subprocess.run([asmr, "reuse", "match", "--code", path],

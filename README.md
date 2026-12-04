@@ -143,6 +143,13 @@ sections with relocations or multiple exported symbols and queries each
 distinct eligible code hash once. Results list the local symbols for each
 match.
 
+Use `asmr reuse match --macros local.inc` to find published macros with the
+same parameter declaration and source body under other names. It queries
+one index page per distinct definition and skips ambiguous local names.
+Publishers opt new versions into this index with `macro_fingerprints = true`
+under `[reuse]`. Macros with sparse dependencies or injected constants are
+excluded from the index.
+
 Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, assemble
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.
 Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested

@@ -76,6 +76,36 @@ ELF_HEADER = Struct("<16sHHIQQQIHHHHHH")
 ELF_SECTION = Struct("<IIQQQQIIQQ")
 ELF_SYMBOL = Struct("<IBBHQQ")
 CODE_OBJECT_LIMIT = 1 << 20
+MACRO_EVENT = re.compile(
+    r"^[ \t]*\.macro[ \t]+([\w.]+)(?=[ \t\n])[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*"
+    r"|^[ \t]*\.purgem[ \t]+([\w.]+)", re.M | re.S
+)
+
+
+def macro_template(match):
+    declaration = match[0]
+    signature = declaration[match.end(1) - match.start():]
+    parameters, _, body = signature.partition("\n")
+    if re.search(r"^[ \t]*\.macro\b", body, re.M):
+        return None
+    return digest(b"asmr/gas-macro/v1\0" + (parameters.strip() + "\n" + body).encode())
+
+
+def macro_fingerprints(data):
+    if len(data) > METADATA_LIMIT or b"\0" in data:
+        raise Error("expected a GAS source file within the macro size limit")
+    found = {}
+    ambiguous = set()
+    for match in MACRO_EVENT.finditer(data.decode().replace("\r\n", "\n")):
+        name = match[1]
+        if name is None:
+            continue
+        if name in found:
+            ambiguous.add(name)
+        found[name] = macro_template(match)
+        if len(found) > 256:
+            raise Error("macro matching scans at most 256 definitions per file")
+    return {name: sha for name, sha in found.items() if sha is not None and name not in ambiguous}
 
 
 def code_fingerprints(data, standalone=False):
@@ -501,12 +531,12 @@ class Index:
                                  for row in result["results"]]
         return result
 
-    def match_artifacts(self, shas, page, code=False):
+    def match_artifacts(self, shas, page, index_name="artifacts"):
         if page < 1:
             raise Error("artifact match page must be positive")
         if not all(HASH.fullmatch(sha) for sha in shas):
             raise Error("expected a lowercase SHA-256 artifact digest")
-        directory = f"{SCHEMA}/" + ("code" if code else "artifacts")
+        directory = f"{SCHEMA}/{index_name}"
 
         def lookup(sha):
             path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
@@ -524,15 +554,15 @@ class Index:
             try:
                 schema = json.loads(get(urljoin(self.base, f"{directory}/index.json"), 256))
             except Missing as error:
-                feature = "machine-code" if code else "artifact"
+                feature = {"code": "machine-code", "macros": "macro-template"}.get(index_name, "artifact")
                 raise Error(f"this registry does not provide {feature} matching") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported artifact match index schema")
         return {sha: {"results": [], "next_page": None} if found is None else found
                 for sha, found in results.items()}
 
-    def match_artifact(self, sha, page, code=False):
-        return self.match_artifacts((sha,), page, code)[sha]
+    def match_artifact(self, sha, page, index_name="artifacts"):
+        return self.match_artifacts((sha,), page, index_name)[sha]
 
     def api(self, spec, lock=None):
         entry, rule = parse_spec(spec)
@@ -575,6 +605,16 @@ class Index:
             with contextlib.suppress(OSError):
                 atomic(cached_path, data)
         return self.objects[cache_key]
+
+
+def named_matches(fingerprints, page, index_name):
+    by_hash = {}
+    for name, key in sorted(fingerprints.items()):
+        by_hash.setdefault(key, []).append(name)
+    matches = Index().match_artifacts(tuple(by_hash), page, index_name)
+    hits = [{"symbols": by_hash[key], **found} for key, found in matches.items() if found["results"]]
+    return {"checked": len(fingerprints), "matches": hits}
+
 
 def prepend(requests, pending=None):
     for request in reversed(requests):
@@ -1272,6 +1312,7 @@ def main():
     source.add_argument("--file", type=Path, help="hash a local sparse artifact")
     source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
     source.add_argument("--functions", type=Path, help="match independent function sections in one object")
+    source.add_argument("--macros", type=Path, help="match GAS macro definitions by parameters and body")
     match.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
@@ -1304,15 +1345,20 @@ def main():
     opts = parser.parse_args()
     if opts.mode == "match":
         sha = opts.sha256
-        path = opts.file or opts.code or opts.functions
+        path = opts.file or opts.code or opts.functions or opts.macros
         if path is not None:
             if not path.is_file():
                 raise Error(f"expected a regular file: {path}")
             with path.open("rb") as stream:
                 if opts.file is not None:
                     sha = hashlib.file_digest(stream, "sha256").hexdigest()
+                elif opts.macros is not None:
+                    data = stream.read(METADATA_LIMIT + 1)
                 else:
                     data = stream.read(CODE_OBJECT_LIMIT + 1)
+            if opts.macros is not None:
+                sys.stdout.buffer.write(encode(named_matches(macro_fingerprints(data), opts.page, "macros")))
+                return
             if opts.code is not None:
                 sha = code_fingerprint(data)
                 if sha is None:
@@ -1321,15 +1367,10 @@ def main():
                 fingerprints = code_fingerprints(data)
                 if fingerprints is None:
                     raise Error("expected a valid x86-64 relocatable object within the code size limit")
-                by_hash = {}
-                for symbol, key in sorted(fingerprints.items()):
-                    by_hash.setdefault(key, []).append(symbol)
-                matches = Index().match_artifacts(tuple(by_hash), opts.page, code=True)
-                hits = [{"symbols": by_hash[key], **found} for key, found in matches.items()
-                        if found["results"]]
-                sys.stdout.buffer.write(encode({"checked": len(fingerprints), "matches": hits}))
+                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, "code")))
                 return
-        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, code=opts.code is not None)))
+        index_name = "code" if opts.code is not None else "artifacts"
+        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, index_name)))
         return
     if opts.mode == "find":
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):

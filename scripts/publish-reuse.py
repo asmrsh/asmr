@@ -21,10 +21,7 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 reuse = importlib.util.module_from_spec(spec)
 loader.exec_module(reuse)
 
-MACRO_EVENT = re.compile(
-    r"^[ \t]*\.macro\s+([\w.]+)[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*"
-    r"|^[ \t]*\.purgem[ \t]+([\w.]+)", re.M | re.S
-)
+MACRO_EVENT = reuse.MACRO_EVENT
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
 SOURCE_CONTRACT = re.compile(
     r"^[ \t]*([.\w]+):[ \t]*# asmr-api: (in: [^\r\n|]+ \| clobber: [^\r\n|]+ \| ret: [^\r\n|]+)$",
@@ -213,7 +210,16 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
         record.update(kind="constant", value=str(constant))
     elif symbol in pkg.macros:
         record["kind"] = "macro"
-        record["signature"] = pkg.macros[symbol].splitlines()[0].strip().removeprefix(".macro").strip()
+        macro = pkg.macros[symbol]
+        record["signature"] = macro.splitlines()[0].strip().removeprefix(".macro").strip()
+        if pkg.settings.get("macro_fingerprints") and not required:
+            guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{symbol}".encode())[:24]
+            standalone = f".ifndef {guard}\n.equ {guard}, 1\n{macro}\n.endif\n".encode()
+            # An injected constant or include would change the expansion context.
+            if reuse.digest(standalone) == files[0]["sha256"] and len(standalone) <= reuse.METADATA_LIMIT:
+                sha = reuse.macro_fingerprints(macro.encode()).get(symbol)
+                if sha is not None:
+                    record["macro_sha256"] = sha
     elif symbol in pkg.exports:
         section = pkg.elf.sections[pkg.exports[symbol]]
         record["kind"] = "function" if section[2] & 4 else "data"
