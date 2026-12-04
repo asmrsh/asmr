@@ -148,8 +148,9 @@ Registry maintainers can backfill a published function by running
 The script verifies the sparse object and writes a separate search record bound
 to the existing release metadata and artifact hashes. The index generator
 uses the record without changing the published export or any consumer lock.
-Use `--function-section` when several exports share one object but the target
-has an independent code section without relocations or declared dependencies.
+Use `--function-section` when the target has an independent code section in
+its primary object without relocations or declared dependencies. This mode
+downloads only the primary object, even if the release lists support objects.
 The search record is keyed by symbol as well as the immutable release record.
 
 Use `asmr reuse match --functions module.o` to check multiple functions in one
@@ -599,6 +600,9 @@ that entry.
 
 With `code_fingerprints = true`, the publisher also fingerprints supported
 functions with reachable private sections, including multi-object exports.
+Private matching accepts up to 64 objects (1 MiB total), including supported
+x86-64 GOT relocations, relocated data sections and fixed-size mergeable
+constants. Their exact relocation kinds and constant entry sizes affect the hash.
 Macro fingerprints also default to enabled for these packages. Set
 `macro_fingerprints` explicitly to control them independently. Supported
 wrappers with sparse dependencies carry their direct requirements in discovery results.

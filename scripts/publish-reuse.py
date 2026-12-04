@@ -246,7 +246,7 @@ class Package:
         return record
 
 def code_search_fields(out, pkg, symbol, files, requires):
-    if len(files) > 16 or sum(file["size"] for file in files) > reuse.CODE_OBJECT_LIMIT:
+    if len(files) > reuse.PRIVATE_OBJECT_COUNT or sum(file["size"] for file in files) > reuse.CODE_OBJECT_LIMIT:
         return {}
     objects = [(out / "assets" / pkg.path / f"reuse-{file['sha256']}.o").read_bytes() for file in files]
     if len(objects) == 1:

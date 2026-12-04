@@ -89,6 +89,9 @@ ELF_SECTION = Struct("<IIQQQQIIQQ")
 ELF_SYMBOL = Struct("<IBBHQQ")
 ELF_RELA = Struct("<QQq")
 CODE_OBJECT_LIMIT = 1 << 20
+PRIVATE_OBJECT_COUNT = 64
+PRIVATE_RELOC_WIDTHS = {1: 8, 2: 4, 4: 4, 9: 4, 41: 4, 42: 4}
+PRIVATE_GOT_RELOCS = {9, 41, 42}
 MACRO_EVENT = re.compile(
     r"^[ \t]*\.macro[ \t]+([\w.]+)(?=[ \t\n])[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*"
     r"|^[ \t]*\.purgem[ \t]+([\w.]+)", re.M | re.S
@@ -228,9 +231,12 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
     slots = {root: 0}
     graph = []
     for section_id in nodes:
-        _, kind, flags, _, offset, size, _, _, alignment, _ = sections[section_id]
+        _, kind, flags, _, offset, size, _, _, alignment, entry_size = sections[section_id]
+        mergeable = bool(flags & 0x10)
+        executable = bool(flags & 4)
         # Keep section storage, mutability, alignment and exact bytes, ignoring COMDAT packaging.
-        if (kind not in (1, 8) or flags & ~0x207 or not flags & 2 or not size
+        if (kind not in (1, 8) or flags & ~0x217 or not flags & 2 or not size
+                or (mergeable and (kind != 1 or flags & 5 or not entry_size or size % entry_size))
                 or (kind == 8 and flags & 5 != 1)
                 or (kind == 1 and (offset < ELF_HEADER.size or offset + size > len(data)))):
             return None
@@ -238,14 +244,17 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
         relocs = {}
         for rel_id in relocated.get(section_id, ()):
             _, rel_kind, _, _, pos, length, link, _, _, stride = sections[rel_id]
-            if (kind != 1 or not flags & 4 or rel_kind != 4 or link != symtab
+            if (kind != 1 or mergeable or rel_kind != 4 or link != symtab
                     or stride != ELF_RELA.size or length % stride
                     or pos < ELF_HEADER.size or pos + length > len(data)):
                 return None
             for at, info, addend in ELF_RELA.iter_unpack(memoryview(data)[pos:pos + length]):
                 target_id, operation = info >> 32, info & 0xffffffff
-                if (operation not in (2, 4) or not 0 < at <= size - 4
-                        or raw[at:at + 4] != b"\0\0\0\0" or at in relocs or target_id >= len(symbols)):
+                width = PRIVATE_RELOC_WIDTHS.get(operation)
+                if (width is None or not int(executable) <= at <= size - width
+                        or (not executable and operation not in (1, 2))
+                        or (operation in PRIVATE_GOT_RELOCS and addend != -4)
+                        or raw[at:at + width] != bytes(width) or at in relocs or target_id >= len(symbols)):
                     return None
                 relocs[at] = (target_id, operation, addend)
         references = []
@@ -253,7 +262,7 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
         for at, (target_id, operation, addend) in sorted(relocs.items()):
             if at < end:
                 return None
-            end = at + 4
+            end = at + PRIVATE_RELOC_WIDTHS[operation]
             name, binding, visibility, target, value, extent = symbols[target_id]
             name_end = strings.find(b"\0", name)
             if name_end < name or target >= len(sections):
@@ -267,8 +276,9 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
                 displacement = value + addend
                 # PC32 operands can have an immediate after the displacement.
                 # Retain the exact addend, allowing up to four trailing bytes.
-                bias = 8 if operation == 2 else 4
-                if displacement < -bias or displacement + 4 >= sections[target][5]:
+                bias = 8 if operation == 2 else 0 if operation == 1 else 4
+                target_offset = displacement if operation == 1 else displacement + 4
+                if displacement < -bias or target_offset >= sections[target][5]:
                     return None
                 if target not in slots:
                     if len(nodes) >= 128:
@@ -280,7 +290,8 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
                 references.append((at, operation, addend, label.hex(), binding))
             else:
                 return None
-        graph.append((kind, flags & ~0x200, alignment, size, digest(raw), references))
+        node = (kind, flags & ~0x200, alignment, size, digest(raw), references)
+        graph.append((*node, entry_size) if mergeable else node)
     if len(graph) > 1:
         return digest(b"asmr/x86_64/code-private/v1\0" + encode([start, graph]))
     return None
@@ -481,8 +492,8 @@ def code_fingerprint(data, external=False, read_only=False, *, symbol=None):
 def link_private_objects(objects):
     if len(objects) == 1:
         return objects[0]
-    if len(objects) > 16 or sum(map(len, objects)) > CODE_OBJECT_LIMIT:
-        raise Error("private matching accepts up to 16 objects totaling at most 1 MiB")
+    if len(objects) > PRIVATE_OBJECT_COUNT or sum(map(len, objects)) > CODE_OBJECT_LIMIT:
+        raise Error(f"private matching accepts up to {PRIVATE_OBJECT_COUNT} objects totaling at most 1 MiB")
     for data in objects:
         if len(data) < ELF_HEADER.size or code_fingerprints(data) is None:
             raise Error("expected x86-64 relocatable objects for private matching")
@@ -2465,8 +2476,8 @@ def main(asmr_executable=None):
             raise Error("--private-relocs requires function inputs and selects its own matching mode")
         if opts.support and (not opts.private_relocs or opts.functions is None):
             raise Error("--support requires --functions --private-relocs")
-        if len(opts.support) >= 16:
-            raise Error("private matching accepts up to 15 support objects")
+        if len(opts.support) >= PRIVATE_OBJECT_COUNT:
+            raise Error(f"private matching accepts up to {PRIVATE_OBJECT_COUNT - 1} support objects")
         if opts.macros or function_input:
             paths = list(dict.fromkeys(opts.macros or opts.functions or opts.headers or opts.sources))
             if len(paths) > 64:

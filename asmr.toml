@@ -36,7 +36,7 @@ description = "Zero-server, self-hosted assembly package manager written in pure
 "std/io.inc" = [
     "std_append_file", "std_eprint", "std_file_exists",
     "std_hardlink_or_copy", "std_mkdir_p", "std_print",
-    "std_read_file", "std_walk_asm", "std_write_file",
+    "std_read_file", "std_walk_asm", "std_write_all", "std_write_file",
 ]
 "std/proc.inc" = ["std_spawn_capture", "std_spawn_wait"]
 "std/syscall.inc" = [

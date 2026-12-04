@@ -596,7 +596,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 assert Handler.requests == [f"/reuse/v1/code/{private_hash[:2]}/{private_hash}/1.json"]
             for different_table in (changed_table, different_offset, writable_table):
                 assert match("--functions", different_table, "--private-relocs") == {"checked": 1, "matches": []}
-            assert match("--functions", relocated_table, "--private-relocs") == {"checked": 0, "matches": []}
+            assert match("--functions", relocated_table, "--private-relocs") == {"checked": 1, "matches": []}
             assert match("--functions", state, "--private-relocs") == {
                 "checked": 1,
                 "matches": [{

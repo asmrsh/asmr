@@ -39,9 +39,11 @@ def backfill(index, root, request, macros=False, macro_deps=False, private=False
     artifact_kind = "inc" if macros else "o"
     name = f"{package}/{symbol}" if macros else entry
     limit = reuse.METADATA_LIMIT if macros else reuse.CODE_OBJECT_LIMIT
-    if (record.get("kind") != kind or not files or len(files) > (16 if private else 1)
+    size_files = files[:1] if function_section else files
+    if (record.get("kind") != kind or not files
+            or len(files) > (reuse.PRIVATE_OBJECT_COUNT if private or function_section else 1)
             or any(file["kind"] != artifact_kind for file in files)
-            or sum(file["size"] for file in files) > limit):
+            or sum(file["size"] for file in size_files) > limit):
         raise reuse.Error(f"{request}: unexpected {kind} artifact layout")
     # Several exports can share one published object. The graph still starts
     # at the requested symbol, which must be present in the verified object.
@@ -56,7 +58,7 @@ def backfill(index, root, request, macros=False, macro_deps=False, private=False
         raise reuse.Error(f"{request}: macro has no sparse dependencies")
     reuse.validate_sources({"registry": reuse.registry(), "versions": {package: selected}, "files": files})
     objects = []
-    for file in files:
+    for file in size_files:
         with reuse.fetch(file).open("rb") as source:
             data = source.read(file["size"] + 1)
         if len(data) != file["size"] or reuse.digest(data) != file["sha256"]:
