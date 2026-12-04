@@ -239,6 +239,10 @@ package in `asmr.lock` supplies its own include files.
 For a locked function or data export, the projection emits an `.extern`
 declaration after verifying the symbol in the locked object. ASMR links that
 object through its sparse archive.
+An empty list keeps a legacy include path available when the source checkout
+uses no exports from that particular header. Its package still needs an
+entry in the dependency lock. A whole-package installation uses the original
+header with all its exports.
 
 ### Publish sparse artifacts
 

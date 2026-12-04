@@ -49,6 +49,7 @@ provider_value:
     publish(provider)
     middle = package("middle", "lib", """
 .include "provider/legacy.inc"
+.include "provider/unused.inc"
 .globl middle_value
 middle_value:
     jmp provider_value
@@ -60,11 +61,13 @@ middle_value:
 """)
     manifest = middle / "asmr.toml"
     manifest.write_text(manifest.read_text()
-                        + '[reuse.includes]\n"provider/legacy.inc" = ["provider_add", "provider_value"]\n')
+                        + '[reuse.includes]\n"provider/legacy.inc" = ["provider_add", "provider_value"]\n'
+                        + '"provider/unused.inc" = []\n')
     run(middle, "reuse", "add", "provider::provider_value", "provider::provider_add")
     alias = middle / ".asmr/include/provider/legacy.inc"
     assert alias.is_symlink()
     assert alias.read_text() == '.include "asmr-reuse/provider/provider_add.inc"\n.extern provider_value\n'
+    assert (middle / ".asmr/include/provider/unused.inc").read_bytes() == b""
     lockfile = middle / "asmr.reuse.lock"
     original_lock = lockfile.read_bytes()
     forged = json.loads(original_lock)

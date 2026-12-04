@@ -820,11 +820,13 @@ def include_aliases(lock, full):
             raise Error(f"expected package/header.inc in [reuse.includes]: {path}")
         package = identity(parts[0])
         identity(parts[1].removesuffix(".inc"))
-        if not isinstance(exports, list) or not exports or any(not isinstance(e, str) for e in exports):
+        if not isinstance(exports, list) or any(not isinstance(e, str) for e in exports):
             raise Error(f"{path}: expected a list of sparse exports from {package}")
         symbols = dict.fromkeys(identity(e) for e in exports)
         if package in full:
             continue
+        if package not in lock["versions"]:
+            raise Error(f"{path}: include provider {package} is not in asmr.reuse.lock")
         lines = []
         for symbol in symbols:
             if f"{package}/{symbol}" in available:
