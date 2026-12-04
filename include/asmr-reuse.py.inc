@@ -2188,6 +2188,11 @@ def check_suggested_imports(report, roots):
             else:
                 rows.append({"request": spec, "status": "available", **api_brief(record)})
         results[project] = rows
+    for project, rows in results.items():
+        project_stats = report.get("suggested_import_stats", {}).get(project, {})
+        for row in rows:
+            if row["export"] in project_stats:
+                row["estimated_rewrites"] = project_stats[row["export"]]
     return results
 
 

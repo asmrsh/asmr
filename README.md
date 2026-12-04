@@ -388,6 +388,9 @@ Add `--check-registry` to check all suggested exports in the same command.
 The JSON report adds `registry_imports` with availability at each project's
 pinned version and each macro's own transfer size. This reads export
 metadata. Use `reuse plan --brief` for the full transitive download cost.
+With a compatible scanner, each row also includes `estimated_rewrites` with
+matched files, replacements, and estimated source savings in the scan's unit.
+The estimate includes sparse include lines and excludes macro definition cost.
 After a verified scan or apply, `used_sparse_exports` lists the direct sparse
 macros selected by the replacements. Use it to narrow a trial import set and
 run verification again with that set.

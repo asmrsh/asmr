@@ -937,7 +937,9 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 }))
                 projects[str(project)] = [entry]
             scanner = root / "macro-scanner"
-            scanner.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"suggested_imports": projects}) + "\nEOF\n")
+            estimates = {str(root / "scancheck" / "first"): {entry: {"files": 2, "matches": 7, "source_saved": 61}}}
+            scan_report = {"suggested_imports": projects, "suggested_import_stats": estimates}
+            scanner.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps(scan_report) + "\nEOF\n")
             scanner.chmod(0o755)
             Handler.requests.clear()
             result = subprocess.check_output([asmr, "reuse", "scan", "--workspace", root / "scancheck",
@@ -951,6 +953,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 elif Path(project).name == "foreign":
                     assert row == {"export": entry, "status": "different_registry"}, row
                 else:
+                    estimate = row.pop("estimated_rewrites", None)
+                    assert estimate == estimates.get(project, {}).get(entry), row
                     assert row == {"export": entry, "request": entry + "@=0.2.0", "status": "available",
                                    "kind": "macro", "version": "0.2.0", "download_bytes": 100,
                                    "includes": ["asmr-reuse/scancheck/present.inc"]}, row
