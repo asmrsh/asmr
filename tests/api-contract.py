@@ -89,6 +89,17 @@ sample_test_macro:
     gas_test_jle q, %r8, 1f
 1:
     ret
+.globl sample_address_raw
+sample_address_raw:
+    movq %rsi, %rdx
+    leaq data(%rip), %rdi
+    call consume
+    ret
+.globl sample_address_macro
+sample_address_macro:
+    movq %rsi, %rdx
+    gas_call_addr data, consume
+    ret
 """
     (project / "src" / "main.s").write_bytes(source.replace("\n", "\r\n").encode())
     for command in ("api", "tree"):
@@ -106,4 +117,7 @@ sample_test_macro:
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_test_raw " in line or "sample_test_macro " in line]
         assert contracts == ["in: rdi, rsi, rdx, rcx, r8 | clobber: none | ret: void"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines
+                     if "sample_address_raw " in line or "sample_address_macro " in line]
+        assert contracts == ["in: rsi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax"] * 2, output
 print("Declared contracts and ordinary source inference verified.")
