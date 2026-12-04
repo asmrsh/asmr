@@ -256,9 +256,14 @@ Batch results stay in input order. ASMR runs up to eight lookups concurrently
 and shares one response for requests to the same metadata URL.
 The brief view returns compact JSON with available contracts, include paths,
 and direct dependencies. `download_bytes` counts that export's own compressed
-or raw artifacts. Use `asmr reuse plan` for the full dependency closure and cache
-status. Use `asmr reuse api --locked --brief` to inspect versions already pinned
-by the project. If their verified metadata is cached, the lookup runs offline.
+or raw artifacts. Use `asmr reuse plan --brief std::std_write_all` for one JSON
+line with resolved versions, unique artifacts by cache or transfer status, and
+the expected download count and bytes for the full dependency closure. It
+accounts for bundles and verified cache hits. Byte counts cover implementation
+transfers only. The preview fetches metadata as needed without installing
+artifacts or writing a lock. Use `asmr reuse api --locked --brief` to inspect
+versions already pinned by the project. If their verified metadata is cached,
+the lookup runs offline.
 `asmr reuse search --brief` prints the same result page in compact JSON.
 
 A lookup for the latest or an exact version reads

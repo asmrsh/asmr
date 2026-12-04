@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as temp:
             assert len(bundles) == 1
             artifact = bundles[0]
 
-            def call(project, *args, corrupt=False):
+            def run(project, *args, corrupt=False):
                 env = dict(os.environ, ASMR_INDEX=base + "/index",
                            XDG_CACHE_HOME=str(project / "cache"))
                 Handler.requests.clear()
@@ -63,7 +63,16 @@ with tempfile.TemporaryDirectory() as temp:
                     assert out.returncode and "SHA-256 mismatch" in out.stderr, out
                 else:
                     assert out.returncode == 0, out.stderr
+                return out.stdout
+
+            def call(project, *args, corrupt=False):
+                run(project, *args, corrupt=corrupt)
                 return [url for url in Handler.requests if url.startswith("/assets/")]
+
+            def preview(project, *exports):
+                result = json.loads(run(project, "plan", "--brief", *exports))
+                assert all(not url.startswith("/assets/") for url in Handler.requests)
+                return result
 
             def new_project(name):
                 project = root / name
@@ -77,6 +86,12 @@ with tempfile.TemporaryDirectory() as temp:
 
             cold = new_project("cold")
             assert not call(cold, "plan", *terms)
+            assert preview(cold, *terms) == {
+                "versions": {"group": "1.0.0"},
+                "objects": {"cached": 0, "individual": 0, "bundled": len(terms)},
+                "downloads": 1, "bundles": 1, "download_bytes": artifact.stat().st_size,
+            }
+            assert not (cold / "asmr.reuse.lock").exists()
             urls = call(cold, "add", *terms)
             assert urls == ["/" + artifact.relative_to(root).as_posix()], urls
             lock = json.loads((cold / "asmr.reuse.lock").read_text())
@@ -90,8 +105,16 @@ with tempfile.TemporaryDirectory() as temp:
             warm = new_project("warm")
             urls = call(warm, "add", *terms[:-1])
             assert len(urls) == len(terms) - 1 and all(u.endswith(".o.gz") for u in urls), urls
+            previous_lock = (warm / "asmr.reuse.lock").read_bytes()
+            warm_preview = preview(warm, terms[-1])
+            assert (warm / "asmr.reuse.lock").read_bytes() == previous_lock
             urls = call(warm, "add", terms[-1])
             assert len(urls) == 1 and urls[0].endswith(".o.gz"), urls
+            assert warm_preview == {
+                "versions": {"group": "1.0.0"},
+                "objects": {"cached": len(terms) - 1, "individual": 1, "bundled": 0},
+                "downloads": 1, "bundles": 0, "download_bytes": (root / urls[0].lstrip("/")).stat().st_size,
+            }
             installed = ".asmr/lib/libasmr-reuse.a"
             assert (warm / installed).read_bytes() == (cold / installed).read_bytes()
             assert call(cold, "sync") == []

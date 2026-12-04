@@ -1386,16 +1386,29 @@ def choose_transfers(lock, artifacts):
     return missing, individual, bundles
 
 
-def describe(lock):
+def describe(lock, *, brief=False):
     artifacts = {f["sha256"]: f for f in lock["files"]}
     missing, individual, bundles = choose_transfers(lock, artifacts)
+    size = sum(transfer(artifacts[key])["size"] for key in individual) + sum(b["size"] for b in bundles)
+    if brief:
+        sys.stdout.buffer.write(encode({
+            "versions": lock["versions"],
+            "objects": {
+                "cached": len(artifacts) - len(missing),
+                "individual": len(individual),
+                "bundled": len(missing) - len(individual),
+            },
+            "downloads": len(individual) + len(bundles),
+            "bundles": len(bundles),
+            "download_bytes": size,
+        }))
+        return
     for file in lock["files"]:
         key = file["sha256"]
         status = "fetch" if key in individual else ("bundled" if key in missing else "cached")
         print(f"{status:6} {transfer(file)['size']:8} {file['name']}")
     for bundle in bundles:
         print(f"bundle {bundle['size']:8} {bundle['package']}")
-    size = sum(transfer(artifacts[key])["size"] for key in individual) + sum(b["size"] for b in bundles)
     print(f"{len(missing)} objects, {size} implementation bytes to download")
 
 
@@ -1715,7 +1728,9 @@ def main():
         action.add_argument("--prefer-locked", action="store_true",
                             help="reuse unchanged export pins and their verified metadata")
         if command == "plan":
-            action.add_argument("--json", action="store_true", help="show the lock without downloading artifacts")
+            output = action.add_mutually_exclusive_group()
+            output.add_argument("--json", action="store_true", help="show the lock without downloading artifacts")
+            output.add_argument("--brief", action="store_true", help="show versions, cache hits and download cost as compact JSON")
         if command == "add":
             action.add_argument("--allow-api-change", action="store_true",
                                 help="accept reviewed API changes when replacing an existing pin")
@@ -1946,7 +1961,7 @@ def main():
         if opts.mode == "plan" and opts.json:
             sys.stdout.buffer.write(encode(new))
         else:
-            describe(new)
+            describe(new, brief=opts.mode == "plan" and opts.brief)
         if opts.mode != "plan" and not getattr(opts, "dry_run", False):
             install(new, full)
             atomic(LOCK, encode(new))
