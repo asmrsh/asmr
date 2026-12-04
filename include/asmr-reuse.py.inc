@@ -2463,6 +2463,8 @@ def main(asmr_executable=None):
     scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
     scan.add_argument("--asff-check", action="store_true", help="run ASFF on the proposed assembly units before writing")
+    scan.add_argument("--compact-includes", action="store_true",
+                      help="group exact sets of sparse includes using installed projection headers")
     scan.add_argument("--skip-failed", action="store_true", help="apply independent rewrites that pass verification")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
@@ -2620,7 +2622,8 @@ def main(asmr_executable=None):
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
             switches = ("workspace", "source_only", "json", "diff", "net_positive", "locked", "installed_only",
-                        "local", "comments", "api_check", "asff_check", "skip_failed", "suggest_imports",
+                        "local", "comments", "api_check", "asff_check", "compact_includes",
+                        "skip_failed", "suggest_imports",
                         "stack", "args", "clear", "strings", "tables", "globals",
                         "cases", "callers", "vary_registers", "vary_targets", "vary_immediates",
                         "unmatched", "cross_project")

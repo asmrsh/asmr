@@ -1,5 +1,4 @@
-.include "asmr-reuse/gas-macros/gas_pop.inc"
-.include "asmr-reuse/gas-macros/gas_push.inc"
+.include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "clasm/ansi.inc"
 .include "include/asmr_ops.inc"

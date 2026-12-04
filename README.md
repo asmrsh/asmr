@@ -415,6 +415,8 @@ to apply verified replacements across the workspace. This uses available
 dependencies and skips files with existing Git edits.
 Add `--source-only` to limit replacements to `src/` and `include/` while keeping
 assembly callers elsewhere in the project in header verification.
+Add `--compact-includes` to use an installed projection header when it covers
+exactly the sparse includes being grouped.
 Add `--asff-check` to run the project’s ASFF checker on the proposed units
 before writing. The scanner uses `ASMR_ASFF` when set.
 Add `--skip-failed` with `--apply` to apply independent changes that pass

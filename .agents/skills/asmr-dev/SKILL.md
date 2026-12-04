@@ -56,6 +56,8 @@ sections that call named external symbols. Review each matched provider.
 Use `asmr reuse match --workspace . --cross-project --skip-unassemblable`
 to compare source units with library headers in the same batch. Inspect the
 `skipped` array before drawing conclusions about coverage.
+Use `asmr reuse scan --workspace . --compact-includes --net-positive` to
+find adjacent sparse imports covered exactly by an installed projection.
 For header-only libraries, use `asmr reuse match --headers . --extern-relocs`
 with a client that supports `--headers`. Run `asmr sync` first when the headers
 require installed dependencies. Add `--symbol-ranges` to look for unsized
