@@ -503,6 +503,28 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert not any((project / "build").exists() or (project / "asmr.reuse.lock").exists()
                            for project in source_projects)
+            shared_local = b"\x90\x90\xc3"
+            for project in source_projects:
+                (project / "src/other.s").write_text(
+                    ".text\n.globl local_pair\nlocal_pair:\n    nop\n    nop\n    ret\n"
+                )
+            (source_projects[0] / "src/unique.s").write_text(".text\n.globl unique\nunique:\n    ret\n")
+            assert match("--sources", source_projects[0], "--cross-project") == {"checked": 3, "matches": []}
+            assert not Handler.requests
+            shared = match("--sources", source_projects[0], "--sources", source_projects[1], "--cross-project")
+            assert shared == {
+                "checked": 5,
+                "matches": [matched_sources["matches"][0], {
+                    "files": [{"path": str(project / "src/other.s"), "symbols": ["local_pair"]}
+                              for project in source_projects],
+                    "results": [],
+                    "next_page": None,
+                }],
+            }, shared
+            local_hash = hashlib.sha256(b"asmr/x86_64/code/v1\0" + shared_local).hexdigest()
+            assert sorted(Handler.requests) == sorted(
+                f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, local_hash)
+            ), Handler.requests
             assert match("--functions", renamed, "--functions", full_module) == {
                 "checked": 2,
                 "matches": [{

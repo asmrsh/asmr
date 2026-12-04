@@ -178,6 +178,10 @@ Repeat `--sources` to check projects together and group matches by source file.
 The command assembles each top-level `src/*.s` in a temporary directory using
 `include/` and `.asmr/include/`. It leaves build outputs and dependency locks
 untouched and queries the index once per distinct fingerprint.
+Add `--cross-project` to a `--sources` or `--headers` batch to query only
+fingerprints seen in at least two distinct project directories. Groups with
+no published match have an empty `results` list. This mode checks exact
+eligible code fingerprints and reads only the corresponding index pages.
 Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the

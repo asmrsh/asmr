@@ -1169,19 +1169,22 @@ def api_records(specs, lock, *, allow_missing=False):
     return [records[spec] for spec in specs]
 
 
-def named_matches(inputs, page, index_name, *, contracts=False):
+def named_matches(inputs, page, index_name, *, contracts=False, projects=None):
     by_hash = {}
     checked = 0
     for path, fingerprints in inputs:
         checked += len(fingerprints)
         for name, key in sorted(fingerprints.items()):
             by_hash.setdefault(key, {}).setdefault(str(path), []).append(name)
+    if projects is not None:
+        by_hash = {key: locations for key, locations in by_hash.items()
+                   if len({projects[path] for path in locations}) > 1}
     if len(inputs) > 1 and (len(by_hash) > 256 or checked > 4096):
         raise Error("batch matching accepts up to 256 fingerprints and 4096 definitions")
     matches = Index().match_artifacts(tuple(by_hash), page, index_name, contracts=contracts)
     hits = []
     for key, found in matches.items():
-        if not found["results"]:
+        if not found["results"] and projects is None:
             continue
         locations = by_hash[key]
         if len(inputs) == 1:
@@ -2339,6 +2342,8 @@ def main(asmr_executable=None):
     match.add_argument("--macro-deps", action="store_true", help="search macro templates with sparse dependencies")
     match.add_argument("--page", type=int, default=1)
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
+    match.add_argument("--cross-project", action="store_true",
+                       help="query only code fingerprints shared across source or header projects")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     match.add_argument("--rodata", action="store_true", help="include RIP-relative LEA references to local read-only data")
     match.add_argument("--symbol-ranges", action="store_true",
@@ -2444,6 +2449,8 @@ def main(asmr_executable=None):
         parser.error(f"upgrade {'--brief' if opts.brief else '--json'} requires --dry-run")
     if opts.mode == "match":
         function_input = any((opts.functions, opts.headers, opts.sources))
+        if opts.cross_project and not (opts.sources or opts.headers):
+            raise Error("--cross-project requires --sources or --headers")
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
         if opts.macro_deps and opts.macros is None:
@@ -2482,7 +2489,11 @@ def main(asmr_executable=None):
             else:
                 index_name = "code"
                 inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]
-            sys.stdout.buffer.write(encode(named_matches(inputs, opts.page, index_name, contracts=opts.contracts)))
+            projects = None
+            if opts.cross_project:
+                projects = {str(path): path.parent.parent if opts.sources else path.resolve() for path, _ in inputs}
+            sys.stdout.buffer.write(encode(named_matches(inputs, opts.page, index_name,
+                                                          contracts=opts.contracts, projects=projects)))
             return
         sha = opts.sha256
         if opts.file is not None:
