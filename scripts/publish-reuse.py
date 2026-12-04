@@ -352,11 +352,12 @@ def write_group_bundles(out, pkg, exports, url, setting, kind):
     eligible = {symbol: files for symbol, files, _ in exports
                 if files and all(file["kind"] == kind for file in files)}
     used, pointers = set(), {}
+    minimum = 1 if kind == "o" else 2
     for group in groups:
-        if (not isinstance(group, list) or len(group) < 2
+        if (not isinstance(group, list) or len(group) < minimum
                 or any(not isinstance(name, str) or name not in eligible for name in group)
                 or len(set(group)) != len(group) or not used.isdisjoint(group)):
-            raise reuse.Error(f"{pkg.name}: {setting} requires disjoint groups of at least two {kind} exports")
+            raise reuse.Error(f"{pkg.name}: {setting} requires disjoint groups of at least {minimum} {kind} exports")
         used.update(group)
         files = {file["sha256"]: file for name in group for file in eligible[name]}
         if len(files) < 2:
@@ -367,7 +368,8 @@ def write_group_bundles(out, pkg, exports, url, setting, kind):
         if (len(metadata) <= reuse.METADATA_LIMIT
                 and len(payload) < sum(reuse.transfer(f)["size"] for f in files.values())):
             pointer = store_bundle(out, pkg, asset, payload, metadata)
-            pointers.update((name, (pointer, len(files))) for name in group)
+            count = len(files) if pkg.bundle_member_counts or len(group) == 1 else None
+            pointers.update((name, (pointer, count)) for name in group)
     return pointers
 
 
@@ -502,10 +504,10 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
         for name, files, requires in records:
             references = {field: entries[name] for field, entries in groups.items() if name in entries}
             if name in symbols:
-                references["bundle_index"] = key, member_count
+                references["bundle_index"] = key, member_count if pkg.bundle_member_counts else None
             pointers = {field: pointer for field, (pointer, _) in references.items()}
-            if pkg.bundle_member_counts:
-                pointers.update((f"{field}_member_count", count) for field, (_, count) in references.items())
+            pointers.update((f"{field}_member_count", count) for field, (_, count) in references.items()
+                            if count is not None)
             write_export(out, pkg, name, files, requires, constants.get(name), pointers, macro_sources.get(name))
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 

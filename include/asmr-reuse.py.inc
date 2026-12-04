@@ -1500,7 +1500,7 @@ class Resolver:
                                      for (package, selected), (pointer, member_count) in bundle_indices.items()])}
         for _, field, kind in GROUP_BUNDLES:
             indices[field] = kind, [(*key[1:], member_count) for key, (references, member_count) in grouped.items()
-                                    if key[0] == kind and references > 1]
+                                    if key[0] == kind and (references > 1 or member_count is not None)]
         for field, (kind, candidates) in indices.items():
             bundles = []
             for package, selected, pointer, member_count in sorted(candidates):

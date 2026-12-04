@@ -250,6 +250,10 @@ smaller than the remaining individual downloads. Use
 optimization for related function or data exports, including their local
 support objects. Clients without grouped bundle support fetch the individual
 files from the same lock.
+An object group may contain just one export when its closure has multiple
+objects. For example, `bundle_objects = [["find_substring"]]` bundles the
+objects needed by that function. The client still checks that every bundled
+object is needed and that the bundle saves bytes.
 
 For a new release, set `bundle_member_counts = true` under `[reuse]` to add
 the number of unique artifacts to each bundle reference. When the requested

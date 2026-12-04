@@ -301,8 +301,8 @@ with tempfile.TemporaryDirectory() as temp:
 
             features = root / "features"
             (features / "src").mkdir(parents=True)
-            groups = [["features_a", "features_b"], ["features_x", "features_y"]]
-            names = [*groups[0], *groups[1], "features_unused"]
+            groups = [["features_a", "features_b"], ["features_x", "features_y"], ["features_unused"]]
+            names = [name for group in groups for name in group]
             (features / "asmr.toml").write_text(
                 '[package]\nname = "features"\nversion = "1.0.0"\n'
                 + f'[reuse]\nsplit_local_sections = true\nbundle_objects = {json.dumps(groups)}\n'
@@ -333,6 +333,16 @@ with tempfile.TemporaryDirectory() as temp:
             assert len(set(first["members"]) & set(second["members"])) == 1
             assert len(group_lock["files"]) == 5
             assert not any(f["name"] == "features::features_unused" for f in group_lock["files"])
+
+            single_closure = new_project("single-object-closure")
+            urls = call(single_closure, "add", "features::features_unused")
+            assert len(urls) == 1 and urls[0].endswith(".pack.gz"), urls
+            one = json.loads((single_closure / "asmr.reuse.lock").read_bytes())
+            assert len(one["object_bundles"]) == 1 and len(one["files"]) == 2, one
+            assert {f["name"] for f in one["files"] if ".support." not in f["name"]} == {
+                "features::features_unused"
+            }
+            assert not call(single_closure, "sync")
 
             bad_member = new_project("bad-member")
             unpacked = bytearray(gzip.decompress(artifact.read_bytes()))
