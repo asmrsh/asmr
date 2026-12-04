@@ -198,6 +198,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         ".macro code_add source\n" + macro_body + ".endm\n"
         ".macro code_call\n    call code_original\n.endm\n"
         ".macro code_step\n    addq $CODE_STEP, %rax\n.endm\n"
+        ".macro code_address\n    movq CODE_STEP(%rip), %rax\n.endm\n"
+        ".macro code_default value=CODE_STEP\n    movq \\value, %rax\n.endm\n"
     )
     body = "    movq %rdi, %rax\n    addq $7, %rax\n    ret\n"
     (code_package / "src/code.s").write_text(
@@ -215,6 +217,11 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '.size code_lookup,.-code_lookup\n'
     )
     publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
+    legacy_published = root / "literal-legacy"
+    subprocess.run([sys.executable, publisher, "--out", legacy_published, code_package], check=True)
+    manifest = code_package / "asmr.toml"
+    with manifest.open("a") as config:
+        config.write("macro_fingerprints_with_constants=true\n")
     published = root / "fingerprinted"
     subprocess.run([sys.executable, publisher, "--out", published, code_package], check=True)
     shutil.copytree(published / "index/reuse/v1", schema, dirs_exist_ok=True)
@@ -225,9 +232,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     assert wrapper["requires"] == [["code::code_original", ""]]
     wrapper_hash = wrapper["code_sha256"]
     lookup_hash = code_records["code::code_lookup"]["code_sha256"]
-    (macro_hash,) = [record["macro_sha256"] for record in records if "macro_sha256" in record]
-    (macro_params_hash,) = [record["macro_params_sha256"] for record in records
-                            if "macro_params_sha256" in record]
+    macros_by_name = {record["files"][0]["name"]: record for record in records if record.get("kind") == "macro"}
+    assert {name for name, record in macros_by_name.items() if "macro_sha256" in record} == {
+        "code/code_add", "code/code_step",
+    }
+    legacy_records = [json.loads(p.read_bytes()) for p in
+                      (legacy_published / "index/reuse/v1/packages/code/1.0.0").glob("*.json")]
+    assert [record["files"][0]["name"] for record in legacy_records if "macro_sha256" in record] == [
+        "code/code_add",
+    ]
+    macro_hash = macros_by_name["code/code_add"]["macro_sha256"]
+    macro_params_hash = macros_by_name["code/code_add"]["macro_params_sha256"]
+    literal_hash = macros_by_name["code/code_step"]["macro_sha256"]
+    literal_macros = root / "literal-macros.inc"
+    literal_macros.write_text(".macro step\n    addq $7, %rax\n.endm\n"
+                              ".macro different_step\n    addq $8, %rax\n.endm\n")
     macros = root / "local-macros.inc"
     macros.write_text("".join(f".macro {name} source\n{text}.endm\n"
                                for name, text in (("alpha", macro_body), ("beta", macro_body),
@@ -407,6 +426,17 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert f"/reuse/v1/macro-params/{macro_params_hash[:2]}/{macro_params_hash}/1.json" in Handler.requests
             assert match("--macros", alternate_macros, "--ignore-param-names") == {"checked": 0, "matches": []}
             assert not Handler.requests
+            assert match("--macros", literal_macros, "--contracts") == {
+                "checked": 2,
+                "matches": [{
+                    "symbols": ["step"],
+                    "results": [{"export": "code::code_step", "version": "1.0.0",
+                                 "kind": "macro", "signature": "code_step"}],
+                    "next_page": None,
+                }],
+            }
+            assert len(Handler.requests) == 2
+            assert f"/reuse/v1/macros/{literal_hash[:2]}/{literal_hash}/1.json" in Handler.requests
             for path in (relocated, multiple, sections, artifact):
                 Handler.requests.clear()
                 proc = subprocess.run([asmr, "reuse", "match", "--code", path],

@@ -168,8 +168,12 @@ this mode for positional calls. Parameter order, `:req`, `:vararg` and simple
 defaults still matter. Use exact matching for macros invoked with keyword
 arguments or defined with alternate syntax or repeated expansion.
 Publishers opt new versions into this index with `macro_fingerprints = true`
-under `[reuse]`. Macros with sparse dependencies or injected constants are
-excluded from the index.
+under `[reuse]`. Also set `macro_fingerprints_with_constants = true` in a new
+release to index straight-line macros whose injected constants appear only as
+immediate operands. For example, a macro using `$LINUX_WRITE` can then match
+an otherwise identical local macro using `$1`. This uses the exported default
+value. Verify the expansion in the consumer if it overrides that value.
+Macros with sparse dependencies are excluded from this match index.
 
 Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, assemble
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.

@@ -29,6 +29,11 @@ MACRO_CONTRACT = re.compile(rf"^[ \t]*# asmr-api: ({API_CONTRACT})\n(?=[ \t]*\.m
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 MACRO_OPCODE = re.compile(r"^[ \t]*(?:(?:[.\w$@\\]|\\\(\))+:[ \t]*)*([.\w]+)(?=[ \t#;]|$)")
+LITERAL_INSTRUCTION = re.compile(
+    r"[ \t]*(?:(?:mov|lea|add|sub|cmp|test|and|or|xor|push|pop)[bwlq]"
+    r"[ \t]+[ .\t%$(),+\-\\a-zA-Z0-9_]+|syscall[ \t]*)"
+)
+CONSTANT_IMMEDIATE = re.compile(r"(?<=[ \t,])\$([A-Za-z_][A-Za-z0-9_]*)(?=[ \t]*(?:,|$))")
 
 def run(args, cwd):
     subprocess.run(args, cwd=cwd, check=True)
@@ -209,7 +214,33 @@ class Package:
                                   "sha256": reuse.digest(payload)}
         return record
 
-def write_export(out, pkg, symbol, files, required, constant, bundles):
+def literal_macro(macro, equates):
+    lines = macro.splitlines()
+    if equates.keys() & set(TOKEN.findall(lines[0].partition("#")[0])):
+        return None
+    used = set()
+
+    def immediate(match):
+        name = match[1]
+        if name not in equates:
+            return match[0]
+        used.add(name)
+        return f"${equates[name]}"
+
+    for i in range(1, len(lines) - 1):
+        code, marker, comment = lines[i].partition("#")
+        if not code.strip():
+            continue
+        if not LITERAL_INSTRUCTION.fullmatch(code):
+            return None
+        code = CONSTANT_IMMEDIATE.sub(immediate, code)
+        if equates.keys() & set(TOKEN.findall(code)):
+            return None
+        lines[i] = code + marker + comment
+    return "\n".join(lines).encode() if used == equates.keys() else None
+
+
+def write_export(out, pkg, symbol, files, required, constant, bundles, macro_with_literals=None):
     required = sorted(set(required))
     record = {"files": files, "requires": required, **bundles}
     if constant is not None:
@@ -223,12 +254,12 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
         if pkg.settings.get("macro_fingerprints") and not required:
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{symbol}".encode())[:24]
             standalone = f".ifndef {guard}\n.equ {guard}, 1\n{macro}\n.endif\n".encode()
-            # An injected constant or include would change the expansion context.
-            if reuse.digest(standalone) == files[0]["sha256"] and len(standalone) <= reuse.METADATA_LIMIT:
-                sha = reuse.macro_fingerprints(macro.encode()).get(symbol)
+            source = macro.encode() if reuse.digest(standalone) == files[0]["sha256"] else macro_with_literals
+            if source is not None and max(len(source), len(standalone)) <= reuse.METADATA_LIMIT:
+                sha = reuse.macro_fingerprints(source).get(symbol)
                 if sha is not None:
                     record["macro_sha256"] = sha
-                positional = reuse.macro_fingerprints(macro.encode(), ignore_param_names=True).get(symbol)
+                positional = reuse.macro_fingerprints(source, ignore_param_names=True).get(symbol)
                 if positional is not None:
                     record["macro_params_sha256"] = positional
     elif symbol in pkg.exports:
@@ -404,6 +435,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                     need.extend(deps)
                 for name in exports:
                     records.append((name, files, need + declared(name)))
+        literal_macros = {}
         for name, macro in sorted(pkg.macros.items()):
             needed = []
             headers = set()
@@ -428,8 +460,11 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                     headers.add(entry.replace("::", "/") + ".inc")
             needed.extend(dependency(token) for token in tokens & (owners.keys() | pkg.sparse_objects.keys()))
             # GAS absolute equates are known after assembly, including included constants.
-            equates = "".join(f".ifndef {key}\n.equ {key}, {value}\n.endif\n"
-                              for key, value in sorted(pkg.constants.items()) if key in tokens)
+            values = {key: value for key, value in sorted(pkg.constants.items()) if key in tokens}
+            equates = "".join(f".ifndef {key}\n.equ {key}, {value}\n.endif\n" for key, value in values.items())
+            if (values and not headers and pkg.settings.get("macro_fingerprints")
+                    and pkg.settings.get("macro_fingerprints_with_constants") is True):
+                literal_macros[name] = literal_macro(macro, values)
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{name}".encode())[:24]
             includes = "".join(f'.include "asmr-reuse/{path}"\n' for path in sorted(headers))
             text = f".ifndef {guard}\n.equ {guard}, 1\n{equates}{includes}{macro}\n.endif\n"
@@ -460,7 +495,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             pointers = {field: pointer for field, (pointer, _) in references.items()}
             if pkg.bundle_member_counts:
                 pointers.update((f"{field}_member_count", count) for field, (_, count) in references.items())
-            write_export(out, pkg, name, files, requires, constants.get(name), pointers)
+            write_export(out, pkg, name, files, requires, constants.get(name), pointers, literal_macros.get(name))
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 
 def main():
