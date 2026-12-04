@@ -2210,6 +2210,7 @@ def main(asmr_executable=None):
                       help="verify rewrites using a locked macro template")
     scan.add_argument("--locked", action="store_true", help="discover macro templates in installed locked exports")
     scan.add_argument("--installed-only", action="store_true", help="skip suggestions for headers outside the include paths and lock")
+    scan.add_argument("--suggest-imports", action="store_true", help="suggest missing sparse macro imports without installing them")
     scan.add_argument("--local", action="store_true", help="use project macro templates already visible to the source")
     scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
@@ -2239,6 +2240,8 @@ def main(asmr_executable=None):
         parser.error("scan --workspace cannot be combined with --unit")
     if opts.mode == "scan" and opts.skip_failed and not opts.apply:
         parser.error("scan --skip-failed requires --apply")
+    if opts.mode == "scan" and opts.suggest_imports and (opts.apply or opts.installed_only):
+        parser.error("scan --suggest-imports previews macros outside the installed set")
     if opts.mode == "scan":
         if opts.discover is not None and (opts.discover < 1 or opts.apply):
             parser.error("scan --discover requires a positive count and is read-only")
@@ -2333,7 +2336,8 @@ def main(asmr_executable=None):
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
             switches = ("workspace", "json", "diff", "net_positive", "locked", "installed_only",
-                        "local", "comments", "api_check", "asff_check", "skip_failed", "stack", "args", "clear", "strings", "tables",
+                        "local", "comments", "api_check", "asff_check", "skip_failed", "suggest_imports",
+                        "stack", "args", "clear", "strings", "tables",
                         "cases", "callers", "vary_registers", "vary_targets", "unmatched", "cross_project")
             flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
             for name in ("encoding", "discover", "min_instructions"):

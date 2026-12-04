@@ -377,6 +377,11 @@ verification and report candidates rejected by the checks.
 Repeat `--only-rule NAME` with rule names from the scan report when applying
 only selected kinds of replacements. For example, use `--strings --only-rule irp_asciz`
 to apply only groups of matching string declarations.
+Use `asmr reuse scan --workspace . --suggest-imports --json` with a compatible
+scanner to list missing macro exports by project. These candidates come from
+the scanner's bundled templates. Use `asmr reuse plan --brief` in the project
+to check whether the pinned registry version has those exports and what they
+would download. Scan again after installing the chosen exports.
 Use `--net-positive --encoding o200k_base` to keep only groups
 that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.
