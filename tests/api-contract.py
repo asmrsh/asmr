@@ -197,4 +197,11 @@ sample_close_macro:
     assert f"# {declared}" in output
     result = subprocess.run(command, cwd=project, env=env | {"ASMR_API": str(stale)})
     assert result.returncode == 42
+
+    scanner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    output = subprocess.check_output(
+        [asmr, "reuse", "scan", "--workspace", "first", "--workspace", "second", "--apply", "--api-check"],
+        cwd=project, env=env, text=True,
+    )
+    assert output.splitlines() == ["apply", "--verify", "--workspace", "--api-check", "--", "first", "second"], output
 print("Declared contracts and ordinary source inference verified.")

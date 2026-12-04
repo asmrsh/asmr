@@ -366,6 +366,10 @@ sequences across projects that the current macro matches do not cover. Add
 templates with renamed registers or local labels.
 Add `--diff` to include proposed source changes. Use `--staged --apply` in
 the project when applying a reviewed rewrite.
+With a compatible scanner, use
+`asmr reuse scan --workspace . --apply --api-check --net-positive --encoding o200k_base`
+to apply verified replacements across the workspace. This uses available
+dependencies and skips files with existing Git edits.
 Use `--net-positive --encoding o200k_base` to keep only groups
 that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.

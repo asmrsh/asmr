@@ -2197,7 +2197,8 @@ def main(asmr_executable=None):
     scan = commands.add_parser("scan")
     scan_scope = scan.add_mutually_exclusive_group(required=True)
     scan_scope.add_argument("--staged", action="store_true", help="scan staged assembly sources")
-    scan_scope.add_argument("--workspace", type=Path, metavar="DIRECTORY", help="scan ASMR projects under a directory")
+    scan_scope.add_argument("--workspace", type=Path, action="append", metavar="DIRECTORY",
+                            help="scan ASMR projects under a directory (repeatable)")
     scan.add_argument("--apply", action="store_true")
     scan.add_argument("--json", action="store_true", help="emit the scan report as JSON")
     scan.add_argument("--diff", action="store_true", help="include proposed source changes in the report")
@@ -2230,8 +2231,8 @@ def main(asmr_executable=None):
                          help="verify staged headers through their tracked assembly callers")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
-    if opts.mode == "scan" and opts.workspace is not None and (opts.apply or opts.unit):
-        parser.error("scan --workspace is read-only and does not take --unit")
+    if opts.mode == "scan" and opts.workspace is not None and opts.unit:
+        parser.error("scan --workspace cannot be combined with --unit")
     if opts.mode == "scan":
         if opts.discover is not None and (opts.discover < 1 or opts.apply):
             parser.error("scan --discover requires a positive count and is read-only")
@@ -2316,7 +2317,7 @@ def main(asmr_executable=None):
         return
     if opts.mode == "scan":
         if opts.workspace is not None:
-            files = [opts.workspace]
+            files = opts.workspace
         else:
             paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])
             files = [os.fsdecode(p) for p in paths.split(b"\0") if p.endswith((b".s", b".inc"))]
