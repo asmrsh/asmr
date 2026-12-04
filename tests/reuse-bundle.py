@@ -179,6 +179,30 @@ with tempfile.TemporaryDirectory() as temp:
             installed = ".asmr/lib/libasmr-reuse.a"
             assert (warm / installed).read_bytes() == (cold / installed).read_bytes()
             assert call(cold, "sync") == []
+            cold_cache = cold / "cache/asmr/reuse/sha256"
+            for file in lock["files"]:
+                key = file["sha256"]
+                (cold_cache / key[:2] / key).unlink()
+            assert preview(cold, *terms)["download_bytes"] == 0
+            assert call(cold, "sync") == []
+            for file in lock["files"]:
+                key = file["sha256"]
+                assert hashlib.sha256((cold_cache / key[:2] / key).read_bytes()).hexdigest() == key
+
+            # The member name is only a lookup key. Its bytes must still
+            # match the requested digest before reusing an installed archive.
+            chosen = lock["files"][0]
+            key = chosen["sha256"]
+            (cold_cache / key[:2] / key).unlink()
+            damaged = root / f"{key}.o"
+            changed = bytearray(subprocess.check_output(["ar", "p", cold / installed, damaged.name]))
+            changed[-1] ^= 1
+            damaged.write_bytes(changed)
+            subprocess.run(["ar", "rD", cold / installed, damaged], check=True)
+            assert preview(cold, *terms)["downloads"] == 1
+            assert call(cold, "sync") == [chosen["gzip"]["url"].removeprefix(base)]
+            assert (warm / installed).read_bytes() == (cold / installed).read_bytes()
+
             restored = new_project("restored")
             (restored / "asmr.reuse.lock").write_bytes((cold / "asmr.reuse.lock").read_bytes())
             assert call(restored, "sync") == ["/" + artifact.relative_to(root).as_posix()]
@@ -283,6 +307,17 @@ with tempfile.TemporaryDirectory() as temp:
             for name in names:
                 assert (two_groups / header_dir / f"{name}.inc").is_file()
             assert not call(two_groups, "sync")
+            projected = header_lock["files"][0]
+            key = projected["sha256"]
+            (two_groups / "cache/asmr/reuse/sha256" / key[:2] / key).unlink()
+            assert preview(two_groups, *terms_for_headers)["download_bytes"] == 0
+            assert not call(two_groups, "sync")
+            header = two_groups / header_dir / (projected["name"].split("/")[1] + ".inc")
+            header.write_bytes(b"# invalid cached projection\n")
+            (two_groups / "cache/asmr/reuse/sha256" / key[:2] / key).unlink()
+            assert preview(two_groups, *terms_for_headers)["downloads"] == 1
+            assert call(two_groups, "sync") == [projected.get("gzip", projected)["url"].removeprefix(base)]
+            assert hashlib.sha256(header.read_bytes()).hexdigest() == key
 
             warm_headers = new_project("warm-headers")
             urls = call(warm_headers, "add", *terms_for_headers[:-1])

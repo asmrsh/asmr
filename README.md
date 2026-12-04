@@ -279,6 +279,9 @@ cached metadata against the locked hashes and looks up new exports in the regist
 An ordinary resolution checks registry pointers again and reuses a metadata
 record from the cache when its SHA-256 matches the selected pointer. A missing
 or damaged cache entry is fetched again.
+Sparse downloads can also reuse a header or archive member already installed
+in the current project. ASMR verifies its exact bytes against the lock before
+reconstructing the cache. The download preview includes these local copies.
 ASMR can fetch independent exact-version pointers in parallel for direct and
 transitive imports, with at most eight requests in flight. This also applies
 to new exports when `--prefer-locked` reuses existing pins.

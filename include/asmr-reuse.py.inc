@@ -1897,8 +1897,49 @@ def validate_sources(lock):
 def transfer(file):
     return file.get("gzip", file)
 
-def choose_transfers(lock, artifacts):
-    missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
+
+def include_destination(file):
+    package, macro = file["name"].split("/")
+    return INC / identity(package) / (identity(macro) + ".inc")
+
+
+def installed_artifact(file):
+    key, size = file["sha256"], file["size"]
+    if file["kind"] == "inc":
+        with BytesIO() as output:
+            if checked_copy(include_destination(file), key, size, output):
+                return output.getvalue()
+        return None
+
+    try:
+        archive, length = open_cache_entry(LIB)
+    except OSError:
+        return None
+    with archive:
+        # Only read the generated regular archive. A thin archive can refer
+        # to arbitrary paths outside this project.
+        if size > length - 8 or archive.read(8) != b"!<arch>\n":
+            return None
+        fd = archive.fileno()
+        with subprocess.Popen(["ar", "p", f"/proc/self/fd/{fd}", key + ".o"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=(fd,)) as member:
+            data = member.stdout.read(size + 1)
+            member.stdout.close()
+            if member.wait() == 0 and len(data) == size and digest(data) == key:
+                return data
+    return None
+
+
+def choose_transfers(lock, artifacts, *, restore=False):
+    missing = set()
+    for key, file in artifacts.items():
+        if cached(key, file["size"]):
+            continue
+        data = installed_artifact(file)
+        if data is None:
+            missing.add(key)
+        elif restore:
+            atomic(cache_path(key), data)
     sizes = {key: transfer(artifacts[key])["size"] for key in missing}
     candidates = list(lock.get("bundles", []))
     for _, field, _ in GROUP_BUNDLES:
@@ -2211,7 +2252,7 @@ def install(lock, full):
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
-    _, individual, bundles = choose_transfers(lock, artifacts)
+    _, individual, bundles = choose_transfers(lock, artifacts, restore=True)
     with ThreadPoolExecutor(max_workers=8) as pool:
         jobs = [pool.submit(fetch_bundle, bundle, artifacts) for bundle in bundles]
         jobs.extend(pool.submit(fetch, artifacts[key]) for key in sorted(individual))
@@ -2221,8 +2262,7 @@ def install(lock, full):
         if file["kind"] == "o":
             archive_inputs[file["sha256"]] = file
         elif file["kind"] == "inc":
-            package, macro = file["name"].split("/")
-            includes[INC / identity(package) / (identity(macro) + ".inc")] = file
+            includes[include_destination(file)] = file
         else:
             raise Error(f"unsupported artifact kind {file['kind']}")
     STATE.mkdir(exist_ok=True)

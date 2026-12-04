@@ -397,8 +397,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-cache-integrity-") as directory:
         real_transfers = reuse["choose_transfers"]
         cache = reuse["cache_path"](new["files"][0]["sha256"])
 
-        def damaged_after_check(lock, artifacts):
-            result = real_transfers(lock, artifacts)
+        def damaged_after_check(lock, artifacts, **options):
+            result = real_transfers(lock, artifacts, **options)
             assert result[0] == set(), result
             cache.write_bytes(b".equ VALUE, 9\n")
             return result
