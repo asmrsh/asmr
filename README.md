@@ -439,6 +439,8 @@ project headers it already includes, including nested headers.
 Add `--api-check` to compare the generated `asmr api` output before and
 after a proposed rewrite. A mismatch blocks `--apply` before any edits
 are written. Set `ASMR_API` to use a specific ASMR executable.
+`asmr api --max-source-bytes` reports the per-file source limit. An oversized
+file is reported as an error before any contracts are extracted from it.
 Add `--args` to group sequential copies of SysV integer argument registers.
 This needs a `gas-macro` build with `gas_save_args` support and the corresponding
 macro in the project dependencies.

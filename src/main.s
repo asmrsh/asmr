@@ -61,6 +61,7 @@ str_help:
     .ascii "  tree [--deps|--api]         Print dependency tree & live API register-contract map\n"
     .ascii "  dup [--min N] [--verbose] [dir...] Group duplicate blocks (verbose lists every match)\n"
     .ascii "  api [dir...]                Generate .inc interface header with register contracts\n"
+    .ascii "  api --max-source-bytes      Print the API scanner's per-file byte limit\n"
     .ascii "  docs [-o DIR]               Generate a static reference from assembly source\n"
     .ascii "  lint                        Check symbol namespace prefix rules\n"
     .ascii "  yank [<pkg>@]<ver> [--undo] Yank (or unyank) a published version in asmr-index\n"

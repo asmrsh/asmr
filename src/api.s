@@ -14,7 +14,8 @@
 .include "include/asmr_ops.inc"
 
 .equ API_MAX_SYMS,      512
-.equ API_FILE_BUF_CAP,  262144
+.equ API_SOURCE_LIMIT,  4 * 1024 * 1024
+.equ API_FILE_BUF_CAP,  API_SOURCE_LIMIT + 2
 
 # Register bit indices (0..15):
 # 0=rax 1=rcx 2=rdx 3=rbx 4=rsp 5=rbp 6=rsi 7=rdi
@@ -33,6 +34,9 @@ api_str_skip_asmr: .asciz ".asmr"
 api_str_skip_ag:   .asciz ".agents"
 api_str_skip_tgt:  .asciz "target"
 api_str_skip_api:  .asciz "api.inc"
+api_str_limit_flag: .asciz "--max-source-bytes"
+api_err_source:    .asciz "asmr api: cannot open source: "
+api_err_limit:     .asciz "asmr api: source exceeds byte limit: "
 api_str_ext_s:     .asciz ".s"
 api_str_ext_inc:   .asciz ".inc"
 
@@ -114,6 +118,7 @@ api_save_arg_names:
 api_clob_order:    .byte 0, 1, 2, 6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15
 
 .section .bss
+api_scan_failed:   .space 8
 api_line_prefix:   .space 8
 api_in_text:       .space 8
 api_macro_depth:   .space 8
@@ -969,9 +974,13 @@ api_scan_file:
     jnz   .Lasf_ret
 
     movq  %r15, %rdi
-    read_file_into api_file_buf, API_FILE_BUF_CAP - 1
+    # std_read_file reserves the trailing NUL. Read one extra byte to detect overflow.
+    read_file_into api_file_buf, API_FILE_BUF_CAP
     testq %rax, %rax
-    jle   .Lasf_ret
+    js    .Lasf_open_error
+    je    .Lasf_ret
+    cmpq  $API_SOURCE_LIMIT, %rax
+    ja    .Lasf_limit_error
 
     movq  $1, api_in_text(%rip)
     movq  $0, api_macro_depth(%rip)
@@ -1210,6 +1219,19 @@ api_scan_file:
 
 .Lasf_eof:
     call  api_flush_func
+    jmp   .Lasf_ret
+
+.Lasf_open_error:
+    leaq  api_err_source(%rip), %rdi
+    jmp   .Lasf_error
+.Lasf_limit_error:
+    leaq  api_err_limit(%rip), %rdi
+.Lasf_error:
+    call  std_eprint
+    movq  %r15, %rdi
+    call  std_eprint
+    gas_call_addr api_str_nl, std_eprint
+    movq  $1, api_scan_failed(%rip)
 
 .Lasf_ret:
     gas_pop r15, r14, r13, r12, rbx
@@ -1222,6 +1244,21 @@ api_scan_file:
 asmr_cmd_api:
     gas_push r12, r13
 
+    cmpq  $3, asmr_g_argc(%rip)
+    jne   .Laca_scan
+    movq  asmr_g_argv(%rip), %rax
+    movq  16(%rax), %rdi
+    test_str api_str_limit_flag
+    jz    .Laca_scan
+    movq  $API_SOURCE_LIMIT, %rdi
+    leaq  api_tok_buf(%rip), %rsi
+    call  mem_u64_to_dec
+    print_str api_tok_buf, api_str_nl
+    xorl  %eax, %eax
+    jmp   .Laca_ret
+
+.Laca_scan:
+    movq  $0, api_scan_failed(%rip)
     print_str api_hdr
 
     movq  $2, %r12
@@ -1246,7 +1283,8 @@ asmr_cmd_api:
 
 .Laca_end:
     print_str api_ftr
-    xorq  %rax, %rax
+    movq  api_scan_failed(%rip), %rax
+.Laca_ret:
     gas_pop r13, r12
     ret
 

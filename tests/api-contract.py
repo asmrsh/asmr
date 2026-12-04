@@ -192,6 +192,20 @@ sample_close_macro:
                      if "sample_close_raw " in line or "sample_close_macro " in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, rdi, r11 | ret: rax"] * 2, output
 
+    limit = int(subprocess.check_output([asmr, "api", "--max-source-bytes"], text=True))
+    assert limit > 256 * 1024
+    tail = b".text\n.globl sample_tail\nsample_tail:\n    movq %rdi, %rax\n    ret"
+    large = project / "large.s"
+    padding = limit - len(tail)
+    large.write_bytes(b"#" + b" " * (padding - 2) + b"\n" + tail)
+    output = subprocess.check_output([asmr, "api", large], text=True)
+    assert "sample_tail" in output and f"# {inferred}" in output, output
+    with large.open("ab") as append:
+        append.write(b"\n")
+    result = subprocess.run([asmr, "api", large], capture_output=True, text=True)
+    assert result.returncode == 1 and "source exceeds byte limit" in result.stderr, result
+    assert "sample_tail" not in result.stdout
+
     # A checkout build must use its own API extractor even when another asmr
     # appears first on PATH.
     tools = project / "bin"
