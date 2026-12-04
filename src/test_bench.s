@@ -225,9 +225,7 @@ tb_load_manifest:
     movb  $0, tb_pkg_name(%rip)
     movb  $0, tb_pkg_kind(%rip)
     leaq  tb_asmr_toml(%rip), %rdi
-    leaq  tb_toml_buf(%rip), %rsi
-    movq  $4096, %rdx
-    call  std_read_file
+    read_file_into tb_toml_buf, 4096
     testq %rax, %rax
     jle   .Ltlm_done
 

@@ -213,9 +213,7 @@ tr_print_dep_api_inc:
     gas_push rbx, r12, r13, r14
 
     movq  %rsi, %r13            # line_prefix
-    leaq  tr_api_buf(%rip), %rsi
-    movq  $TREE_API_CAP - 1, %rdx
-    call  std_read_file
+    read_file_into tr_api_buf, TREE_API_CAP - 1
     testq %rax, %rax
     jle   .Ltpd_none
 
@@ -292,9 +290,7 @@ tr_print_dep_api:
     # 1. Try ~/.cache/asmr/cas/<cksum>/extracted/api.inc (covers compiled .a libs too!)
     cmpb  $0, (%r13)
     je    .Ltpda_scan_inc
-    leaq  tr_path_buf(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    copy_cstr tr_path_buf, asmr_g_home(%rip)
     append_str tr_cas_mid
     append_cstr %r13
     append_str tr_cas_api
@@ -500,9 +496,7 @@ asmr_cmd_tree:
 .Lact_args_done:
     # Read asmr.toml
     leaq  tr_f_toml(%rip), %rdi
-    leaq  tr_toml_buf(%rip), %rsi
-    movq  $TREE_TOML_CAP - 1, %rdx
-    call  std_read_file
+    read_file_into tr_toml_buf, TREE_TOML_CAP - 1
     testq %rax, %rax
     jle   .Lact_no_toml
     leaq  tr_toml_buf(%rip), %rcx
@@ -510,9 +504,7 @@ asmr_cmd_tree:
 
     # Read optional asmr.lock
     leaq  tr_f_lock(%rip), %rdi
-    leaq  tr_lock_buf(%rip), %rsi
-    movq  $TREE_LOCK_CAP - 1, %rdx
-    call  std_read_file
+    read_file_into tr_lock_buf, TREE_LOCK_CAP - 1
     testq %rax, %rax
     jle   .Lact_meta
     leaq  tr_lock_buf(%rip), %rcx
@@ -543,14 +535,12 @@ asmr_cmd_tree:
     read_toml tr_toml_buf, tr_sec_pkg, tr_k_abi, tr_abi_buf, 32
 
     # Print header: <name> v<ver> [<kind> | prefix: <pfx> | entry: <entry> | <asm>/<abi>]
-    print_str tr_name_buf, tr_s_v, tr_ver_buf, tr_s_lb
-    print_str tr_kind_buf
+    print_str tr_name_buf, tr_s_v, tr_ver_buf, tr_s_lb, tr_kind_buf
     cmpb  $0, tr_pfx_buf(%rip)
     je    .Lact_h_ent
     print_str tr_s_pipe_pfx, tr_pfx_buf
 .Lact_h_ent:
-    print_str tr_s_pipe_ent, tr_entry_buf, tr_s_pipe, tr_asm_buf
-    print_str tr_s_slash, tr_abi_buf, tr_s_rb_nl
+    print_str tr_s_pipe_ent, tr_entry_buf, tr_s_pipe, tr_asm_buf, tr_s_slash, tr_abi_buf, tr_s_rb_nl
 
     # Print Dependencies section
     leaq  tr_hdr_deps(%rip), %rdi

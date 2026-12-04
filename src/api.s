@@ -764,9 +764,7 @@ api_scan_file:
     jnz   .Lasf_ret
 
     movq  %r15, %rdi
-    leaq  api_file_buf(%rip), %rsi
-    movq  $API_FILE_BUF_CAP - 1, %rdx
-    call  std_read_file
+    read_file_into api_file_buf, API_FILE_BUF_CAP - 1
     testq %rax, %rax
     jle   .Lasf_ret
 
@@ -872,9 +870,7 @@ api_scan_file:
     movq  $0, api_cur_wr(%rip)
     movq  $0, api_cur_saved(%rip)
     movq  $0, api_cur_has_insn(%rip)
-    leaq  api_cur_name(%rip), %rdi
-    movq  %r14, %rsi
-    call  std_strcpy
+    copy_cstr api_cur_name, %r14
 
     # An explicit contract belongs to the exported label on this line.
 .Lasf_decl_space:

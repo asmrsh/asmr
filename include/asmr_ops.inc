@@ -8,6 +8,13 @@
     call  \copy
 .endm
 
+# Copy a NUL-terminated string from an operand into a static buffer.
+.macro copy_cstr dst, src
+    leaq  \dst(%rip), %rdi
+    movq  \src, %rsi
+    call  std_strcpy
+.endm
+
 # Append static strings in order at the cursor in %rax.
 .macro append_str sources:vararg
     .irp src, \sources
@@ -111,6 +118,21 @@
     leaq  \out(%rip), %rcx
     movq  $\capacity, %r8
     call  toml_get
+.endm
+
+# Read a string from the JSON span in %rdi/%rsi into the given buffer.
+.macro read_json_str key, out, capacity
+    leaq  \key(%rip), %rdx
+    leaq  \out(%rip), %rcx
+    movq  $\capacity, %r8
+    call  json_get_str
+.endm
+
+# Read the path in %rdi into a static buffer with NUL space included.
+.macro read_file_into out, capacity:vararg
+    leaq  \out(%rip), %rsi
+    movq  $\capacity, %rdx
+    call  std_read_file
 .endm
 
 # Run a tool with argv at %rsp and ASMR's inherited environment.

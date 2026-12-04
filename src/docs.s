@@ -77,7 +77,6 @@ asmr_reuse_after_sync:
     movq  $STD_SYS_EXECVE, %rax
     syscall
     movq  %rbp, %rsp
-    leaq  docs_exec_error(%rip), %rdi
-    call  clasm_print_err
+    print_error docs_exec_error
     popq  %rbp
     ret

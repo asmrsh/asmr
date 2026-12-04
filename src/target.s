@@ -178,18 +178,10 @@ tgt_set_names:
     movq  %rdx, %r14
     movq  %rcx, %r15
 
-    leaq  asmr_target_arch(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
-    leaq  asmr_target_os(%rip), %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
-    leaq  asmr_target_triple(%rip), %rdi
-    movq  %r14, %rsi
-    call  std_strcpy
-    leaq  asmr_target_clang_triple(%rip), %rdi
-    movq  %r15, %rsi
-    call  std_strcpy
+    copy_cstr asmr_target_arch, %r12
+    copy_cstr asmr_target_os, %r13
+    copy_cstr asmr_target_triple, %r14
+    copy_cstr asmr_target_clang_triple, %r15
 
     gas_pop r15, r14, r13, r12
     ret

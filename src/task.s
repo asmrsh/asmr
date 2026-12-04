@@ -98,9 +98,7 @@ tsk_exec:
     print_str tsk_nl
 
     # Copy cmd into tsk_sh_buf
-    leaq  tsk_sh_buf(%rip), %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
+    copy_cstr tsk_sh_buf, %r13
     movq  %rax, %r15           # end of copied cmd
 
     # If extra args exist and cmd doesn't reference $@/$*/$1, append ` "$@"`
@@ -157,9 +155,7 @@ asmr_cmd_task:
     gas_push r12, r13, r14
 
     leaq  tsk_fn_toml(%rip), %rdi
-    leaq  tsk_toml_buf(%rip), %rsi
-    movq  $32767, %rdx
-    call  std_read_file
+    read_file_into tsk_toml_buf, 32767
     testq %rax, %rax
     jle   .Ltsk_no_toml
     leaq  tsk_toml_buf(%rip), %rcx
@@ -227,9 +223,7 @@ asmr_try_run_task:
     movq  %rdi, %r12
 
     leaq  tsk_fn_toml(%rip), %rdi
-    leaq  tsk_toml_buf(%rip), %rsi
-    movq  $32767, %rdx
-    call  std_read_file
+    read_file_into tsk_toml_buf, 32767
     testq %rax, %rax
     jle   .Ltrt_none
     leaq  tsk_toml_buf(%rip), %rcx

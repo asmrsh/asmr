@@ -684,9 +684,7 @@ sv_collect_locked_deps:
     copy_str sv_src_f, asmr_pkg_extdir
     append_str sv_archive_meta
     leaq  sv_src_f(%rip), %rdi
-    leaq  sv_dep_manifest(%rip), %rsi
-    movq  $65535, %rdx
-    call  std_read_file
+    read_file_into sv_dep_manifest, 65535
     testq %rax, %rax
     jle   .Llocked_ok
     load_arg_ptrs sv_dep_manifest, sv_sec_release, sv_record_dep
@@ -738,8 +736,7 @@ sv_resolve_from_index:
     leaq  sv_url_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  mem_strcpy
-    append_mem sv_slash
-    append_mem sv_shard_buf
+    append_mem sv_slash, sv_shard_buf
 
     leaq  sv_url_buf(%rip), %rdi
     call  asmr_http_get
@@ -775,10 +772,7 @@ sv_resolve_from_index:
     # Extract "vers"
     movq  %rbx, %rdi
     movq  %r15, %rsi
-    leaq  sv_j_vers(%rip), %rdx
-    leaq  sv_tmp_vers(%rip), %rcx
-    movq  $64, %r8
-    call  json_get_str
+    read_json_str sv_j_vers, sv_tmp_vers, 64
     testl %eax, %eax
     jz    .Lsri_line
 
@@ -1298,17 +1292,13 @@ asmr_resolve_and_sync:
 
     # 1. Read asmr.toml
     leaq  sv_fn_manifest(%rip), %rdi
-    leaq  sv_toml_buf(%rip), %rsi
-    movq  $65535, %rdx
-    call  std_read_file
+    read_file_into sv_toml_buf, 65535
     testq %rax, %rax
     jl    .Lras_nomanifest
 
     # 2. Read existing asmr.lock if present
     leaq  sv_fn_lock(%rip), %rdi
-    leaq  sv_lock_buf(%rip), %rsi
-    movq  $65535, %rdx
-    call  std_read_file
+    read_file_into sv_lock_buf, 65535
     testq %rax, %rax
     jle   .Lras_no_lock
     movq  $1, sv_has_lock(%rip)
@@ -1434,24 +1424,21 @@ asmr_resolve_and_sync:
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_rbrack_nl
-    append_mem sv_eq_vers
+    append_mem sv_rbrack_nl, sv_eq_vers
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_q_nl
-    append_mem sv_eq_dl
+    append_mem sv_q_nl, sv_eq_dl
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_q_nl
-    append_mem sv_eq_cksum
+    append_mem sv_q_nl, sv_eq_cksum
     movq  %rax, %rdi
     imulq $80, %rbx, %rax
     leaq  sv_pkg_cksum(%rip), %rsi

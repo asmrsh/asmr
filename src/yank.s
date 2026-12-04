@@ -202,18 +202,14 @@ asmr_cmd_yank:
 .Lyk_from_toml:
     # Read package.name from ./asmr.toml
     leaq  yk_fn_toml(%rip), %rdi
-    leaq  yk_toml_buf(%rip), %rsi
-    movq  $16383, %rdx
-    call  std_read_file
+    read_file_into yk_toml_buf, 16383
     testq %rax, %rax
     jle   .Lyk_err_toml
     read_toml yk_toml_buf, yk_sec_pkg, yk_key_name, yk_pkg, 128
     testl %eax, %eax
     jz    .Lyk_err_toml
 
-    leaq  yk_ver(%rip), %rdi
-    movq  %rbx, %rsi
-    call  std_strcpy
+    copy_cstr yk_ver, %rbx
 
 .Lyk_fetch:
     # Build shard path and URL: <asmr_g_index>/<shard>
@@ -221,9 +217,7 @@ asmr_cmd_yank:
     leaq  yk_shard(%rip), %rsi
     call  asmr_shard_path
 
-    leaq  yk_url(%rip), %rdi
-    movq  asmr_g_index(%rip), %rsi
-    call  std_strcpy
+    copy_cstr yk_url, asmr_g_index(%rip)
     append_str yk_slash, yk_shard
 
     leaq  yk_url(%rip), %rdi

@@ -253,9 +253,7 @@ dup_ingest_file:
 
     # Read file into dup_file_buf
     movq  %r13, %rdi
-    leaq  dup_file_buf(%rip), %rsi
-    movq  $DUP_FILE_BUF_CAP - 1, %rdx
-    call  std_read_file
+    read_file_into dup_file_buf, DUP_FILE_BUF_CAP - 1
     testq %rax, %rax
     jle   .Ldif_ret
 

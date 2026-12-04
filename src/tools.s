@@ -264,9 +264,7 @@ tls_write_installed_ver:
     movq  %rdi, %r12
     movq  %rsi, %r13
     # Ensure ~/.local/share/asmr/installed exists
-    leaq  tls_meta_buf(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    copy_cstr tls_meta_buf, asmr_g_home(%rip)
     append_str tls_meta_sub
     leaq  tls_meta_buf(%rip), %rdi
     call  std_mkdir_p
@@ -275,9 +273,7 @@ tls_write_installed_ver:
     movq  %r12, %rsi
     call  tls_meta_path
 
-    leaq  tls_msg_buf(%rip), %rdi
-    movq  %r13, %rsi
-    call  std_strcpy
+    copy_cstr tls_msg_buf, %r13
     append_str tls_nl
     leaq  tls_msg_buf(%rip), %rdi
     call  std_strlen
@@ -343,9 +339,7 @@ tls_install_binary:
     movq  %rsi, %r13
 
     # Ensure ~/.local/bin exists
-    leaq  tls_dst_path(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    copy_cstr tls_dst_path, asmr_g_home(%rip)
     append_str tls_local_bin
     leaq  tls_dst_path(%rip), %rdi
     call  std_mkdir_p
@@ -474,8 +468,7 @@ asmr_cmd_install:
 
     # Print "Installed <tool> v<vers> -> <dst>"
     copy_str tls_msg_buf, tls_inst_ok1
-    append_str tls_pkg_buf, tls_inst_ok2, asmr_pkg_vers, tls_inst_ok3
-    append_str tls_dst_path
+    append_str tls_pkg_buf, tls_inst_ok2, asmr_pkg_vers, tls_inst_ok3, tls_dst_path
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -535,8 +528,7 @@ tls_update_self:
     testq %r12, %r12
     jz    .Lus_do
     copy_str tls_msg_buf, tls_pkg_asmr
-    append_str tls_upd_avail1, asmr_version_str, tls_upd_arrow, asmr_pkg_vers
-    append_str tls_rparen
+    append_str tls_upd_avail1, asmr_version_str, tls_upd_arrow, asmr_pkg_vers, tls_rparen
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorl  %eax, %eax
@@ -661,9 +653,7 @@ tls_update_tool:
     xorl  %eax, %eax
     jmp   .Lut_ret
 .Lut_print_current:
-    leaq  tls_msg_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr tls_msg_buf, %r12
     append_str tls_upd_cur1, asmr_pkg_vers, tls_upd_cur2
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
@@ -674,9 +664,7 @@ tls_update_tool:
     testq %r14, %r14
     jz    .Lut_do
     # --check mode
-    leaq  tls_msg_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr tls_msg_buf, %r12
     append_str tls_upd_avail1
     cmpb  $0, tls_cur_ver(%rip)
     je    .Lut_chk_nocur
@@ -799,9 +787,7 @@ tls_discover_installed_tools:
     movq  $0, tls_list_cnt(%rip)
 
     # Pass 1: iterate ~/.local/share/asmr/installed
-    leaq  tls_meta_buf(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    copy_cstr tls_meta_buf, asmr_g_home(%rip)
     append_str tls_meta_sub
 
     movq  $STD_SYS_OPEN, %rax
@@ -836,9 +822,7 @@ tls_discover_installed_tools:
 
     # Pass 2: fetch <index>/search.json to also discover pre-existing bin tools in ~/.local/bin
 .Ldit_search:
-    leaq  tls_tmp_path(%rip), %rdi
-    movq  asmr_g_index(%rip), %rsi
-    call  std_strcpy
+    copy_cstr tls_tmp_path, asmr_g_index(%rip)
     append_str tls_search_path
 
     leaq  tls_tmp_path(%rip), %rdi
@@ -869,10 +853,7 @@ tls_discover_installed_tools:
     movb  $0, tls_j_kind_buf(%rip)
     movq  %r13, %rdi
     movq  %rbx, %rsi
-    leaq  tls_j_kind(%rip), %rdx
-    leaq  tls_j_kind_buf(%rip), %rcx
-    movq  $32, %r8
-    call  json_get_str
+    read_json_str tls_j_kind, tls_j_kind_buf, 32
     testl %eax, %eax
     jz    .Ldit_adv
 
@@ -883,10 +864,7 @@ tls_discover_installed_tools:
     movb  $0, tls_j_name_buf(%rip)
     movq  %r13, %rdi
     movq  %rbx, %rsi
-    leaq  tls_j_name(%rip), %rdx
-    leaq  tls_j_name_buf(%rip), %rcx
-    movq  $64, %r8
-    call  json_get_str
+    read_json_str tls_j_name, tls_j_name_buf, 64
     testl %eax, %eax
     jz    .Ldit_adv
 

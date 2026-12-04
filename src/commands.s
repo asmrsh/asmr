@@ -309,9 +309,7 @@ asmr_cmd_init:
     leaq  val_lib(%rip), %r13
 2:
     # mkdir <name>/src and <name>/include/<name>
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, %r12
     append_str str_slash2, str_src_dir
     leaq  cmd_path_buf(%rip), %rdi
     call  std_mkdir_p
@@ -323,9 +321,7 @@ asmr_cmd_init:
     append_cstr %r13
     append_str str_toml_p3
 
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, %r12
     append_str str_slash2, fn_manifest
 
     leaq  cmd_msg_buf(%rip), %rdi
@@ -336,9 +332,7 @@ asmr_cmd_init:
     call  std_write_file
 
     # Write <name>/src/main.s
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, %r12
     append_str str_main_s_path
 
     leaq  str_main_s_body(%rip), %rdi
@@ -349,9 +343,7 @@ asmr_cmd_init:
     call  std_write_file
 
     # Write <name>/.gitignore
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, %r12
     append_str str_gitignore_p
 
     leaq  str_gitignore_b(%rip), %rdi
@@ -362,16 +354,12 @@ asmr_cmd_init:
     call  std_write_file
 
     # Create <name>/.github/workflows and write ci.yml
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, %r12
     append_str str_wf_dir_p
     leaq  cmd_path_buf(%rip), %rdi
     call  std_mkdir_p
 
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, %r12
     append_str str_wf_ci_p
 
     movq  %r13, %rdi
@@ -437,9 +425,7 @@ asmr_cmd_search:
     movq  16(%rax), %r12
 1:
     # url = <index>/search.json
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  asmr_g_index(%rip), %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, asmr_g_index(%rip)
     append_str str_search_path
 
     leaq  cmd_path_buf(%rip), %rdi
@@ -471,10 +457,7 @@ asmr_cmd_search:
 
     # Extract name, latest, desc
     movq  %r13, %rdi
-    leaq  str_j_name(%rip), %rdx
-    leaq  cmd_j_name(%rip), %rcx
-    movq  $128, %r8
-    call  json_get_str
+    read_json_str str_j_name, cmd_j_name, 128
     testl %eax, %eax
     jz    .Lsearch_adv
 
@@ -482,10 +465,7 @@ asmr_cmd_search:
     subq  %r13, %rsi
     incq  %rsi
     movq  %r13, %rdi
-    leaq  str_j_latest(%rip), %rdx
-    leaq  cmd_j_vers(%rip), %rcx
-    movq  $64, %r8
-    call  json_get_str
+    read_json_str str_j_latest, cmd_j_vers, 64
     testl %eax, %eax
     jz    .Lsearch_adv
 
@@ -494,10 +474,7 @@ asmr_cmd_search:
     subq  %r13, %rsi
     incq  %rsi
     movq  %r13, %rdi
-    leaq  str_j_desc(%rip), %rdx
-    leaq  cmd_j_desc(%rip), %rcx
-    movq  $512, %r8
-    call  json_get_str
+    read_json_str str_j_desc, cmd_j_desc, 512
 
     # Filter by query (case-insensitive on name or desc)
     leaq  cmd_j_name(%rip), %rdi
@@ -512,8 +489,7 @@ asmr_cmd_search:
     jz    .Lsearch_adv
 
 .Lsearch_print:
-    print_str cmd_j_name, str_space, cmd_j_vers, str_two_sp
-    print_str cmd_j_desc, str_nl2
+    print_str cmd_j_name, str_space, cmd_j_vers, str_two_sp, cmd_j_desc, str_nl2
 
 .Lsearch_adv:
     movq  %r15, %r13
@@ -608,9 +584,7 @@ asmr_cmd_add:
     jnz   .Ladd_is_bin
 
     # Determine version constraint string -> cmd_msg_buf = "<pkg> = \"^<ver>\"\n"
-    leaq  cmd_msg_buf(%rip), %rdi
-    movq  %r12, %rsi
-    call  std_strcpy
+    copy_cstr cmd_msg_buf, %r12
     movq  %rax, %rdi
     cmpb  $0, cmd_add_ver(%rip)
     je    .Ladd_use_latest
@@ -637,9 +611,7 @@ asmr_cmd_add:
 
     # Read asmr.toml and replace existing `<pkg> = ...` line if present, else append
     leaq  fn_manifest(%rip), %rdi
-    leaq  cmd_toml_buf(%rip), %rsi
-    movq  $65535, %rdx
-    call  std_read_file
+    read_file_into cmd_toml_buf, 65535
     testq %rax, %rax
     jl    .Ladd_append_raw
 
@@ -847,9 +819,7 @@ asmr_cmd_build:
     subq  $176, %rsp
 
     leaq  fn_manifest(%rip), %rdi
-    leaq  cmd_toml_buf(%rip), %rsi
-    movq  $65535, %rdx
-    call  std_read_file
+    read_file_into cmd_toml_buf, 65535
     testq %rax, %rax
     jl    .Lbld_nomanifest
 
@@ -1017,8 +987,7 @@ asmr_cmd_build:
 .Lbld_as_inc:
     argv_append %rsp, %r8, arg_I, asmr_target_inc_t, arg_I, asmr_target_inc_a
     argv_append %rsp, %r8, arg_I, str_inc_dir, arg_I, asmr_target_dep_inc_t
-    argv_append %rsp, %r8, arg_I, asmr_target_dep_inc_a, arg_I, str_asmr_inc
-    argv_append %rsp, %r8, cmd_path_buf, arg_o
+    argv_append %rsp, %r8, arg_I, asmr_target_dep_inc_a, arg_I, str_asmr_inc, cmd_path_buf, arg_o
     movq  %rcx, (%rsp,%r8,8)
     incq  %r8
     movq  $0, (%rsp,%r8,8)
@@ -1542,9 +1511,7 @@ asmr_cmd_x:
 .globl asmr_cmd_lint
 asmr_cmd_lint:
     leaq  fn_manifest(%rip), %rdi
-    leaq  cmd_toml_buf(%rip), %rsi
-    movq  $65536, %rdx
-    call  std_read_file
+    read_file_into cmd_toml_buf, 65536
     testq %rax, %rax
     jl    1f
     leaq  str_lint_ok(%rip), %rdi
@@ -1588,9 +1555,7 @@ asmr_cmd_doctor:
     call  asmr_target_doctor
 
     # Probe live registry config.json.
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  asmr_g_index(%rip), %rsi
-    call  std_strcpy
+    copy_cstr cmd_path_buf, asmr_g_index(%rip)
     append_str str_cfg_path
     leaq  cmd_path_buf(%rip), %rdi
     call  asmr_http_get
@@ -1636,10 +1601,7 @@ asmr_cmd_self_test:
     call  std_strlen
     movq  %rax, %rsi
     leaq  st_json(%rip), %rdi
-    leaq  st_jvers(%rip), %rdx
-    leaq  cmd_j_vers(%rip), %rcx
-    movq  $64, %r8
-    call  json_get_str
+    read_json_str st_jvers, cmd_j_vers, 64
     testl %eax, %eax
     jz    .Lst_fail
     leaq  cmd_j_vers(%rip), %rdi

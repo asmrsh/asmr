@@ -419,9 +419,7 @@ asmr_fetch_version_meta:
     call  asmr_shard_path
 
     # url = <index>/<shard>
-    leaq  reg_url_buf(%rip), %rdi
-    movq  asmr_g_index(%rip), %rsi
-    call  std_strcpy
+    copy_cstr reg_url_buf, asmr_g_index(%rip)
     append_str str_slash, reg_shard_buf
 
     leaq  reg_url_buf(%rip), %rdi
@@ -488,10 +486,7 @@ asmr_fetch_version_meta:
 .Lfvm_match_exact:
     movq  %rbx, %rdi
     movq  %r15, %rsi
-    leaq  str_j_vers(%rip), %rdx
-    leaq  reg_tmp_vers(%rip), %rcx
-    movq  $64, %r8
-    call  json_get_str
+    read_json_str str_j_vers, reg_tmp_vers, 64
     testl %eax, %eax
     jz    .Lfvm_line
     leaq  reg_tmp_vers(%rip), %rdi
@@ -516,19 +511,13 @@ asmr_fetch_version_meta:
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
-    leaq  str_j_vers(%rip), %rdx
-    leaq  asmr_pkg_vers(%rip), %rcx
-    movq  $64, %r8
-    call  json_get_str
+    read_json_str str_j_vers, asmr_pkg_vers, 64
     testl %eax, %eax
     jz    .Lmeta_fail
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
-    leaq  str_j_dl(%rip), %rdx
-    leaq  asmr_pkg_dl(%rip), %rcx
-    movq  $512, %r8
-    call  json_get_str
+    read_json_str str_j_dl, asmr_pkg_dl, 512
     testl %eax, %eax
     jz    .Lmeta_fail
 
@@ -541,27 +530,18 @@ asmr_fetch_version_meta:
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
-    leaq  str_j_cksum(%rip), %rdx
-    leaq  asmr_pkg_cksum(%rip), %rcx
-    movq  $80, %r8
-    call  json_get_str
+    read_json_str str_j_cksum, asmr_pkg_cksum, 80
     testl %eax, %eax
     jz    .Lmeta_fail
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
-    leaq  str_j_asm(%rip), %rdx
-    leaq  asmr_pkg_asm(%rip), %rcx
-    movq  $32, %r8
-    call  json_get_str
+    read_json_str str_j_asm, asmr_pkg_asm, 32
 
     movb  $0, asmr_pkg_kind(%rip)
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
-    leaq  str_j_kind(%rip), %rdx
-    leaq  asmr_pkg_kind(%rip), %rcx
-    movq  $16, %r8
-    call  json_get_str
+    read_json_str str_j_kind, asmr_pkg_kind, 16
 
     movl  $1, %eax
     jmp   .Lmeta_ret
@@ -581,7 +561,7 @@ asmr_fetch_latest_meta:
 
 # Compute the verified CAS path without touching the network or cache.
 .globl asmr_cas_path
-asmr_cas_path:
+asmr_cas_path: # asmr-api: in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax
     leaq  asmr_pkg_cksum(%rip), %rsi
     xorl  %ecx, %ecx
 .Lcas_hex_digit:
@@ -599,9 +579,7 @@ asmr_cas_path:
     cmpb  $0, (%rsi,%rcx,1)
     jne   .Lcas_invalid_digest
 
-    leaq  reg_cas_dir(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    copy_cstr reg_cas_dir, asmr_g_home(%rip)
     append_str str_cache_cas, asmr_pkg_cksum
     copy_str asmr_pkg_extdir, reg_cas_dir
     append_str str_extracted
