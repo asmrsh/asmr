@@ -184,6 +184,24 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             info = subprocess.check_output([asmr, "reuse", "api", f"p::{symbol}@^1"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
             assert Handler.requests == [history(f"p::{symbol}", "1"), metadata_path], Handler.requests
+            Handler.requests.clear()
+            result = subprocess.check_output(
+                [asmr, "reuse", "api", "--brief", f"p::{symbol}@^1", f"p::{symbol}@^1"],
+                cwd=root, env=env,
+            )
+            brief = {"export": f"p::{symbol}", "kind": "alias", "version": "1.0.0"}
+            assert json.loads(result) == [brief, brief] and result.count(b"\n") == 1
+            assert Handler.requests == [history(f"p::{symbol}", "1"), metadata_path], Handler.requests
+
+            Handler.requests.clear()
+            result = subprocess.check_output(
+                [asmr, "reuse", "search", "--brief", "--package", "p", "--page", "2"],
+                cwd=root, env=env,
+            )
+            assert json.loads(result) == page and result.count(b"\n") == 1
+            key = hashlib.sha256(b"p::").hexdigest()
+            assert Handler.requests == [f"/reuse/v1/search/{key[:2]}/{key}/2.json"], Handler.requests
+
             assert (root / qualified_path[1:]).stat().st_size < 128
             for verb in ("api", "plan"):
                 Handler.requests.clear()

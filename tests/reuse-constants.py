@@ -17,7 +17,10 @@ with tempfile.TemporaryDirectory() as temporary:
     include.mkdir(parents=True)
     (package / "asmr.toml").write_text(
         '[package]\nname="demo"\nversion="1.0.0"\n'
-        '[reuse]\nconstant_prefixes=["DEMO_"]\n'
+        '[reuse]\nconstant_prefixes=["DEMO_"]\n[reuse.aliases]\ndemo_alias="demo_func"\n'
+    )
+    (package / "api.inc").write_text(
+        ".extern demo_func # in: rdi | clobber: rax | ret: rax\n"
     )
     (include / "values.inc").write_text("""# Demo constants
 
@@ -47,12 +50,13 @@ DEMO_LABEL:
 .equ DEMO_FD, -1
 .globl demo_func
 demo_func:
+    movq %rdi, %rax
     ret
 """)
     subprocess.run([sys.executable, "-B", publisher, "--out", root, package], check=True)
     index = root / "index"
     names = {shard.stem for shard in (index / "reuse/v1/symbols").glob("*/*.json")}
-    assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT", "demo_load_fd", "demo_read_constant", "demo_func"}, names
+    assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT", "demo_load_fd", "demo_read_constant", "demo_func", "demo_alias"}, names
     project = root / "consumer"
     project.mkdir()
     (project / "asmr.toml").write_text('[package]\nname="consumer"\nversion="1.0.0"\n')
@@ -64,6 +68,24 @@ demo_func:
     for name, value in {"DEMO_FD": -100, "DEMO_ZERO": 0, "DEMO_HIGH_BIT": -(1 << 63)}.items():
         api = json.loads(reuse("api", f"demo::{name}"))
         assert api["kind"] == "constant" and api["value"] == str(value), api
+    terms = ["demo::DEMO_FD", "demo::demo_load_fd", "demo::demo_func", "demo::demo_alias"]
+    full = json.loads(reuse("api", *terms))
+    assert full == [json.loads(reuse("api", term)) for term in terms]
+    text = reuse("api", "--brief", *terms)
+    assert text.count("\n") == 1
+    brief = json.loads(text)
+    assert [item["export"] for item in brief] == terms
+    assert brief[0] == {
+        "export": "demo::DEMO_FD", "version": "1.0.0", "kind": "constant", "value": "-100",
+        "includes": ["asmr-reuse/demo/DEMO_FD.inc"], "download_bytes": full[0]["files"][0]["size"],
+    }
+    assert brief[1]["signature"] == "demo_load_fd"
+    assert brief[1]["requires"] == [["demo::demo_read_constant", ""]]
+    assert brief[2]["declared_contract"] == "in: rdi | clobber: rax | ret: rax"
+    assert brief[3]["requires"] == [["demo::demo_func", ""]]
+    assert all("files" not in record for record in brief)
+    assert not (project / "asmr.reuse.lock").exists()
+
     reuse("add", "demo::DEMO_FD")
     reuse("sync")
     selected = list((project / ".asmr/include/asmr-reuse/demo").glob("*.inc"))

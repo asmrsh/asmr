@@ -204,6 +204,14 @@ with tempfile.TemporaryDirectory() as directory:
             assert json.loads(lock.read_bytes()) == planned
             assert run("sync").returncode == 0 and not SparseRegistry.requests
 
+            lookup = run("api", "--locked", "--brief", "main::api", "child::api")
+            assert lookup.returncode == 0 and not SparseRegistry.requests, lookup
+            assert [item["version"] for item in json.loads(lookup.stdout)] == ["1.0.0", "1.0.0"]
+            lookup = run("api", "--locked", "main::api@=2.0.0")
+            assert lookup.returncode and "locked at 1.0.0" in lookup.stderr and not SparseRegistry.requests
+            lookup = run("api", "--locked", "imposter::api")
+            assert lookup.returncode and "no API record" in lookup.stderr and not SparseRegistry.requests
+
             approve(False)
             result = run("sync")
             assert result.returncode and "sparse metadata is not approved: child::api" in result.stderr

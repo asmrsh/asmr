@@ -409,17 +409,25 @@ class Index:
                 raise Error("unsupported API search kind index schema")
             return {"results": [], "next_page": None}
 
-    def api(self, spec):
+    def api(self, spec, lock=None):
         entry, rule = parse_spec(spec)
         package, symbol = entry.split("::")
-        chosen = next(self.candidates(package, symbol, rule, None), None)
-        if chosen is None:
-            raise Error(f"no published API for {spec}")
-        selected, pointer = chosen
+        if lock is None:
+            chosen = next(self.candidates(package, symbol, rule, None), None)
+            if chosen is None:
+                raise Error(f"no published API for {spec}")
+            selected, pointer = chosen
+        else:
+            selected = lock["versions"].get(package)
+            pointer = lock.get("records", {}).get(entry)
+            if pointer is None or selected is None:
+                raise Error(f"{entry} has no API record in asmr.reuse.lock")
+            if not allows(selected, rule):
+                raise Error(f"{entry} is locked at {selected}, which does not satisfy {rule}")
         record = self.object(package, selected, pointer)
         files = record["files"]
         kind = ("macro" if files[0]["kind"] == "inc" else "object") if files else "alias"
-        return {"export": entry, "version": selected, "kind": kind, **record}
+        return record | {"export": entry, "version": selected, "kind": record.get("kind", kind)}
 
     def object(self, package, selected, key):
         cache_key = (package, selected, key)
@@ -625,6 +633,22 @@ def api_contract(record):
         targets = tuple(sorted(entry for entry, _ in record["requires"]))
         return kind, "targets", targets
     return kind, "contract", None
+
+
+def api_brief(record):
+    summary = {field: record[field] for field in ("export", "version", "kind")}
+    kind, field, value = api_contract(record)
+    if kind in ("function", "macro", "constant") and value is not None:
+        summary[field] = value
+    files = record["files"]
+    headers = [f"asmr-reuse/{file['name']}.inc" for file in files if file["kind"] == "inc"]
+    if headers:
+        summary["includes"] = headers
+    if record["requires"]:
+        summary["requires"] = record["requires"]
+    if files:
+        summary["download_bytes"] = sum(transfer(file)["size"] for file in files)
+    return summary
 
 
 def api_upgrade_changes(index, old, new):
@@ -1069,13 +1093,17 @@ def main():
     parser = argparse.ArgumentParser(prog="asmr reuse", description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("find").add_argument("symbol")
-    commands.add_parser("api").add_argument("export")
+    api = commands.add_parser("api")
+    api.add_argument("exports", nargs="+")
+    api.add_argument("--brief", action="store_true", help="show compact API contracts and direct dependencies")
+    api.add_argument("--locked", action="store_true", help="read exact API records from asmr.reuse.lock")
     search = commands.add_parser("search", help="find API names by start or underscore-separated word")
     search.add_argument("term", nargs="?")
     search.add_argument("--package", help="scope a search or list the package’s published exports")
     search.add_argument("--kind", choices=("alias", "constant", "data", "function", "macro"),
                         help="return only one type of API")
     search.add_argument("--page", type=int, default=1)
+    search.add_argument("--brief", action="store_true", help="print the result page as compact JSON")
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
         action.add_argument("exports", nargs="+")
@@ -1107,11 +1135,26 @@ def main():
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
         return
-    if opts.mode == "search":
-        print(json.dumps(Index().search(opts.term, opts.page, opts.package, opts.kind), indent=2))
-        return
-    if opts.mode == "api":
-        print(json.dumps(Index().api(opts.export), indent=2))
+    if opts.mode in ("search", "api"):
+        index = Index(prefer_locked=opts.mode == "api" and opts.locked)
+        if opts.mode == "search":
+            result = index.search(opts.term, opts.page, opts.package, opts.kind)
+        else:
+            lock = None
+            if opts.locked:
+                if not LOCK.is_file():
+                    raise Error("no asmr.reuse.lock in the current directory")
+                lock = json.loads(LOCK.read_bytes())
+                if lock.get("registry") != registry():
+                    raise Error("sparse lock belongs to a different ASMR registry")
+            records = [index.api(export, lock) for export in opts.exports]
+            if opts.brief:
+                records = [api_brief(record) for record in records]
+            result = records[0] if len(records) == 1 else records
+        if opts.brief:
+            sys.stdout.buffer.write(encode(result))
+        else:
+            print(json.dumps(result, indent=2))
         return
     if opts.mode == "scan":
         paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])

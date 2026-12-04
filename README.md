@@ -167,7 +167,20 @@ to read one page of macros. Combine `--kind` with `--package` to narrow the sear
 without fetching each result's API metadata.
 Both forms fetch one package-specific result page.
 `asmr reuse api` reads an export's requirements, object sizes and available
-GAS or register contracts. A lookup for the latest or an exact version reads
+GAS or register contracts. Pass several exports to inspect them in one command:
+
+```sh
+asmr reuse api --brief std::std_write_all linux::linux_syscall3
+```
+
+The brief view returns compact JSON with available contracts, include paths,
+and direct dependencies. `download_bytes` counts that export's own compressed
+or raw artifacts. Use `asmr reuse plan` for the full dependency closure and cache
+status. Use `asmr reuse api --locked --brief` to inspect versions already pinned
+by the project. If their verified metadata is cached, the lookup runs offline.
+`asmr reuse search --brief` prints the same result page in compact JSON.
+
+A lookup for the latest or an exact version reads
 a compact pointer and one API record. A caret range jumps to its version prefix.
 If resolving dependencies requires backtracking, ASMR reads older candidates in
 pages of at most 32 versions. Older indexes still work.
