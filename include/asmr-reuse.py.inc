@@ -999,10 +999,11 @@ def api_upgrade_changes(index, old, new):
                 elif previous_contract is None and api_implementation(old_record) != api_implementation(new_record):
                     changes.append(f"{label}: compatibility cannot be verified without the previous macro contract")
         else:
-            # Older releases may lack a declaration. Identical implementation bytes
-            # and requirements let those releases upgrade without guessing a contract.
-            if (old_value is not None or new_value is not None or old_kind != new_kind
-                    or api_implementation(old_record) != api_implementation(new_record)):
+            # A first function declaration describes the same implementation only
+            # when the code and its requirements are identical.
+            first_function_contract = old_kind == new_kind == "function" and old_value is None
+            if (old_value is not None or (new_value is not None and not first_function_contract)
+                    or old_kind != new_kind or api_implementation(old_record) != api_implementation(new_record)):
                 changes.append(f"{label}: compatibility cannot be verified from its published contract")
     return changes
 

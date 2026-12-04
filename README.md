@@ -195,6 +195,8 @@ constant values, and alias targets. A changed or unverifiable
 contract blocks the upgrade before the lock or installed files are changed.
 If a macro has no previous declared contract, automatic upgrading requires
 identical implementation hashes and requirements.
+A function can add its first register contract automatically when its
+implementation hashes and requirements are unchanged.
 Use `--allow-api-change` after reviewing those items. Exact pins stay exact.
 When the registry publishes package release heads, an upgrade also reports
 direct imports missing from a newer release within the requested version range.

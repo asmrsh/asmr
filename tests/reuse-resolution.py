@@ -143,6 +143,26 @@ with tempfile.TemporaryDirectory() as temp:
     cli("upgrade", "abi", "--to", "1.2.0", "--allow-api-change")
     assert "abi::invoke@=1.2.0" in json.loads(lock.read_bytes())["roots"]
 
+    # A compatibility wrapper can add its first API declaration without code churn.
+    publish("abi-doc", "bridge", "1.0.0", content="# same implementation\n", kind="function")
+    publish("abi-client", "run", "1.0.0", [("abi-doc::bridge", "^1")], **contract)
+    cli("add", "abi-client::run")
+    original = lock.read_bytes()
+    publish("abi-doc", "bridge", "1.1.0", content="# new implementation\n", **contract)
+    cli("upgrade", "abi-doc", error="compatibility cannot be verified")
+    assert lock.read_bytes() == original
+    publish("abi-helper", "read", "1.0.0", **contract)
+    publish("abi-doc", "bridge", "1.2.0", [("abi-helper::read", "=1.0.0")],
+            content="# same implementation\n", **contract)
+    cli("upgrade", "abi-doc", error="compatibility cannot be verified")
+    assert lock.read_bytes() == original
+    publish("abi-doc", "bridge", "1.3.0", content="# same implementation\n", **contract)
+    cli("upgrade", "abi-doc", "--dry-run")
+    assert lock.read_bytes() == original
+    cli("upgrade", "abi-doc")
+    assert json.loads(lock.read_bytes())["versions"]["abi-doc"] == "1.3.0"
+    cli("remove", "abi-client::run")
+
     macro = {"kind": "macro", "signature": "load target"}
     registers = "in: rdi | clobber: rax | ret: rax"
     publish("macro-api", "load", "1.0.0", content="# old\n", declared_contract=registers, **macro)
