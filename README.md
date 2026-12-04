@@ -271,6 +271,8 @@ costs in tokens. Add `--stack` to group register saves and restores if using ASF
 `gas-macro` build that supports verifying headers through each direct caller.
 Add `--strings` to group repeated labeled string declarations into GAS `.irp`
 lists with a compatible `gas-macro` build.
+Add `--tables` with a compatible `gas-macro` build to group `.quad` lists with a
+shared symbol prefix and optional fixed values into native GAS `.irp` lists.
 Add `--macro PACKAGE::MACRO` to use a linear macro already pinned in
 `asmr.reuse.lock`, such as `--macro linux::linux_syscall3`. This flag needs a
 `gas-macro` build with support for locked templates.
