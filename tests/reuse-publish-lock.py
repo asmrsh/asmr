@@ -113,10 +113,17 @@ with tempfile.TemporaryDirectory() as directory:
 .equ TEST_EXIT, 60
 .endif
 .macro syscall_test code
+    xorq %rsi, %rsi
     linux_syscall1 $TEST_EXIT, \code
 .endm
 .macro syscall_external code
     linux_syscall1 $TEST_UNBOUND, \code
+.endm
+.macro syscall_conditional code
+    .if \code
+        nop
+    .endif
+    linux_syscall1 $TEST_EXIT, \code
 .endm
 """
     syscalls = package("syscalls", "lib", "", syscall_source)
@@ -130,6 +137,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert info["requires"] == [] and "macro_sha256" in info
     unbound = json.loads(run(syscalls, "reuse", "api", "syscalls::syscall_external"))
     assert unbound["requires"] == [["linux::linux_syscall1", "=1.0.0"]]
+    conditional = json.loads(run(syscalls, "reuse", "api", "syscalls::syscall_conditional"))
+    assert conditional["requires"] == unbound["requires"]
     client = package("syscall-probe", "bin", "")
     run(client, "reuse", "add", "syscalls::syscall_test")
     lock = json.loads((client / "asmr.reuse.lock").read_bytes())

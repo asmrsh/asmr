@@ -33,7 +33,7 @@ BRANCH_WRAPPER = re.compile(
 BRANCH_IMMEDIATE = re.compile(r"\$(?:-?[0-9]+|0x[0-9a-fA-F]+|'(?:[A-Za-z0-9 .:/_+-]|\\[nrt])')")
 SYSCALL_WRAPPER = re.compile(
     r"(?P<header>[ \t]*\.macro[ \t]+[\w.]+(?:[ \t]+(?P<params>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*){0,2}))?)"
-    r"[ \t]*\n[ \t]*(?P<helper>linux_syscall[0-3])[ \t]+(?P<operands>[^\n]+)\n[ \t]*\.endm[ \t]*"
+    r"[ \t]*\n(?P<prefix>(?:[^\n]*\n)*?)[ \t]*(?P<helper>linux_syscall[0-3])[ \t]+(?P<operands>[^\n]+)\n[ \t]*\.endm[ \t]*"
 )
 SYSCALL_NUMBER = r"\$(?:[A-Za-z_]\w*|[0-9]+|0x[0-9a-fA-F]+)"
 SYSCALL_ARGUMENT = re.compile(rf"(?:{SYSCALL_NUMBER}|%[a-z][a-z0-9]*|\\[A-Za-z_]\w*)")
@@ -42,6 +42,8 @@ SYSCALL_ARGUMENT = re.compile(rf"(?:{SYSCALL_NUMBER}|%[a-z][a-z0-9]*|\\[A-Za-z_]
 def inline_syscall_wrapper(macro, providers, constants):
     match = SYSCALL_WRAPPER.fullmatch(macro)
     if not match or not (provider := providers.get(match["helper"])):
+        return macro
+    if any(not LITERAL_INSTRUCTION.fullmatch(line) for line in match["prefix"].splitlines()):
         return macro
     count = int(match["helper"][-1])
     arguments = [part.strip() for part in match["operands"].split(",")]
@@ -60,7 +62,7 @@ def inline_syscall_wrapper(macro, providers, constants):
     if [" ".join(line.split()) for line in provider.decode().splitlines()] != template:
         return macro
     instructions = "".join(f"    movq  {arg}, {reg}\n" for arg, reg in zip(arguments, registers))
-    return f'{match["header"]}\n{instructions}    syscall\n.endm'
+    return f'{match["header"]}\n{match["prefix"]}{instructions}    syscall\n.endm'
 
 
 def inline_branch_wrapper(macro, provider):
