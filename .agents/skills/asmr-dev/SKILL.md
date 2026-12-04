@@ -48,6 +48,8 @@ and download size, then `asmr reuse add` to install the chosen export. Use norma
 GAS calls and include macros or constants from
 `asmr-reuse/<package>/<symbol>.inc`. Commit `asmr.reuse.lock` and restore it with
 `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
+With a compatible `gas-macro` build, add `--locked` to discover linear macro
+templates from installed sparse dependencies without querying the registry.
 Preview dependency updates with `asmr reuse upgrade --dry-run`. Review any
 reported API contract changes before applying the update.
 

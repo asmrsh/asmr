@@ -226,6 +226,8 @@ on PATH. Add `--stack` to group register saves and restores if using ASFF
 Add `--macro PACKAGE::MACRO` to use a linear macro already pinned in
 `asmr.reuse.lock`, such as `--macro linux::linux_syscall3`. This flag needs a
 `gas-macro` build with support for locked templates.
+Add `--locked` with a compatible `gas-macro` build to discover linear macros
+from installed locked exports without querying the registry.
 Add `--args` to group sequential copies of SysV integer argument registers.
 This needs a `gas-macro` build with `gas_save_args` support and the corresponding
 macro in the project dependencies.

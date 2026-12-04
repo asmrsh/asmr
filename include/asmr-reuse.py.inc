@@ -1265,6 +1265,7 @@ def main():
     scan.add_argument("--apply", action="store_true")
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
                       help="verify rewrites using a locked linear macro")
+    scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
     scan.add_argument("--unit", action="append", default=[],
@@ -1333,6 +1334,8 @@ def main():
                 raise Error("stage or revert unstaged edits to the selected assembly files first")
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
+            if opts.locked:
+                flags.append("--locked")
             if opts.stack:
                 flags.append("--stack")
             if opts.args:
