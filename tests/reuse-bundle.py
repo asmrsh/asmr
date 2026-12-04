@@ -34,7 +34,9 @@ with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     provider = root / "provider"
     (provider / "src").mkdir(parents=True)
-    (provider / "asmr.toml").write_text('[package]\nname = "group"\nversion = "1.0.0"\n')
+    (provider / "asmr.toml").write_text(
+        '[package]\nname = "group"\nversion = "1.0.0"\n[reuse]\nbundle_member_counts = true\n'
+    )
     functions = [f"group_fn{i:02}" for i in range(12)]
     (provider / "src/group.s").write_text("".join(
         f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n    movl ${i}, %eax\n    ret\n'
@@ -53,20 +55,20 @@ with tempfile.TemporaryDirectory() as temp:
             assert len(bundles) == 1
             artifact = bundles[0]
 
-            def run(project, *args, corrupt=False):
+            def run(project, *args, error=None):
                 env = dict(os.environ, ASMR_INDEX=base + "/index",
                            XDG_CACHE_HOME=str(project / "cache"))
                 Handler.requests.clear()
                 out = subprocess.run([asmr, "reuse", *args], cwd=project, env=env,
                                      capture_output=True, text=True)
-                if corrupt:
-                    assert out.returncode and "SHA-256 mismatch" in out.stderr, out
+                if error:
+                    assert out.returncode and error in out.stderr, out
                 else:
                     assert out.returncode == 0, out.stderr
                 return out.stdout
 
             def call(project, *args, corrupt=False):
-                run(project, *args, corrupt=corrupt)
+                run(project, *args, error="SHA-256 mismatch" if corrupt else None)
                 return [url for url in Handler.requests if url.startswith("/assets/")]
 
             def preview(project, *exports):
@@ -101,6 +103,46 @@ with tempfile.TemporaryDirectory() as temp:
                 versions = root / "index/reuse/v1/exports" / key[:2] / f"{key}.json"
                 assert pointer == json.loads(versions.read_bytes())["1.0.0"]
             assert lock["bundles"][0]["size"] < sum(file["gzip"]["size"] for file in lock["files"])
+
+            metadata = root / "index/reuse/v1/packages/group/1.0.0"
+            for name, pointer in lock["records"].items():
+                record = json.loads((metadata / f"{pointer}.json").read_bytes())
+                if "bundle_index" in record:
+                    anchor = name
+                    bundle_record = f"/{(metadata / (record['bundle_index'] + '.json')).relative_to(root)}"
+                    assert record["bundle_index_member_count"] == len(terms)
+                    break
+            else:
+                raise AssertionError("expected a whole-package bundle pointer")
+            incomplete = new_project("incomplete")
+            other = next(term for term in terms if term != anchor)
+            assert preview(incomplete, anchor, other)["downloads"] == 2
+            assert bundle_record not in Handler.requests, Handler.requests
+            full_preview = new_project("full-preview")
+            assert preview(full_preview, *terms)["bundles"] == 1
+            assert bundle_record in Handler.requests, Handler.requests
+            print(f"Skipped a {(root / bundle_record.lstrip('/')).stat().st_size}-byte bundle record for two exports.")
+
+            key = hashlib.sha256(anchor.encode()).hexdigest()
+            pointer_file = root / "index/reuse/v1/exports" / key[:2] / f"{key}.json"
+            original_pointer = pointer_file.read_bytes()
+            for count in (None, 2):
+                modified = record.copy()
+                if count is None:
+                    del modified["bundle_index_member_count"]
+                else:
+                    modified["bundle_index_member_count"] = count
+                payload = json.dumps(modified).encode()
+                digest = hashlib.sha256(payload).hexdigest()
+                (metadata / f"{digest}.json").write_bytes(payload)
+                pointer_file.write_text(json.dumps({"1.0.0": digest}))
+                project = new_project(f"member-count-{count}")
+                if count is None:
+                    assert preview(project, anchor, other)["downloads"] == 2
+                else:
+                    run(project, "plan", anchor, other, error="bundle member count mismatch")
+                assert bundle_record in Handler.requests, Handler.requests
+            pointer_file.write_bytes(original_pointer)
 
             warm = new_project("warm")
             urls = call(warm, "add", *terms[:-1])
@@ -170,7 +212,7 @@ with tempfile.TemporaryDirectory() as temp:
             names = sum(groups, [])
             (headers / "asmr.toml").write_text(
                 '[package]\nname = "headers"\nversion = "1.0.0"\n'
-                + f'[reuse]\nbundle_headers = {json.dumps(groups)}\n'
+                + f'[reuse]\nbundle_member_counts = true\nbundle_headers = {json.dumps(groups)}\n'
             )
             (headers / "include/headers/macros.inc").write_text("".join(
                 f".macro {name}\n    .byte 0x90\n.endm\n" for name in names
@@ -183,6 +225,12 @@ with tempfile.TemporaryDirectory() as temp:
             assert len(urls) == 1 and urls[0].endswith((".inc", ".inc.gz")), urls
             records = [path for path in Handler.requests if "/packages/headers/" in path]
             assert len(records) == 1, Handler.requests
+
+            incomplete_headers = new_project("incomplete-headers")
+            partial_terms = terms_for_headers[-3:-1]
+            assert preview(incomplete_headers, *partial_terms)["downloads"] == 2
+            records = [path for path in Handler.requests if "/packages/headers/" in path]
+            assert len(records) == 2, Handler.requests
 
             two_groups = new_project("two-header-groups")
             urls = call(two_groups, "add", *terms_for_headers)

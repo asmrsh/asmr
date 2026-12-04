@@ -49,6 +49,9 @@ class Package:
         self.name = reuse.identity(self.info["name"])
         self.version = reuse.identity(self.info["version"])
         self.settings = manifest.get("reuse", {})
+        self.bundle_member_counts = self.settings.get("bundle_member_counts", False)
+        if type(self.bundle_member_counts) is not bool:
+            raise reuse.Error(f"{self.name}: bundle_member_counts must be a boolean")
         self.deps = manifest.get("dependencies", {})
         self.prefix = self.info.get("symbol_prefix", manifest.get("exports", {}).get("prefix", self.name))
         self.headers = sorted((root / "include").rglob("*.inc"))
@@ -299,14 +302,15 @@ def write_bundle(out, pkg, exports, url):
                 objects[key] = file
                 references.setdefault(key, set()).add(symbol)
     if len(objects) < 2 or sum(f["size"] for f in objects.values()) > reuse.BUNDLE_LIMIT:
-        return None, set()
+        return None, set(), 0
 
     asset, payload, metadata = bundle_payload(out, pkg, objects, url)
     anchor = min(objects, key=lambda key: (len(references[key]), key))
     symbols = references[anchor]
-    if len(payload) + len(metadata) + 80 * len(symbols) >= sum(reuse.transfer(f)["size"] for f in objects.values()):
-        return None, set()
-    return store_bundle(out, pkg, asset, payload, metadata), symbols
+    pointer_cost = 80 + (len(f',"bundle_index_member_count":{len(objects)}') if pkg.bundle_member_counts else 0)
+    if len(payload) + len(metadata) + pointer_cost * len(symbols) >= sum(reuse.transfer(f)["size"] for f in objects.values()):
+        return None, set(), 0
+    return store_bundle(out, pkg, asset, payload, metadata), symbols, len(objects)
 
 
 def write_group_bundles(out, pkg, exports, url, setting, kind):
@@ -333,7 +337,7 @@ def write_group_bundles(out, pkg, exports, url, setting, kind):
         if (len(metadata) <= reuse.METADATA_LIMIT
                 and len(payload) < sum(reuse.transfer(f)["size"] for f in files.values())):
             pointer = store_bundle(out, pkg, asset, payload, metadata)
-            pointers.update((name, pointer) for name in group)
+            pointers.update((name, (pointer, len(files))) for name in group)
     return pointers
 
 
@@ -443,16 +447,19 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             if target not in names and target not in constants:
                 raise reuse.Error(f"{pkg.name}: alias {alias} references unknown export {target}")
             records.append((alias, [], [(f"{pkg.name}::{target}", "")]))
-        key, symbols = (write_bundle(out, pkg, records, url) if bundle or pkg.settings.get("bundle") else
-                        (None, set()))
+        key, symbols, member_count = (write_bundle(out, pkg, records, url)
+                                      if bundle or pkg.settings.get("bundle") else (None, set(), 0))
         groups = {
             "header_bundle": write_group_bundles(out, pkg, records, url, "bundle_headers", "inc"),
             "object_bundle": write_group_bundles(out, pkg, records, url, "bundle_objects", "o"),
         }
         for name, files, requires in records:
-            pointers = {field: groups[field][name] for field in groups if name in groups[field]}
+            references = {field: entries[name] for field, entries in groups.items() if name in entries}
             if name in symbols:
-                pointers["bundle_index"] = key
+                references["bundle_index"] = key, member_count
+            pointers = {field: pointer for field, (pointer, _) in references.items()}
+            if pkg.bundle_member_counts:
+                pointers.update((f"{field}_member_count", count) for field, (_, count) in references.items())
             write_export(out, pkg, name, files, requires, constants.get(name), pointers)
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 

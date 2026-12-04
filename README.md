@@ -185,6 +185,12 @@ optimization for related function or data exports, including their local
 support objects. Clients without grouped bundle support fetch the individual
 files from the same lock.
 
+For a new release, set `bundle_member_counts = true` under `[reuse]` to add
+the number of unique artifacts to each bundle reference. When the requested
+artifacts are fewer than that number, ASMR skips the bundle metadata request.
+The count changes the export metadata digest, so enable it with a new package
+version. Older metadata and clients remain compatible.
+
 `asmr sync` restores both dependency sets. Use `--prefer-locked` with
 `asmr reuse add`, `plan` or `remove` to reuse unchanged export pins. ASMR verifies
 cached metadata against the locked hashes and looks up new exports in the registry.

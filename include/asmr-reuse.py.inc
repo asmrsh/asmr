@@ -978,18 +978,19 @@ class Resolver:
             meta = self.index.object(package, selected, pointer)
             if "bundle_index" in meta:
                 key = (package, selected)
-                bundle_pointer = meta["bundle_index"]
-                if bundle_indices.get(key, bundle_pointer) != bundle_pointer:
+                reference = bundle_reference(meta, "bundle_index", entry)
+                if bundle_indices.get(key, reference) != reference:
                     raise Error(f"conflicting bundle indexes for {package}@{selected}")
-                remember(bundle_indices, key, bundle_pointer)
+                remember(bundle_indices, key, reference)
             for field, _, kind in GROUP_BUNDLES:
                 if field not in meta:
                     continue
-                pointer_to_bundle = meta[field]
-                if not isinstance(pointer_to_bundle, str) or not HASH.fullmatch(pointer_to_bundle):
-                    raise Error(f"invalid {field} hash for {entry}@{selected}")
+                pointer_to_bundle, member_count = bundle_reference(meta, field, entry)
                 key = (kind, package, selected, pointer_to_bundle)
-                remember(grouped, key, grouped.get(key, 0) + 1)
+                references, previous_count = grouped.get(key, (0, member_count))
+                if member_count != previous_count:
+                    raise Error(f"conflicting {field} member counts for {package}@{selected}")
+                remember(grouped, key, (references + 1, member_count))
             try:
                 for file in meta["files"]:
                     key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
@@ -1045,18 +1046,22 @@ class Resolver:
             kind = file["kind"]
             package = file["name"].split("::" if kind == "o" else "/", 1)[0]
             groups.setdefault((kind, package), set()).add(file["sha256"])
-        indices = {"bundles": ("o", [(package, selected, pointer)
-                                     for (package, selected), pointer in bundle_indices.items()])}
+        indices = {"bundles": ("o", [(package, selected, pointer, member_count)
+                                     for (package, selected), (pointer, member_count) in bundle_indices.items()])}
         for _, field, kind in GROUP_BUNDLES:
-            indices[field] = kind, [key[1:] for key, count in grouped.items() if key[0] == kind and count > 1]
+            indices[field] = kind, [(*key[1:], member_count) for key, (references, member_count) in grouped.items()
+                                    if key[0] == kind and references > 1]
         for field, (kind, candidates) in indices.items():
             bundles = []
-            for package, selected, pointer in sorted(candidates):
+            for package, selected, pointer, member_count in sorted(candidates):
                 members = groups.get((kind, package), set())
-                if len(members) < 2:
+                if len(members) < (member_count or 2):
                     continue
                 bundle = self.index.object(package, selected, pointer)["bundle"]
-                if set(bundle_members(bundle)) <= members:
+                bundled = bundle_members(bundle)
+                if member_count is not None and member_count != len(bundled):
+                    raise Error(f"bundle member count mismatch for {package}@{selected}")
+                if set(bundled) <= members:
                     bundles.append({**bundle, "package": package})
             if bundles:
                 lock[field] = bundles
@@ -1280,6 +1285,17 @@ def validate_transfer(base, package, selected, artifact, filename):
         base_path = Path(url2pathname(urlsplit(base).path)).resolve()
         if not path.is_relative_to(base_path) and not path.is_relative_to(base_path.parent / "assets"):
             raise Error(f"artifact source is outside the local registry: {filename}")
+
+
+def bundle_reference(record, field, entry):
+    pointer = record[field]
+    if not isinstance(pointer, str) or not HASH.fullmatch(pointer):
+        raise Error(f"invalid {field} hash for {entry}")
+    count_field = f"{field}_member_count"
+    count = record.get(count_field)
+    if count_field in record and (type(count) is not int or count < 2):
+        raise Error(f"invalid {count_field} for {entry}")
+    return pointer, count
 
 
 def bundle_members(bundle):
