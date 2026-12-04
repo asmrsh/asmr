@@ -198,7 +198,7 @@ tr_print_inc_list:
     jmp   .Ltpil_ent
 
 .Ltpil_close:
-    linux_syscall1 $STD_SYS_CLOSE, %r13
+    close_fd %r13
     testq %r15, %r15
     jz    .Ltpil_done
     print_str tr_s_rp
@@ -361,7 +361,7 @@ tr_print_dep_api:
     jmp   .Ltpda_read
 
 .Ltpda_close:
-    linux_syscall1 $STD_SYS_CLOSE, %rbx
+    close_fd %rbx
 
 .Ltpda_done:
     gas_pop r14, r13, r12, rbx

@@ -985,7 +985,7 @@ asmr_cmd_build:
     jl    .Lbld_entry
 
 .Lbld_dents_done:
-    linux_syscall1 $STD_SYS_CLOSE, %r12
+    close_fd %r12
 
     testq %r13, %r13
     jz    .Lbld_no_objects
@@ -1140,7 +1140,7 @@ asmr_cmd_build:
     jmp   .Lbld_lib_ent
 .Lbld_lib_cl:
     pushq %rcx
-    linux_syscall1 $STD_SYS_CLOSE, %r12
+    close_fd %r12
     popq  %rcx
 
     argv_append %r14, %rcx, arg_end_group
@@ -1236,7 +1236,7 @@ asmr_cmd_build:
     fail_status str_err_nosrc
     jmp   .Lbld_ret
 .Lbld_err_as:
-    linux_syscall1 $STD_SYS_CLOSE, %r12
+    close_fd %r12
     fail_status str_err_as
     jmp   .Lbld_ret
 .Lbld_err_ld:

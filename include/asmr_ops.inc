@@ -1,6 +1,11 @@
 .ifndef ASMR_OPS_INC
 .equ ASMR_OPS_INC, 1
 
+# Close a descriptor through the locked Linux ABI macro.
+.macro close_fd fd
+    linux_syscall1 $STD_SYS_CLOSE, \fd
+.endm
+
 # Copy into a static buffer. %rax points to the terminating NUL.
 .macro copy_str dst, src
     leaq  \dst(%rip), %rdi

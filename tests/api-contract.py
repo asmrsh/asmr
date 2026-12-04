@@ -110,6 +110,28 @@ sample_syscall_raw:
 sample_syscall_macro:
     linux_syscall0 %rsi
     ret
+.globl sample_syscall3_raw
+sample_syscall3_raw:
+    movq %rdx, %rax
+    movq %rsi, %rdi
+    movq 8(%rdi,%r8,8), %rsi
+    movq %rdi, %rdx
+    syscall
+    ret
+.globl sample_syscall3_macro
+sample_syscall3_macro:
+    linux_syscall3 %rdx, %rsi, "8(%rdi,%r8,8)", %rdi
+    ret
+.globl sample_close_raw
+sample_close_raw:
+    movq $3, %rax
+    movq %rsi, %rdi
+    syscall
+    ret
+.globl sample_close_macro
+sample_close_macro:
+    close_fd %rsi
+    ret
 """
     (project / "src" / "main.s").write_bytes(source.replace("\n", "\r\n").encode())
     for command in ("api", "tree"):
@@ -133,6 +155,12 @@ sample_syscall_macro:
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_syscall_raw " in line or "sample_syscall_macro " in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, r11 | ret: rax"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines
+                     if "sample_syscall3_raw " in line or "sample_syscall3_macro " in line]
+        assert contracts == ["in: rsi, rdx, r8 | clobber: rax, rcx, rdx, rsi, rdi, r11 | ret: rax"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines
+                     if "sample_close_raw " in line or "sample_close_macro " in line]
+        assert contracts == ["in: rsi | clobber: rax, rcx, rdi, r11 | ret: rax"] * 2, output
 
     # A checkout build must use its own API extractor even when another asmr
     # appears first on PATH.

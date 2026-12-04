@@ -4,6 +4,7 @@
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
+.include "asmr-reuse/linux/linux_syscall1.inc"
 .include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
@@ -804,9 +805,7 @@ tls_discover_installed_tools:
     addq  %r15, %r14
     jmp   .Ldit_gd_ent
 .Ldit_gd_close:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r12, %rdi
-    syscall
+    close_fd %r12
 
     # Pass 2: fetch <index>/search.json to also discover pre-existing bin tools in ~/.local/bin
 .Ldit_search:

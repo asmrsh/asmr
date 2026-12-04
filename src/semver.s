@@ -7,6 +7,7 @@
 .include "linux/syscall.inc"
 .include "mem/mem.inc"
 .include "std/syscall.inc"
+.include "asmr-reuse/linux/linux_syscall1.inc"
 .include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
@@ -935,9 +936,7 @@ sv_hardlink_dir:
     jmp   .Lshd_ent
 
 .Lshd_close:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r14, %rdi
-    syscall
+    close_fd %r14
     movq  %r15, %rax
     jmp   .Lshd_ret
 .Lshd_zero:

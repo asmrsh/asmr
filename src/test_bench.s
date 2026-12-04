@@ -233,7 +233,7 @@ tb_compile_and_link_s:
     movq  $4096, %rdx
     syscall
     pushq %rax                  # nread
-    linux_syscall1 $STD_SYS_CLOSE, %rbx
+    close_fd %rbx
     popq  %rcx                  # nread
     testq %rcx, %rcx
     jle   .Ltcal_link
@@ -347,7 +347,7 @@ asmr_cmd_test:
     movq  $8192, %rdx
     syscall
     movq  %rax, %r12            # nread
-    linux_syscall1 $STD_SYS_CLOSE, %rbx
+    close_fd %rbx
     testq %r12, %r12
     jle   .Ltct_none
 
@@ -473,12 +473,12 @@ tb_quiet_stdout:
     movl  $1, %esi
     syscall
     movq  %rax, %rdx
-    linux_syscall1 $STD_SYS_CLOSE, %r13
+    close_fd %r13
     testq %rdx, %rdx
     jns   .Ltbqs_return
 
 .Ltbqs_failed:
-    linux_syscall1 $STD_SYS_CLOSE, %r12
+    close_fd %r12
     movq  $-1, %r12
 .Ltbqs_return:
     movq  %r12, %rax
@@ -557,7 +557,7 @@ tb_bench_one:
     movq  %r15, %rdi
     movl  $1, %esi
     syscall
-    linux_syscall1 $STD_SYS_CLOSE, %r15
+    close_fd %r15
 
 .Ltbo_metrics:
     movq  %r12, %rdi
@@ -705,7 +705,7 @@ asmr_cmd_bench:
     movq  $8192, %rdx
     syscall
     movq  %rax, %r14            # nread
-    linux_syscall1 $STD_SYS_CLOSE, %rbx
+    close_fd %rbx
     testq %r14, %r14
     jle   .Ltcb_fallback_bin
 

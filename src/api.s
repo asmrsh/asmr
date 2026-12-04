@@ -60,9 +60,12 @@ api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, gas_call_addr, syscall, linux_syscall0, pushq, gas_push, gas_pop
+.irp name, call, gas_call_addr, syscall, close_fd, pushq, gas_push, gas_pop
 api_mn_\name: .asciz "\name"
 .endr
+api_linux_prefix:   .asciz "linux_syscall"
+.equ API_LINUX_PREFIX_LEN, . - api_linux_prefix - 1
+api_linux_writes:   .byte 1, 128, 64, 4   # rax, rdi, rsi, rdx
 .irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
 api_mn_\name: .asciz "\name"
 .endr
@@ -632,15 +635,72 @@ api_analyze_insn:
     movq  %r12, %rdi
     test_str api_mn_syscall
     jnz   .Laai_sys_effects
+    cmpb  $'c', (%r12)
+    jne   .Laai_linux
+    movq  %r12, %rdi
+    test_str api_mn_close_fd
+    jz    .Laai_chk_push
+    movl  $1, %r12d             # only the descriptor operand
+    movl  %r12d, %r14d
+    leaq  api_op1_buf(%rip), %rbx
+    jmp   .Laai_linux_read
+.Laai_linux:
     cmpb  $'l', (%r12)
     jne   .Laai_chk_push
     movq  %r12, %rdi
-    test_str api_mn_linux_syscall0
+    leaq  api_linux_prefix(%rip), %rsi
+    call  mem_starts_with
+    testl %eax, %eax
     jz    .Laai_chk_push
-    leaq  api_op1_buf(%rip), %rdi
+    movzbl API_LINUX_PREFIX_LEN(%r12), %eax
+    subl  $'0', %eax
+    cmpl  $3, %eax
+    ja    .Laai_chk_push
+    cmpb  $0, API_LINUX_PREFIX_LEN+1(%r12)
+    jne   .Laai_chk_push
+
+    # Read and write operands in the order the macro emits its movq instructions.
+    movl  %eax, %r12d
+    xorq  %r14, %r14
+    leaq  api_op1_buf(%rip), %rbx
+    leaq  api_op2_buf(%rip), %r13
+.Laai_linux_read:
+    movq  %rbx, %rdi
     call  api_scan_regs_in_str
     movq  %rax, %rdi
     call  api_record_reads
+    leaq  api_linux_writes(%rip), %rax
+    movzbl (%rax,%r14,1), %eax
+    orq   %rax, api_cur_wr(%rip)
+    cmpq  %r12, %r14
+    jae   .Laai_sys_effects
+    incq  %r14
+    movq  %r13, %rbx
+    xorl  %r15d, %r15d
+.Laai_linux_byte:
+    movzbl (%r13), %eax
+    testl %eax, %eax
+    jz    .Laai_linux_last
+    cmpb  $'(', %al
+    jne   1f
+    incl  %r15d
+1:
+    cmpb  $')', %al
+    jne   2f
+    decl  %r15d
+2:
+    cmpb  $',', %al
+    jne   3f
+    testl %r15d, %r15d
+    jz    .Laai_linux_delimiter
+3:
+    incq  %r13
+    jmp   .Laai_linux_byte
+.Laai_linux_delimiter:
+    movb  $0, (%r13)
+    incq  %r13
+.Laai_linux_last:
+    jmp   .Laai_linux_read
 .Laai_sys_effects:
     # Syscall arity is unknown; record its written registers.
     orq   $API_SYSCALL_CLOB, api_cur_wr(%rip)

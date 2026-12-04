@@ -6,6 +6,7 @@
 .include "gas-macros/branch.inc"
 .include "linux/fcntl.inc"
 .include "std/syscall.inc"
+.include "asmr-reuse/linux/linux_syscall1.inc"
 .include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
@@ -776,9 +777,7 @@ asmr_sync_one_pkg:
     jmp   .Ldents_entry
 
 .Ldents_close:
-    movq  $STD_SYS_CLOSE, %rax
-    movq  %r13, %rdi
-    syscall
+    close_fd %r13
     movq  %r14, %rax
     jmp   .Lsync_ret
 
