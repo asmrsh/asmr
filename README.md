@@ -341,7 +341,9 @@ without fetching each result's API metadata.
 Both forms fetch one package-specific result page.
 Add `--contracts --brief` to see available register contracts, macro
 signatures and constant values in the same page. Add `--costs` to see
-own artifact bytes and direct dependency counts when the page supplies them.
+estimated cold download bytes for an export's own artifacts and its direct
+dependency count. The index can include bundle savings when every bundle
+member is already part of that export. It still takes one search page.
 Use `reuse plan --brief` for the full closure with bundling and cache hits.
 To compare candidates, run `asmr reuse plan --compare package_a::export package_b::export`.
 Each row previews adding one export to the current project. Rows include the

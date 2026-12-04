@@ -325,6 +325,30 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         section_hashes.append(json.loads(sidecar.read_bytes())["code_sha256"])
     assert section_metadata.read_bytes() == original_metadata and len(set(section_hashes)) == 2
     shutil.copytree(section_schema, schema, dirs_exist_ok=True)
+
+    priced = schema / "packages/priced/1.0.0"
+    priced.mkdir(parents=True)
+
+    def priced_record(record):
+        payload = json.dumps(record).encode()
+        pointer = hashlib.sha256(payload).hexdigest()
+        (priced / f"{pointer}.json").write_bytes(payload)
+        return pointer
+
+    primary, shared, support, unrelated = [hashlib.sha256(x).hexdigest() for x in (b"p", b"s", b"q", b"u")]
+    files = [{"kind": "o", "name": f"priced::{name}", "sha256": key, "size": size}
+             for name, key, size in (("main", primary, 150), (".shared", shared, 170), (".support", support, 140))]
+    left = priced_record({"bundle": {"members": [primary, shared], "size": 120}})
+    right = priced_record({"bundle": {"members": [shared, support], "size": 110}})
+    wrong = priced_record({"bundle": {"members": [shared, unrelated], "size": 1}})
+    for name, bundle, count in (("priced_overlap", right, 2), ("priced_legacy_group", right, None),
+                                ("priced_unrelated", wrong, 2)):
+        record = {"kind": "function", "files": files, "requires": [["helper::needed", ""]],
+                  "bundle_index": left, "bundle_index_member_count": 2, "object_bundle": bundle}
+        if count is not None:
+            record["object_bundle_member_count"] = count
+        symbol_path = schema / "symbols/00" / f"{name}.json"
+        symbol_path.write_text(json.dumps({"priced": {"1.0.0": priced_record(record)}}))
     dependent_macros = root / "dependent-macros.inc"
     dependent_macros.write_text(".macro wrapper value\n    movq \\value, %rdi\n    addq $7, %rdi\n"
                                 "    call code_original\n.endm\n")
@@ -881,6 +905,16 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert found == {"results": [expected | {"download_bytes": 121, "direct_dependencies": 1}],
                              "next_page": None}, found
             assert Handler.requests == [exact_page]
+            for name, cost in (("priced_overlap", 230), ("priced_legacy_group", 260), ("priced_unrelated", 260)):
+                Handler.requests.clear()
+                priced_response = json.loads(subprocess.check_output(
+                    [asmr, "reuse", "search", "--exact", name, "--costs", "--brief"],
+                    cwd=root, env=env))
+                assert priced_response == {"results": [{"export": f"priced::{name}", "version": "1.0.0",
+                                                        "download_bytes": cost,
+                                                        "direct_dependencies": 1}], "next_page": None}, priced_response
+                key = hashlib.sha256(name.encode()).hexdigest()
+                assert Handler.requests == [f"/reuse/v1/search/exact/{key[:2]}/{key}/1.json"]
             Handler.compressed[exact_page] = gzip.compress(json.dumps({
                 "results": [expected], "next_page": None,
             }).encode())
