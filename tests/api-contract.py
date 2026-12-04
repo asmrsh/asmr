@@ -74,6 +74,10 @@ sample_test_raw:
     jnz 1f
     testb %dl, %dl
     js 1f
+    testq %rcx, %rcx
+    jl 1f
+    testq %r8, %r8
+    jle 1f
 1:
     ret
 .globl sample_test_macro
@@ -81,6 +85,8 @@ sample_test_macro:
     gas_test_jz q, %rdi, 1f
     gas_test_jnz l, %esi, 1f
     gas_test_js b, %dl, 1f
+    gas_test_jl q, %rcx, 1f
+    gas_test_jle q, %r8, 1f
 1:
     ret
 """
@@ -99,5 +105,5 @@ sample_test_macro:
         assert contracts == ["in: rdi | clobber: none | ret: void"] * 2, output
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_test_raw " in line or "sample_test_macro " in line]
-        assert contracts == ["in: rdi, rsi, rdx | clobber: none | ret: void"] * 2, output
+        assert contracts == ["in: rdi, rsi, rdx, rcx, r8 | clobber: none | ret: void"] * 2, output
 print("Declared contracts and ordinary source inference verified.")

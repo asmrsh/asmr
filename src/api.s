@@ -66,7 +66,7 @@ api_mn_\name: .asciz "\name"
 .irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
 api_mn_\name: .asciz "\name"
 .endr
-.irp name, gas_test_jz, gas_test_jnz, gas_test_js
+.irp name, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
 api_mn_\name: .asciz "\name"
 .endr
 .irp name, push, popq, pop, ret, rep, divq, idivq, divl, idivl, cqto, xorq, xorl, cmpq, cmpl, cmpw, cmpb
@@ -609,7 +609,7 @@ api_analyze_insn:
     cmpb  $'g', (%r12)
     jne   .Laai_chk_call
     mnemonic_jnz .Laai_op2_ro, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
-    mnemonic_jnz .Laai_op2_ro, gas_test_jz, gas_test_jnz, gas_test_js
+    mnemonic_jnz .Laai_op2_ro, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
 .Laai_chk_call:
     # Special case: call -> clobbers caller-saved regs
     movq  %r12, %rdi
