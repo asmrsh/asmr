@@ -660,9 +660,7 @@ api_analyze_insn:
     jmp   1b
 
 .Laai_try_save_args:
-    movq  %r12, %rdi
-    test_str api_mn_gas_save_args
-    jnz   .Laai_save_args
+    branch_str_any %r12, .Laai_save_args, api_mn_gas_save_args
     movq  %r12, %rdi
     test_str api_mn_gas_pass_args
     jz    .Laai_split_ops
