@@ -859,6 +859,16 @@ class Resolver:
         self.locked_pins_only = locked_pins_only
         self.restore = restore
 
+    def locked_pointer(self, entry, package, fixed):
+        if (self.index.prefer_locked and fixed and self.old
+                and (not self.locked_pins_only or package in self.pinned)
+                and self.old["versions"].get(package) == fixed):
+            pointer = self.old.get("records", {}).get(entry)
+            if pointer is not None and (self.approved is None
+                                        or self.approved.get(entry, {}).get(fixed) == pointer):
+                return pointer
+        return None
+
     def candidates(self, entry, package, symbol, rule, fixed):
         if self.restore:
             pointer = self.old["records"].get(entry)
@@ -866,14 +876,9 @@ class Resolver:
                 raise Error(f"approved sparse lock is missing a required export: {entry}")
             yield fixed, pointer
             return
-        if (self.index.prefer_locked and fixed and self.old
-                and (not self.locked_pins_only or package in self.pinned)
-                and self.old["versions"].get(package) == fixed):
-            pointer = self.old.get("records", {}).get(entry)
-            if pointer is not None and (self.approved is None
-                                        or self.approved.get(entry, {}).get(fixed) == pointer):
-                yield fixed, pointer
-                return
+        if (pointer := self.locked_pointer(entry, package, fixed)) is not None:
+            yield fixed, pointer
+            return
         if self.approved is None:
             yield from self.index.candidates(package, symbol, rule, fixed)
             return
@@ -901,6 +906,8 @@ class Resolver:
             package, symbol = entry.split("::")
             fixed = versions.get(package, self.pinned.get(package))
             if entry in seen or (fixed and not allows(fixed, rule)):
+                continue
+            if self.locked_pointer(entry, package, fixed) is not None:
                 continue
             exact = fixed or exact_release(rule)
             if exact and (package, symbol) not in self.index.exports:
@@ -1003,7 +1010,7 @@ class Resolver:
     def visit_roots(self, requests):
         roots = [(entry, rule, "project") for entry, rule in requests]
         pending = prepend(roots)
-        if self.index.prefer_locked or self.approved is not None or self.index.base.startswith("file:"):
+        if self.approved is not None or self.index.base.startswith("file:"):
             return self.visit(pending)
         fixed_roots = []
         for entry, rule in requests[:4]:
@@ -1011,6 +1018,8 @@ class Resolver:
             fixed = self.pinned.get(package) or exact_release(rule)
             if not fixed or not allows(fixed, rule):
                 break
+            if self.locked_pointer(entry, package, fixed) is not None:
+                continue
             fixed_roots.append((package, symbol, fixed))
         if len(fixed_roots) >= 4:
             self.index.pinned_versions(*fixed_roots[0])
