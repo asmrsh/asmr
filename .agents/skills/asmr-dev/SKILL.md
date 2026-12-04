@@ -68,6 +68,7 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
   - `gas-macros/equ.inc` provides `gas_equ PREFIX_, "NAME, value", ...` and `gas_enum PREFIX_, first, NAME, ...`. Keep ABI values explicit when grouping obscures them.
   - `gas-macros/nop.inc` provides `gas_nop5` and `gas_nop8` for exact 5- and 8-byte padding.
   - From 0.1.6, `gas-macros/branch.inc` provides `gas_je_any width, value, target, immediates...` for comparing one register against several immediates in order. The verified scanner detects this pattern automatically.
+  - From 0.1.9, `gas-macros/branch.inc` also provides `gas_je_space_tab`, `gas_je_json_space` and `gas_skip_space_tab`. These helpers preserve the distinction between horizontal space and JSON line separators.
   - From 0.1.5, `gas-macros/mmap.inc` provides `gas_mmap_rw length` for a private anonymous read/write mapping on Linux x86-64. Use an operand independent of `%rax` and `%rdi`, and handle the raw kernel result in `%rax`.
   - `gas-macros/stack.inc` provides `gas_push` and `gas_pop` for register lists. ASFF 0.6.2 or newer checks both macros. Use `asmr reuse scan --staged --stack` with ASMR 0.10.13 and the `gas-macro` CLI from gas-macros 0.1.8. Use `--apply` after reviewing the verified matches.
 - Check existing package APIs too. `linux/syscall.inc` has `linux_syscall0` through `linux_syscall3`, `std/syscall.inc` has `std_write` and `std_exit`, and `clasm/args.inc` has `clasm_parse_argc_argv`.

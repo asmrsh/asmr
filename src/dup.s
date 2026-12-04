@@ -109,7 +109,7 @@ dup_normalize_line:
     gas_je_any b, %al, .Ldnl_done, $'\n', $'\r', $'#'
 
     # Whitespace collapse
-    gas_je_any b, %al, .Ldnl_sp, $' ', $'\t'
+    gas_je_space_tab b, %al, .Ldnl_sp
 
     # Normalize .L<ident> -> .L
     cmpb  $'.', %al

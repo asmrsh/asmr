@@ -2,9 +2,9 @@
 asmr_lock_version = 2
 
 [pkg.gas-macros]
-version = "0.1.8"
-dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.8/gas-macros-0.1.8.tar.gz"
-cksum = "79b341238d46ffb2829fb2a71a5c3e4e8d6fc8e79b1da000d33c8a18239859c7"
+version = "0.1.9"
+dl = "https://github.com/asmrsh/gas-macros/releases/download/v0.1.9/gas-macros-0.1.9.tar.gz"
+cksum = "29d2e463437bc981e9e89e2a2852703eec4fe3708dedec3a5621cebf88538abc"
 
 [pkg.linux]
 version = "0.2.1"
@@ -53,20 +53,20 @@ gas-macros = "^0.1.3"
 std = "^0.5.3"
 
 [pkg.toml]
-version = "0.2.2"
-dl = "https://github.com/asmrsh/toml/releases/download/v0.2.2/toml-0.2.2.tar.gz"
-cksum = "455021115fd3741b70b0b5b8af163248e84e0dd2698f5831f07b8899fc4e48ae"
+version = "0.2.3"
+dl = "https://github.com/asmrsh/toml/releases/download/v0.2.3/toml-0.2.3.tar.gz"
+cksum = "c08cddd554b5ab5c4764bc74c8fbe173a79c49da41be4bfd13dfaacdcbe04d56"
 
 [pkg.toml.deps]
 linux = "^0.2"
 mem = "^0.3"
 std = "^0.5"
-gas-macros = "^0.1.6"
+gas-macros = "^0.1.9"
 
 [pkg.json]
-version = "0.2.2"
-dl = "https://github.com/asmrsh/json/releases/download/v0.2.2/json-0.2.2.tar.gz"
-cksum = "b73f0ce96a92c15668b0a1ce6dd94fb414591b587edda7ca11e307855cf7372b"
+version = "0.2.3"
+dl = "https://github.com/asmrsh/json/releases/download/v0.2.3/json-0.2.3.tar.gz"
+cksum = "08ac99c3d2857d2119753cb98ab375bae2114e27880bd212c654f9b814bf67b3"
 
 [pkg.json.deps]
-gas-macros = "^0.1.6"
+gas-macros = "^0.1.9"
