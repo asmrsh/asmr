@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Barrier, BrokenBarrierError, Thread
 
 asmr, generator = (Path(arg).resolve() for arg in sys.argv[1:])
 
@@ -20,9 +20,16 @@ asmr, generator = (Path(arg).resolve() for arg in sys.argv[1:])
 class Handler(SimpleHTTPRequestHandler):
     requests = []
     compressed = {}
+    gated = {}
 
     def do_GET(self):
         self.requests.append(self.path)
+        if self.path in self.gated:
+            try:
+                self.gated[self.path].wait(timeout=5)
+            except BrokenBarrierError:
+                self.send_error(503, "independent API requests did not overlap")
+                return
         if self.path in self.compressed and self.headers.get("Accept-Encoding") == "gzip":
             packed = self.compressed[self.path]
             self.send_response(200)
@@ -557,6 +564,49 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             brief = {"export": f"p::{symbol}", "kind": "alias", "version": "1.0.0"}
             assert json.loads(result) == [brief, brief] and result.count(b"\n") == 1
             assert Handler.requests == [history(f"p::{symbol}", "1")], Handler.requests
+
+            # Distinct exact lookups overlap, and alternate spellings that
+            # resolve to the same pointer share both metadata requests.
+            batch_pins, batch_metadata, batch_records = [], [], {}
+            for name, value in (("parallel_first", "17"), ("parallel_second", "19")):
+                entry = f"batch::{name}"
+                payload = json.dumps({"files": [], "requires": [], "kind": "constant", "value": value}).encode()
+                pointer = hashlib.sha256(payload).hexdigest()
+                key = hashlib.sha256(f"{entry}@1.0.0".encode()).hexdigest()
+                pin = f"/reuse/v1/pins/{key[:2]}/{key}.json"
+                record = f"/reuse/v1/packages/batch/1.0.0/{pointer}.json"
+                for path, data in ((pin, json.dumps({"1.0.0": pointer}).encode()), (record, payload)):
+                    full_path = root / path[1:]
+                    full_path.parent.mkdir(parents=True, exist_ok=True)
+                    full_path.write_bytes(data)
+                batch_pins.append(pin)
+                batch_metadata.append(record)
+                batch_records[entry] = pointer
+            Handler.requests.clear()
+            shared_pin_gate = Barrier(2)
+            Handler.gated = dict.fromkeys(batch_pins, shared_pin_gate)
+            batch_specs = ("batch::parallel_first@=1.0.0", "batch::parallel_first@=1",
+                           "batch::parallel_second@=1.0.0", "batch::parallel_first@=1.0.0")
+            batch_env = env | {"XDG_CACHE_HOME": str(root / "batch-cache")}
+            try:
+                result = subprocess.check_output([asmr, "reuse", "api", "--brief", *batch_specs],
+                                                 cwd=root, env=batch_env)
+            finally:
+                Handler.gated = {}
+            rows = json.loads(result)
+            assert [row["export"] for row in rows] == [spec.split("@")[0] for spec in batch_specs]
+            assert [row["value"] for row in rows] == ["17", "17", "19", "17"]
+            assert sorted(Handler.requests) == sorted(batch_pins + batch_metadata), Handler.requests
+
+            locked = root / "locked-batch"
+            locked.mkdir()
+            (locked / "asmr.reuse.lock").write_text(json.dumps({
+                "versions": {"batch": "1.0.0"}, "records": batch_records, "registry": env["ASMR_INDEX"],
+            }))
+            Handler.requests.clear()
+            result = subprocess.check_output([asmr, "reuse", "api", "--brief", "--locked", *batch_specs],
+                                             cwd=locked, env=batch_env)
+            assert json.loads(result) == rows and not Handler.requests, Handler.requests
 
             Handler.requests.clear()
             result = subprocess.check_output(

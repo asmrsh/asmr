@@ -2,7 +2,7 @@
 """Resolve, lock and fetch individual ASMR exports."""
 import argparse
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import contextlib
 from dataclasses import asdict, dataclass
 import fcntl
@@ -19,6 +19,7 @@ from struct import Struct
 import subprocess
 import sys
 import tempfile
+from threading import Lock
 import tomllib
 import zlib
 from urllib.error import HTTPError, URLError
@@ -461,8 +462,9 @@ def metadata_cache_path(key):
 
 
 class Index:
-    def __init__(self, prefer_locked=False):
+    def __init__(self, prefer_locked=False, read=get):
         self.prefer_locked = prefer_locked
+        self.read = read
         self.base = registry() + "/"
         self.entries = {}
         self.exports = {}
@@ -476,7 +478,7 @@ class Index:
         self.release_head_index = None
 
     def fetch(self, path, limit):
-        return get(urljoin(self.base, path), limit, metadata=True)
+        return self.read(urljoin(self.base, path), limit, metadata=True)
 
     def find(self, symbol):
         if symbol not in self.entries:
@@ -790,6 +792,38 @@ class Index:
             with contextlib.suppress(OSError):
                 atomic(cached_path, data)
         return self.objects[cache_key]
+
+
+def api_records(specs, lock):
+    distinct = list(dict.fromkeys(specs))
+    if len(distinct) == 1:
+        return [Index().api(distinct[0], lock)] * len(specs)
+
+    # Each query resolves independently. Share responses, including misses,
+    # so overlapping queries make at most one request for each metadata URL.
+    responses = {}
+    guard = Lock()
+
+    def read(url, limit, *, metadata):
+        key = url, limit, metadata
+        with guard:
+            response = responses.get(key)
+            owner = response is None
+            if owner:
+                response = responses[key] = Future()
+        if owner:
+            try:
+                response.set_result(get(url, limit, metadata=metadata))
+            except BaseException as error:
+                response.set_exception(error)
+        return response.result()
+
+    def lookup(spec):
+        return Index(read=read).api(spec, lock)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        records = dict(zip(distinct, pool.map(lookup, distinct), strict=True))
+    return [records[spec] for spec in specs]
 
 
 def named_matches(fingerprints, page, index_name, *, contracts=False):
@@ -1771,9 +1805,8 @@ def main():
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
         return
     if opts.mode in ("search", "api"):
-        index = Index(prefer_locked=opts.mode == "api" and opts.locked)
         if opts.mode == "search":
-            result = index.search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts)
+            result = Index().search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts)
         else:
             lock = None
             if opts.locked:
@@ -1782,7 +1815,7 @@ def main():
                 lock = json.loads(LOCK.read_bytes())
                 if lock.get("registry") != registry():
                     raise Error("sparse lock belongs to a different ASMR registry")
-            records = [index.api(export, lock) for export in opts.exports]
+            records = api_records(opts.exports, lock)
             if opts.brief:
                 records = [api_brief(record) for record in records]
             result = records[0] if len(records) == 1 else records
