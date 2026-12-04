@@ -73,6 +73,7 @@ api_mn_\name: .asciz "\name"
 .endr
 api_linux_prefix:   .asciz "linux_syscall"
 .equ API_LINUX_PREFIX_LEN, . - api_linux_prefix - 1
+api_linux_sysl:     .asciz "linux_sysl"
 api_linux_writes:   .byte 1, 128, 64, 4   # rax, rdi, rsi, rdx
 .irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
 api_mn_\name: .asciz "\name"
@@ -774,6 +775,12 @@ api_analyze_insn:
     cmpb  $'l', (%r12)
     jne   .Laai_chk_push
     movq  %r12, %rdi
+    test_str api_linux_sysl
+    jz    .Laai_linux_prefix
+    xorl  %eax, %eax
+    jmp   .Laai_linux_args
+.Laai_linux_prefix:
+    movq  %r12, %rdi
     gas_test_cstr api_linux_prefix, mem_starts_with
     jz    .Laai_chk_push
     movzbl API_LINUX_PREFIX_LEN(%r12), %eax
@@ -783,7 +790,8 @@ api_analyze_insn:
     cmpb  $0, API_LINUX_PREFIX_LEN+1(%r12)
     jne   .Laai_chk_push
 
-    # Read and write operands in the order the macro emits its movq instructions.
+.Laai_linux_args:
+    # Read and write operands in the order the macro emits its moves.
     movl  %eax, %r12d
     xorq  %r14, %r14
     leaq  api_op1_buf(%rip), %rbx
