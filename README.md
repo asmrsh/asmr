@@ -126,6 +126,13 @@ Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, ass
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.
 Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested
 exports, resolved package versions, and the hashes of the required objects.
+Packages can publish groups of GAS macros or constants that are commonly used
+together. Under `[reuse]`, set `bundle_headers = [["macro_a", "macro_b"]]`
+before publishing a new release. Each export still has its own artifact. ASMR
+uses the gzip bundle only when every member is requested and the bundle is
+smaller than the remaining individual downloads. Clients without header bundle
+support fetch the individual files from the same lock.
+
 `asmr sync` restores both dependency sets. Use `--prefer-locked` with
 `asmr reuse add`, `plan` or `remove` to reuse unchanged export pins. ASMR verifies
 cached metadata against the locked hashes and looks up new exports in the registry.

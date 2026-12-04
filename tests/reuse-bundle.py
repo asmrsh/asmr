@@ -99,6 +99,54 @@ with tempfile.TemporaryDirectory() as temp:
             assert call(restored, "sync") == ["/" + artifact.relative_to(root).as_posix()]
             assert (restored / installed).read_bytes() == (cold / installed).read_bytes()
 
+            headers = root / "headers"
+            (headers / "include/headers").mkdir(parents=True)
+            groups = [["header_first", "header_second"], ["header_third", "header_fourth", "header_fifth"]]
+            names = sum(groups, [])
+            (headers / "asmr.toml").write_text(
+                '[package]\nname = "headers"\nversion = "1.0.0"\n'
+                + f'[reuse]\nbundle_headers = {json.dumps(groups)}\n'
+            )
+            (headers / "include/headers/macros.inc").write_text("".join(
+                f".macro {name}\n    .byte 0x90\n.endm\n" for name in names
+            ))
+            subprocess.run([sys.executable, publisher, "--compress", "--out", root,
+                            "--url", base + "/assets/{package}/{version}/{asset}", headers], check=True)
+            terms_for_headers = [f"headers::{name}" for name in names]
+            single_header = new_project("single-header")
+            urls = call(single_header, "add", terms_for_headers[0])
+            assert len(urls) == 1 and urls[0].endswith((".inc", ".inc.gz")), urls
+            records = [path for path in Handler.requests if "/packages/headers/" in path]
+            assert len(records) == 1, Handler.requests
+
+            two_groups = new_project("two-header-groups")
+            urls = call(two_groups, "add", *terms_for_headers)
+            assert len(urls) == 2 and all(url.endswith(".pack.gz") for url in urls), urls
+            header_lock = json.loads((two_groups / "asmr.reuse.lock").read_bytes())
+            assert len(header_lock["header_bundles"]) == 2
+            assert len(header_lock["files"]) == len(names)
+            assert not header_lock.get("bundles")
+            header_dir = ".asmr/include/asmr-reuse/headers"
+            for name in names:
+                assert (two_groups / header_dir / f"{name}.inc").is_file()
+            assert not call(two_groups, "sync")
+
+            warm_headers = new_project("warm-headers")
+            urls = call(warm_headers, "add", *terms_for_headers[:-1])
+            assert len(urls) == 3 and sum(url.endswith(".pack.gz") for url in urls) == 1, urls
+            assert not (warm_headers / header_dir / f"{names[-1]}.inc").exists()
+            urls = call(warm_headers, "add", terms_for_headers[-1])
+            assert len(urls) == 1 and urls[0].endswith((".inc", ".inc.gz")), urls
+
+            individual_headers = new_project("individual-headers")
+            del header_lock["header_bundles"]
+            (individual_headers / "asmr.reuse.lock").write_text(json.dumps(header_lock))
+            urls = call(individual_headers, "sync")
+            assert len(urls) == len(names) and all(url.endswith((".inc", ".inc.gz")) for url in urls), urls
+            for name in names:
+                path = Path(header_dir) / f"{name}.inc"
+                assert (two_groups / path).read_bytes() == (individual_headers / path).read_bytes()
+
             bad_member = new_project("bad-member")
             unpacked = bytearray(gzip.decompress(artifact.read_bytes()))
             unpacked[0] ^= 1

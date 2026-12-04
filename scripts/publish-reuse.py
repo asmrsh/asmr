@@ -193,11 +193,13 @@ class Package:
                                   "sha256": reuse.digest(payload)}
         return record
 
-def write_export(out, pkg, symbol, files, required, bundle_index=None, constant=None):
+def write_export(out, pkg, symbol, files, required, bundle_index=None, constant=None, header_bundle=None):
     required = sorted(set(required))
     record = {"files": files, "requires": required}
     if bundle_index is not None:
         record["bundle_index"] = bundle_index
+    if header_bundle is not None:
+        record["header_bundle"] = header_bundle
     if constant is not None:
         record.update(kind="constant", value=str(constant))
     elif symbol in pkg.macros:
@@ -234,6 +236,25 @@ def section_closure(start, edges):
     return [start] + sorted(visited - {start})
 
 
+def bundle_payload(out, pkg, files, url):
+    members = sorted(files)
+    directory = out / "assets" / pkg.path
+    data = b"".join((directory / f"reuse-{key}.{files[key]['kind']}").read_bytes() for key in members)
+    payload = gzip_bytes(data)
+    sha = reuse.digest(payload)
+    asset = f"reuse-{sha}.pack.gz"
+    bundle = {"sha256": sha, "size": len(payload), "members": members,
+              "url": url.format(package=quote(pkg.name), version=pkg.version, asset=asset)}
+    return directory / asset, payload, reuse.encode({"bundle": bundle})
+
+
+def store_bundle(out, pkg, asset, payload, metadata):
+    asset.write_bytes(payload)
+    key = reuse.digest(metadata)
+    reuse.atomic(out / "index" / reuse.SCHEMA / "packages" / pkg.path / f"{key}.json", metadata)
+    return key
+
+
 def write_bundle(out, pkg, exports, url):
     objects, references = {}, {}
     for symbol, files, _ in exports:
@@ -245,23 +266,37 @@ def write_bundle(out, pkg, exports, url):
     if len(objects) < 2 or sum(f["size"] for f in objects.values()) > reuse.BUNDLE_LIMIT:
         return None, set()
 
-    members = sorted(objects)
-    directory = out / "assets" / pkg.path
-    data = b"".join((directory / f"reuse-{key}.o").read_bytes() for key in members)
-    payload = gzip_bytes(data)
-    sha = reuse.digest(payload)
-    asset = f"reuse-{sha}.pack.gz"
-    bundle = {"sha256": sha, "size": len(payload), "members": members,
-              "url": url.format(package=quote(pkg.name), version=pkg.version, asset=asset)}
-    metadata = reuse.encode({"bundle": bundle})
-    anchor = min(members, key=lambda key: (len(references[key]), key))
+    asset, payload, metadata = bundle_payload(out, pkg, objects, url)
+    anchor = min(objects, key=lambda key: (len(references[key]), key))
     symbols = references[anchor]
     if len(payload) + len(metadata) + 80 * len(symbols) >= sum(reuse.transfer(f)["size"] for f in objects.values()):
         return None, set()
-    (directory / asset).write_bytes(payload)
-    key = reuse.digest(metadata)
-    reuse.atomic(out / "index" / reuse.SCHEMA / "packages" / pkg.path / f"{key}.json", metadata)
-    return key, symbols
+    return store_bundle(out, pkg, asset, payload, metadata), symbols
+
+
+def write_header_bundles(out, pkg, exports, url):
+    groups = pkg.settings.get("bundle_headers", [])
+    if not isinstance(groups, list):
+        raise reuse.Error(f"{pkg.name}: bundle_headers must list groups of exported headers")
+    if not groups:
+        return {}
+    headers = {symbol: files[0] for symbol, files, _ in exports if len(files) == 1 and files[0]["kind"] == "inc"}
+    used, pointers = set(), {}
+    for group in groups:
+        if (not isinstance(group, list) or len(group) < 2
+                or any(not isinstance(name, str) or name not in headers for name in group)
+                or len(set(group)) != len(group) or not used.isdisjoint(group)):
+            raise reuse.Error(f"{pkg.name}: bundle_headers requires disjoint groups of at least two exported headers")
+        used.update(group)
+        files = {headers[name]["sha256"]: headers[name] for name in group}
+        if len(files) != len(group) or sum(f["size"] for f in files.values()) > reuse.BUNDLE_LIMIT:
+            raise reuse.Error(f"{pkg.name}: duplicate or oversized artifacts in bundle_headers")
+        asset, payload, metadata = bundle_payload(out, pkg, files, url)
+        if (len(metadata) <= reuse.METADATA_LIMIT
+                and len(payload) < sum(reuse.transfer(f)["size"] for f in files.values())):
+            pointer = store_bundle(out, pkg, asset, payload, metadata)
+            pointers.update((name, pointer) for name in group)
+    return pointers
 
 
 def emit(out, packages, url, only=None, compress=False, bundle=False):
@@ -372,8 +407,10 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             records.append((alias, [], [(f"{pkg.name}::{target}", "")]))
         key, symbols = (write_bundle(out, pkg, records, url) if bundle or pkg.settings.get("bundle") else
                         (None, set()))
+        headers = write_header_bundles(out, pkg, records, url)
         for name, files, requires in records:
-            write_export(out, pkg, name, files, requires, key if name in symbols else None, constants.get(name))
+            write_export(out, pkg, name, files, requires, key if name in symbols else None,
+                         constants.get(name), headers.get(name))
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 
 def main():

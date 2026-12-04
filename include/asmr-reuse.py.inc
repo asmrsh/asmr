@@ -487,7 +487,7 @@ class Resolver:
 
     def visit(self, pending):
         versions, files, seen = {}, {}, {}
-        bundle_indices = {}
+        bundle_indices, header_indices = {}, {}
         alternatives, undo = [], []
         problem = None
 
@@ -548,6 +548,12 @@ class Resolver:
                 if bundle_indices.get(key, bundle_pointer) != bundle_pointer:
                     raise Error(f"conflicting bundle indexes for {package}@{selected}")
                 remember(bundle_indices, key, bundle_pointer)
+            if "header_bundle" in meta:
+                pointer_to_bundle = meta["header_bundle"]
+                if not isinstance(pointer_to_bundle, str) or not HASH.fullmatch(pointer_to_bundle):
+                    raise Error(f"invalid header bundle hash for {entry}@{selected}")
+                key = (package, selected, pointer_to_bundle)
+                remember(header_indices, key, header_indices.get(key, 0) + 1)
             try:
                 for file in meta["files"]:
                     key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
@@ -562,28 +568,35 @@ class Resolver:
             remember(seen, entry, pointer)
             required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
             pending = prepend(required, pending)
-        return versions, files, bundle_indices, seen
+        return versions, files, bundle_indices, header_indices, seen
 
     def plan(self, roots):
         pending = prepend([(*parse_spec(s), "project") for s in roots])
-        versions, files, bundle_indices, records = self.visit(pending)
+        versions, files, bundle_indices, header_indices, records = self.visit(pending)
         lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
                 "versions": versions, "records": dict(sorted(records.items())),
                 "files": [files[k] for k in sorted(files)]}
         groups = {}
         for file in lock["files"]:
-            if file["kind"] == "o":
-                groups.setdefault(file["name"].split("::", 1)[0], set()).add(file["sha256"])
-        bundles = []
-        for (package, selected), pointer in sorted(bundle_indices.items()):
-            members = groups.get(package, set())
-            if len(members) < 2:
-                continue
-            bundle = self.index.object(package, selected, pointer)["bundle"]
-            if set(bundle_members(bundle)) <= members:
-                bundles.append({**bundle, "package": package})
-        if bundles:
-            lock["bundles"] = bundles
+            kind = file["kind"]
+            package = file["name"].split("::" if kind == "o" else "/", 1)[0]
+            groups.setdefault((kind, package), set()).add(file["sha256"])
+        indices = {
+            "bundles": ("o", [(package, selected, pointer)
+                              for (package, selected), pointer in bundle_indices.items()]),
+            "header_bundles": ("inc", [key for key, count in header_indices.items() if count > 1]),
+        }
+        for field, (kind, candidates) in indices.items():
+            bundles = []
+            for package, selected, pointer in sorted(candidates):
+                members = groups.get((kind, package), set())
+                if len(members) < 2:
+                    continue
+                bundle = self.index.object(package, selected, pointer)["bundle"]
+                if set(bundle_members(bundle)) <= members:
+                    bundles.append({**bundle, "package": package})
+            if bundles:
+                lock[field] = bundles
         validate_sources(lock)
         return lock
 
@@ -734,7 +747,7 @@ def validate_sources(lock):
     base = registry()
     if lock.get("registry", base) != base:
         raise Error("dependency lock belongs to a different ASMR registry")
-    objects = {}
+    sizes = {}
     for file in lock["files"]:
         kind = file["kind"]
         if kind not in ("o", "inc") or not HASH.fullmatch(file["sha256"]):
@@ -746,19 +759,22 @@ def validate_sources(lock):
             variants.append((file["gzip"], ".gz"))
         for artifact, extension in variants:
             validate_transfer(base, package, selected, artifact, f"reuse-{file['sha256']}.{kind}{extension}")
-        if kind == "o":
-            objects[package, file["sha256"]] = file["size"]
-    packages = set()
-    for bundle in lock.get("bundles", []):
-        package = identity(bundle["package"])
-        selected = identity(lock["versions"][package])
-        members = bundle_members(bundle)
-        if package in packages or any((package, key) not in objects for key in members):
-            raise Error(f"invalid bundle membership for {package}@{selected}")
-        validate_transfer(base, package, selected, bundle, f"reuse-{bundle['sha256']}.pack.gz")
-        if bundle["size"] > BUNDLE_LIMIT or sum(objects[package, key] for key in members) > BUNDLE_LIMIT:
-            raise Error(f"bundle exceeds the size limit for {package}@{selected}")
-        packages.add(package)
+        sizes[kind, package, file["sha256"]] = file["size"]
+    for field, kind in (("bundles", "o"), ("header_bundles", "inc")):
+        packages, used = set(), set()
+        for bundle in lock.get(field, []):
+            package = identity(bundle["package"])
+            selected = identity(lock["versions"][package])
+            members = bundle_members(bundle)
+            keys = {(kind, package, key) for key in members}
+            if (not keys <= sizes.keys() or not keys.isdisjoint(used)
+                    or (kind == "o" and package in packages)):
+                raise Error(f"invalid bundle membership for {package}@{selected}")
+            validate_transfer(base, package, selected, bundle, f"reuse-{bundle['sha256']}.pack.gz")
+            if bundle["size"] > BUNDLE_LIMIT or sum(sizes[key] for key in keys) > BUNDLE_LIMIT:
+                raise Error(f"bundle exceeds the size limit for {package}@{selected}")
+            used.update(keys)
+            packages.add(package)
 
 def transfer(file):
     return file.get("gzip", file)
@@ -767,7 +783,7 @@ def choose_transfers(lock, artifacts):
     missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
     individual = set(missing)
     bundles = []
-    for bundle in lock.get("bundles", []):
+    for bundle in (*lock.get("bundles", []), *lock.get("header_bundles", [])):
         covered = individual.intersection(bundle["members"])
         if bundle["size"] < sum(transfer(artifacts[key])["size"] for key in covered):
             bundles.append(bundle)
