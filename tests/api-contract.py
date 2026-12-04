@@ -175,6 +175,12 @@ sample_close_raw:
 sample_close_macro:
     close_fd %rsi
     ret
+.rodata
+.globl sample_compiler_section
+gas_rust_section sample_compiler_section, none, .text.unlikely
+sample_compiler_section:
+    movq %rsi, %rax
+    ret
 """
     (project / "src" / "main.s").write_bytes(source.replace("\n", "\r\n").encode())
     for command in ("api", "tree"):
@@ -213,6 +219,8 @@ sample_close_macro:
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_close_raw " in line or "sample_close_macro " in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, rdi, r11 | ret: rax"] * 2, output
+        assert any("sample_compiler_section " in line and
+                   line.endswith("# in: rsi | clobber: rax | ret: rax") for line in lines), output
 
     limit = int(subprocess.check_output([asmr, "api", "--max-source-bytes"], text=True))
     assert limit > 256 * 1024

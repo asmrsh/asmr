@@ -63,6 +63,7 @@ api_str_nl:        .asciz "\n"
 api_dir_globl:     .asciz ".globl"
 api_gas_comdat:    .asciz ".gas_comdat"
 api_gas_rodata:    .asciz ".gas_rodata_comdat"
+api_rust_section:  .asciz "gas_rust_section"
 .irp name, global, section, text, rodata, data, bss, macro, endm
 api_dir_\name: .asciz ".\name"
 .endr
@@ -1144,6 +1145,7 @@ api_scan_file:
     jmp   .Lasf_next
 
 .Lasf_chk_dir:
+    branch_str_any %r14, .Lasf_text, api_rust_section
     cmpb  $'.', (%r14)
     jne   .Lasf_insn
     cmpb  $'g', 1(%r14)
