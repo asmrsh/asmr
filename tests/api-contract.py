@@ -126,6 +126,15 @@ sample_save_positional:
 sample_save_keywords:
     gas_save_args sixth=rax, fourth = rdx, second=r11, first=rsi
     ret
+.globl sample_pass_raw, sample_pass_macro
+sample_pass_raw:
+    movq %rsi, %rdi
+    movq %rdi, %rsi
+    movq %r8, %rcx
+    ret
+sample_pass_macro:
+    gas_pass_args fourth=r8, first=rsi, second=rdi
+    ret
 .globl sample_syscall_raw
 sample_syscall_raw:
     movq %rsi, %rax
@@ -206,6 +215,8 @@ sample_compiler_section:
         assert contracts == ["in: rdx | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax"] * 2, output
         contracts = [line.split("# ", 1)[1] for line in lines if "sample_save_" in line]
         assert contracts == ["in: rdi, rcx, r9 | clobber: rax, rdx, rsi, r11 | ret: rax"] * 3, output
+        contracts = [line.split("# ", 1)[1] for line in lines if "sample_pass_" in line]
+        assert contracts == ["in: rsi, r8 | clobber: rcx, rsi, rdi | ret: void"] * 2, output
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_syscall_raw " in line or "sample_syscall_macro " in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, r11 | ret: rax"] * 2, output

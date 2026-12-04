@@ -69,7 +69,7 @@ api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop, gas_save_args
+.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop, gas_save_args, gas_pass_args
 api_mn_\name: .asciz "\name"
 .endr
 api_linux_prefix:   .asciz "linux_syscall"
@@ -332,10 +332,12 @@ api_record_reads:
     orq   %rax, api_cur_in(%rip)
     ret
 
-# Apply the ordered moves emitted by gas_save_args, including keyword slots.
-api_analyze_save_args:
+# Apply ordered moves between the ABI registers and named register slots.
+# esi selects the direction: 0 saves arguments, 1 passes them.
+api_analyze_arg_moves:
     gas_push rbx, r12, r13, r14, r15
-    subq  $48, %rsp
+    subq  $64, %rsp
+    movl  %esi, 48(%rsp)
     movq  %rdi, %r13
     movq  %rsp, %rdi
     movq  $-1, %rax
@@ -419,6 +421,10 @@ api_analyze_save_args:
     js    2f
     leaq  api_arg_order(%rip), %rax
     movzbl (%rax,%r14), %ecx
+    cmpl  $0, 48(%rsp)
+    je    .Lasa_copy
+    xchgq %rcx, %r12
+.Lasa_copy:
     movl  $1, %edi
     shll  %cl, %edi
     call  api_record_reads
@@ -427,7 +433,7 @@ api_analyze_save_args:
     incq  %r14
     cmpq  $6, %r14
     jb    1b
-    addq  $48, %rsp
+    addq  $64, %rsp
     gas_pop r15, r14, r13, r12, rbx
     ret
 
@@ -658,9 +664,17 @@ api_analyze_insn:
 .Laai_try_save_args:
     movq  %r12, %rdi
     test_str api_mn_gas_save_args
+    jnz   .Laai_save_args
+    movq  %r12, %rdi
+    test_str api_mn_gas_pass_args
     jz    .Laai_split_ops
+    movl  $1, %esi
+    jmp   .Laai_arg_moves
+.Laai_save_args:
+    xorl  %esi, %esi
+.Laai_arg_moves:
     movq  %r13, %rdi
-    call  api_analyze_save_args
+    call  api_analyze_arg_moves
     jmp   .Laai_done
 
 .Laai_split_ops:
