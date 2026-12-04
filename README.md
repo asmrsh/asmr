@@ -176,11 +176,14 @@ defaults still matter. Use exact matching for macros invoked with keyword
 arguments or defined with alternate syntax or repeated expansion.
 Publishers opt new versions into this index with `macro_fingerprints = true`
 under `[reuse]`. Also set `macro_fingerprints_with_constants = true` in a new
-release to index straight-line macros whose injected constants appear only as
+release to index supported macros whose injected constants appear only as
 immediate operands. For example, a macro using `$LINUX_WRITE` can then match
 an otherwise identical local macro using `$1`. This uses the exported default
 value. Verify the expansion in the consumer if it overrides that value.
 Macros with sparse dependencies are excluded from this match index.
+Registry maintainers can use `scripts/backfill-reuse-code.py --macros` with
+exact release pins to add standalone macros to the search index from verified
+published headers. This keeps the release metadata and its hash intact.
 
 Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, assemble
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.

@@ -15,6 +15,7 @@ import tomllib
 from urllib.parse import quote
 
 from reuse_elf import Object
+from reuse_macro import TOKEN, literal_macro
 
 loader = importlib.machinery.SourceFileLoader("reuse", str(Path(__file__).with_name("asmr-reuse")))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -27,13 +28,7 @@ API_CONTRACT = r"in: [^\r\n|]+ \| clobber: [^\r\n|]+ \| ret: [^\r\n|]+"
 SOURCE_CONTRACT = re.compile(rf"^[ \t]*([.\w]+):[ \t]*# asmr-api: ({API_CONTRACT})$", re.M)
 MACRO_CONTRACT = re.compile(rf"^[ \t]*# asmr-api: ({API_CONTRACT})\n(?=[ \t]*\.macro[ \t])", re.M)
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
-TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 MACRO_OPCODE = re.compile(r"^[ \t]*(?:(?:[.\w$@\\]|\\\(\))+:[ \t]*)*([.\w]+)(?=[ \t#;]|$)")
-LITERAL_INSTRUCTION = re.compile(
-    r"[ \t]*(?:(?:mov|lea|add|sub|cmp|test|and|or|xor|push|pop)[bwlq]"
-    r"[ \t]+[ .\t%$(),+\-\\a-zA-Z0-9_]+|syscall[ \t]*)"
-)
-CONSTANT_IMMEDIATE = re.compile(r"(?<=[ \t,])\$([A-Za-z_][A-Za-z0-9_]*)(?=[ \t]*(?:,|$))")
 
 def run(args, cwd):
     subprocess.run(args, cwd=cwd, check=True)
@@ -213,32 +208,6 @@ class Package:
                 record["gzip"] = {"url": record["url"] + ".gz", "size": len(payload),
                                   "sha256": reuse.digest(payload)}
         return record
-
-def literal_macro(macro, equates):
-    lines = macro.splitlines()
-    if equates.keys() & set(TOKEN.findall(lines[0].partition("#")[0])):
-        return None
-    used = set()
-
-    def immediate(match):
-        name = match[1]
-        if name not in equates:
-            return match[0]
-        used.add(name)
-        return f"${equates[name]}"
-
-    for i in range(1, len(lines) - 1):
-        code, marker, comment = lines[i].partition("#")
-        if not code.strip():
-            continue
-        if not LITERAL_INSTRUCTION.fullmatch(code):
-            return None
-        code = CONSTANT_IMMEDIATE.sub(immediate, code)
-        if equates.keys() & set(TOKEN.findall(code)):
-            return None
-        lines[i] = code + marker + comment
-    return "\n".join(lines).encode() if used == equates.keys() else None
-
 
 def write_export(out, pkg, symbol, files, required, constant, bundles, macro_with_literals=None):
     required = sorted(set(required))

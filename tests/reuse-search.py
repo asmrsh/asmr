@@ -193,11 +193,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     )
     (code_package / "include").mkdir()
     macro_body = "    movq \\source, %rax\n    addq $7, %rax\n"
+    constant_body = "    cmpq $CODE_STEP, %rax\n    jne 1f\n    addq $CODE_STEP, %rax\n1:\n"
     (code_package / "include/macros.inc").write_text(
         "# asmr-api: in: source operand | clobber: rax | ret: rax\n"
         ".macro code_add source\n" + macro_body + ".endm\n"
         ".macro code_call\n    call code_original\n.endm\n"
-        ".macro code_step\n    addq $CODE_STEP, %rax\n.endm\n"
+        ".macro code_step\n" + constant_body + ".endm\n"
         ".macro code_address\n    movq CODE_STEP(%rip), %rax\n.endm\n"
         ".macro code_default value=CODE_STEP\n    movq \\value, %rax\n.endm\n"
     )
@@ -244,9 +245,23 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     macro_hash = macros_by_name["code/code_add"]["macro_sha256"]
     macro_params_hash = macros_by_name["code/code_add"]["macro_params_sha256"]
     literal_hash = macros_by_name["code/code_step"]["macro_sha256"]
+    legacy_index = legacy_published / "index"
+    legacy_env = dict(os.environ, ASMR_INDEX=legacy_index.as_uri(), XDG_CACHE_HOME=str(root / "legacy-cache"))
+    backfill = [sys.executable, publisher.with_name("backfill-reuse-code.py"), "--macros",
+                "--out", legacy_index / "reuse/v1"]
+    legacy_path = Path(subprocess.check_output(backfill + ["code::code_step@=1.0.0"],
+                                               env=legacy_env, text=True).strip())
+    legacy_metadata = legacy_index / "reuse/v1/packages/code/1.0.0" / legacy_path.name
+    assert hashlib.sha256(legacy_metadata.read_bytes()).hexdigest() == legacy_path.stem
+    assert "macro_sha256" not in json.loads(legacy_metadata.read_bytes())
+    assert json.loads(legacy_path.read_bytes())["macro_sha256"] == literal_hash
+    failure = subprocess.run(backfill + ["code::code_call@=1.0.0"], env=legacy_env,
+                             capture_output=True, text=True)
+    assert failure.returncode and "macro has sparse dependencies" in failure.stderr, failure
+    assert len(list(legacy_path.parent.glob("*.json"))) == 1
     literal_macros = root / "literal-macros.inc"
-    literal_macros.write_text(".macro step\n    addq $7, %rax\n.endm\n"
-                              ".macro different_step\n    addq $8, %rax\n.endm\n")
+    literal_macros.write_text(".macro step\n" + constant_body.replace("CODE_STEP", "7") + ".endm\n"
+                              ".macro different_step\n" + constant_body.replace("CODE_STEP", "8") + ".endm\n")
     macros = root / "local-macros.inc"
     macros.write_text("".join(f".macro {name} source\n{text}.endm\n"
                                for name, text in (("alpha", macro_body), ("beta", macro_body),
