@@ -223,14 +223,10 @@ asmr_release_source_allowed:
     append_cstr %r13
     movq  %rax, %r12
     append_str str_tar_suffix
-    movq  %r14, %rdi
-    test_str reg_release_buf
-    jnz   .Lsource_allowed
+    branch_str_any %r14, .Lsource_allowed, reg_release_buf
     movq  %r12, %rax
     append_str str_old_suffix
-    movq  %r14, %rdi
-    test_str reg_release_buf
-    jnz   .Lsource_allowed
+    branch_str_any %r14, .Lsource_allowed, reg_release_buf
     jmp   .Lsource_denied
 .Lsource_custom:
     movq  asmr_g_index(%rip), %rax

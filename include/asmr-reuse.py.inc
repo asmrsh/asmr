@@ -2204,6 +2204,8 @@ def main(asmr_executable=None):
     scan.add_argument("--diff", action="store_true", help="include proposed source changes in the report")
     scan.add_argument("--encoding", help="measure with a tiktoken encoding instead of UTF-8 bytes")
     scan.add_argument("--net-positive", action="store_true", help="keep only edits that pay for their macro definitions")
+    scan.add_argument("--only-rule", metavar="NAME", action="append", default=[],
+                      help="limit rewrites to named rules from the scan report (repeatable)")
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
                       help="verify rewrites using a locked macro template")
     scan.add_argument("--locked", action="store_true", help="discover macro templates in installed locked exports")
@@ -2336,6 +2338,8 @@ def main(asmr_executable=None):
                     flags.extend(("--" + name.replace("_", "-"), str(value)))
             for macro in opts.macro:
                 flags.extend(("--macro", macro))
+            for rule in opts.only_rule:
+                flags.extend(("--only-rule", rule))
             for path in opts.unit:
                 flags.extend(("--unit", path))
             for path in opts.includes:

@@ -200,8 +200,11 @@ sample_close_macro:
 
     scanner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
     output = subprocess.check_output(
-        [asmr, "reuse", "scan", "--workspace", "first", "--workspace", "second", "--apply", "--api-check"],
+        [asmr, "reuse", "scan", "--workspace", "first", "--workspace", "second", "--apply", "--api-check",
+         "--only-rule", "gas_nop5", "--only-rule", "gas_nop8"],
         cwd=project, env=env, text=True,
     )
-    assert output.splitlines() == ["apply", "--verify", "--workspace", "--api-check", "--", "first", "second"], output
+    assert output.splitlines() == ["apply", "--verify", "--workspace", "--api-check",
+                                   "--only-rule", "gas_nop5", "--only-rule", "gas_nop8",
+                                   "--", "first", "second"], output
 print("Declared contracts and ordinary source inference verified.")

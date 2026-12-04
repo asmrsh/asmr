@@ -112,6 +112,7 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
 - Verify staged headers with `asmr reuse scan --staged --callers --api-check` on compatible builds. For one header and an explicit caller, use `gas-macro scan include/shared.inc --verify --unit src/main.s`.
 - To find missing templates across projects, use `asmr reuse scan --workspace . --installed-only --discover 10 --cross-project --unmatched --encoding o200k_base` with a compatible client and scanner.
 - Prefer `asmr reuse scan --workspace . --apply --api-check --net-positive --encoding o200k_base` for batch replacement with a compatible scanner. Workspace apply uses available macros, verifies assembly and APIs, and skips files with existing Git edits.
+- Use `--only-rule NAME` to batch-apply selected rules from the scan report. Keep the feature flags needed for optional rules.
 
 ## Non-Negotiable Safety Rules (Verified by `asff`)
 

@@ -480,9 +480,7 @@ asmr_cmd_tree:
     jmp   .Lact_next_arg
 
 .Lact_chk_api1:
-    movq  %r13, %rdi
-    test_str tr_flag_api1
-    jnz   .Lact_set_api
+    branch_str_any %r13, .Lact_set_api, tr_flag_api1
     movq  %r13, %rdi
     test_str tr_flag_api2
     jz    .Lact_next_arg

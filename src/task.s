@@ -167,12 +167,7 @@ asmr_cmd_task:
 
     movq  asmr_g_argv(%rip), %r13
     movq  16(%r13), %r14       # argv[2]
-    movq  %r14, %rdi
-    test_str tsk_flag_list1
-    jnz   .Ltsk_list
-    movq  %r14, %rdi
-    test_str tsk_flag_list2
-    jnz   .Ltsk_list
+    branch_str_any %r14, .Ltsk_list, tsk_flag_list1, tsk_flag_list2
 
     # Look up [tasks].<argv[2]>
     leaq  tsk_toml_buf(%rip), %rdi

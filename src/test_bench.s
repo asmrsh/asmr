@@ -634,13 +634,9 @@ asmr_cmd_bench:
 .Ltcb_arg_l:
     cmpq  %r14, %rbx
     jae   .Ltcb_arg_done
-    movq  (%r15,%rbx,8), %rdi
-    test_str tb_flag_iters
-    jnz   .Ltcb_get_n
+    branch_str_any "(%r15,%rbx,8)", .Ltcb_get_n, tb_flag_iters
 
-    movq  (%r15,%rbx,8), %rdi
-    test_str tb_flag_n
-    jnz   .Ltcb_get_n
+    branch_str_any "(%r15,%rbx,8)", .Ltcb_get_n, tb_flag_n
 
     movq  (%r15,%rbx,8), %r13
     incq  %rbx

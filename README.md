@@ -370,6 +370,9 @@ With a compatible scanner, use
 `asmr reuse scan --workspace . --apply --api-check --net-positive --encoding o200k_base`
 to apply verified replacements across the workspace. This uses available
 dependencies and skips files with existing Git edits.
+Repeat `--only-rule NAME` with rule names from the scan report when applying
+only selected kinds of replacements. For example, use `--strings --only-rule irp_asciz`
+to apply only groups of matching string declarations.
 Use `--net-positive --encoding o200k_base` to keep only groups
 that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.

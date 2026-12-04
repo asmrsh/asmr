@@ -721,9 +721,7 @@ tls_add_discovered_tool:
     testl %eax, %eax
     jz    .Ladt_ret
 
-    movq  %r12, %rdi
-    test_str tls_pkg_asmr
-    jnz   .Ladt_ret
+    branch_str_any %r12, .Ladt_ret, tls_pkg_asmr
 
     # Check binary actually exists in ~/.local/bin/<name>
     leaq  tls_dst_path(%rip), %rdi
@@ -888,13 +886,9 @@ asmr_cmd_update:
 
     branch_str_any %r12, .Lcu_set_all, tls_flag_all, tls_flag_a
 
-    movq  %r12, %rdi
-    test_str tls_flag_check
-    jnz   .Lcu_set_check
+    branch_str_any %r12, .Lcu_set_check, tls_flag_check
 
-    movq  %r12, %rdi
-    test_str tls_flag_force
-    jnz   .Lcu_set_force
+    branch_str_any %r12, .Lcu_set_force, tls_flag_force
 
     branch_str_any %r12, .Lcu_take_ver, tls_flag_ver, tls_flag_v
 

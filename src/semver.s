@@ -1047,9 +1047,7 @@ sv_prune_package:
 .Lprune_shared:
     cmpq  (%rsp), %r12
     je    .Lprune_unlink_lib
-    movq  %r12, %rdi
-    test_str asmr_pkg_cksum
-    jnz   .Lprune_shared_done
+    branch_str_any %r12, .Lprune_shared_done, asmr_pkg_cksum
     addq  $80, %r12
     jmp   .Lprune_shared
 .Lprune_unlink_lib:

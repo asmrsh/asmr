@@ -632,9 +632,7 @@ api_analyze_insn:
     jmp   .Laai_done
 
 .Laai_chk_sys:
-    movq  %r12, %rdi
-    test_str api_mn_syscall
-    jnz   .Laai_sys_effects
+    branch_str_any %r12, .Laai_sys_effects, api_mn_syscall
     cmpb  $'c', (%r12)
     jne   .Laai_linux
     movq  %r12, %rdi
@@ -707,9 +705,7 @@ api_analyze_insn:
     jmp   .Laai_done
 
 .Laai_chk_push:
-    movq  %r12, %rdi
-    test_str api_mn_pushq
-    jnz   .Laai_is_push
+    branch_str_any %r12, .Laai_is_push, api_mn_pushq
     movq  %r12, %rdi
     test_str api_mn_push
     jz    .Laai_chk_pop
@@ -722,9 +718,7 @@ api_analyze_insn:
     jmp   .Laai_done
 
 .Laai_chk_pop:
-    movq  %r12, %rdi
-    test_str api_mn_popq
-    jnz   .Laai_is_pop
+    branch_str_any %r12, .Laai_is_pop, api_mn_popq
     movq  %r12, %rdi
     test_str api_mn_pop
     jz    .Laai_chk_rep
@@ -747,9 +741,7 @@ api_analyze_insn:
     jmp   .Laai_done
 
 .Laai_chk_div:
-    movq  %r12, %rdi
-    test_str api_mn_divq
-    jnz   .Laai_is_div
+    branch_str_any %r12, .Laai_is_div, api_mn_divq
     movq  %r12, %rdi
     test_str api_mn_idivq
     jz    .Laai_chk_cqto
@@ -770,9 +762,7 @@ api_analyze_insn:
 
 .Laai_chk_xor:
     # Detect zero-idiom `xorq %r, %r` / `xorl %r, %r` -> pure write, NOT read!
-    movq  %r12, %rdi
-    test_str api_mn_xorq
-    jnz   .Laai_try_zero
+    branch_str_any %r12, .Laai_try_zero, api_mn_xorq
     movq  %r12, %rdi
     test_str api_mn_xorl
     jz    .Laai_general
@@ -806,9 +796,7 @@ api_analyze_insn:
     movzbl (%r12), %eax
     cmpb  $'j', %al
     je    .Laai_done
-    movq  %r12, %rdi
-    test_str api_mn_ret
-    jnz   .Laai_done
+    branch_str_any %r12, .Laai_done, api_mn_ret
 
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
@@ -1042,18 +1030,12 @@ api_scan_file:
     jne   .Lasf_insn
     cmpb  $'g', 1(%r14)
     jne   .Lasf_gas_directive
-    movq  %r14, %rdi
-    test_str api_gas_comdat
-    jnz   .Lasf_text
-    movq  %r14, %rdi
-    test_str api_gas_rodata
-    jnz   .Lasf_non_text
+    branch_str_any %r14, .Lasf_text, api_gas_comdat
+    branch_str_any %r14, .Lasf_non_text, api_gas_rodata
 
 .Lasf_gas_directive:
     # .globl / .global <sym>
-    movq  %r14, %rdi
-    test_str api_dir_globl
-    jnz   .Lasf_add_globl
+    branch_str_any %r14, .Lasf_add_globl, api_dir_globl
     movq  %r14, %rdi
     test_str api_dir_global
     jz    .Lasf_chk_sec
@@ -1107,15 +1089,7 @@ api_scan_file:
     movq  $1, api_in_text(%rip)
     jmp   .Lasf_next
 .Lasf_chk_ro:
-    movq  %r14, %rdi
-    test_str api_dir_rodata
-    jnz   .Lasf_non_text
-    movq  %r14, %rdi
-    test_str api_dir_data
-    jnz   .Lasf_non_text
-    movq  %r14, %rdi
-    test_str api_dir_bss
-    jnz   .Lasf_non_text
+    branch_str_any %r14, .Lasf_non_text, api_dir_rodata, api_dir_data, api_dir_bss
     movq  %r14, %rdi
     test_str api_dir_section
     jz    .Lasf_next
