@@ -595,15 +595,9 @@ asmr_fetch_latest_meta:
     xorl  %esi, %esi
     jmp   asmr_fetch_version_meta
 
-# Ensure current asmr_pkg_{dl,cksum} is downloaded, SHA-256 verified, and extracted in CAS
-# -> rax = 0 on success (path stored in asmr_pkg_extdir), -1 on failure
-.globl asmr_ensure_cas_extracted
-asmr_ensure_cas_extracted:
-    pushq %r12
-    subq  $48, %rsp
-    movq  $-1, %r12
-
-    # Validate the digest before using it as a path component.
+# Compute the verified CAS path without touching the network or cache.
+.globl asmr_cas_path
+asmr_cas_path:
     leaq  asmr_pkg_cksum(%rip), %rsi
     xorl  %ecx, %ecx
 .Lcas_hex_digit:
@@ -613,13 +607,13 @@ asmr_ensure_cas_extracted:
     jbe   .Lcas_hex_next
     subl  $('a' - '0'), %eax
     cmpl  $5, %eax
-    ja    .Lcas_err_sha
+    ja    .Lcas_invalid_digest
 .Lcas_hex_next:
     incq  %rcx
     cmpq  $64, %rcx
     jb    .Lcas_hex_digit
     cmpb  $0, (%rsi,%rcx,1)
-    jne   .Lcas_err_sha
+    jne   .Lcas_invalid_digest
 
     leaq  reg_cas_dir(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
@@ -627,7 +621,22 @@ asmr_ensure_cas_extracted:
     append_str str_cache_cas, asmr_pkg_cksum
     copy_str asmr_pkg_extdir, reg_cas_dir
     append_str str_extracted
+    xorl  %eax, %eax
+    ret
+.Lcas_invalid_digest:
+    movq  $-1, %rax
+    ret
 
+# Ensure current asmr_pkg_{dl,cksum} is downloaded, SHA-256 verified, and extracted in CAS
+# -> rax = 0 on success (path stored in asmr_pkg_extdir), -1 on failure
+.globl asmr_ensure_cas_extracted
+asmr_ensure_cas_extracted:
+    pushq %r12
+    subq  $48, %rsp
+    movq  $-1, %r12
+    call  asmr_cas_path
+    testq %rax, %rax
+    js    .Lcas_err_sha
     leaq  asmr_pkg_extdir(%rip), %rdi
     call  std_file_exists
     testl %eax, %eax

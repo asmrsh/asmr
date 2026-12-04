@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native whole-package locks with transitive cycles and offline restore."""
+"""Exercise native package locks, offline restore, and dependency removal."""
 import hashlib
 import io
 import json
@@ -26,6 +26,8 @@ with tempfile.TemporaryDirectory() as directory:
             for path, contents in (
                 ("asmr.toml", manifest),
                 (f"include/{name}/{name}.inc", f".equ {name.upper()}_TEST, 1\n"),
+                (f"lib/{name}.a", "!<arch>\n"),
+                ("lib/shared.a", f"fixture from {name}\n"),
             ):
                 data = contents.encode()
                 info = tarfile.TarInfo(path)
@@ -67,4 +69,37 @@ with tempfile.TemporaryDirectory() as directory:
     (legacy / "asmr.lock").write_text("\n".join(old) + "\n")
     restore(legacy, root / "unavailable")
 
-print("Native lock restored all three packages offline and migrated legacy edges.")
+    env = os.environ | {"HOME": str(first / "home"), "ASMR_INDEX": (root / "unavailable").as_uri()}
+    manifest = first / "asmr.toml"
+    lockfile = first / "asmr.lock"
+    lib = first / ".asmr/lib"
+    include = first / ".asmr/include"
+    parent_header = include / "parent/parent.inc"
+    manual = lib / "manual.a"
+    manual.write_text("local file\n")
+    sparse = lib / "libasmr-reuse.a"
+    sparse.write_text("sparse projection\n")
+
+    def sync():
+        subprocess.run([asmr, "sync"], cwd=first, env=env, check=True, timeout=15)
+        return tomllib.loads(lockfile.read_text()).get("pkg", {})
+
+    manifest.write_text(manifest.read_text().replace('parent = "^1"', 'leaf = "^1"'))
+    assert set(sync()) == {"child", "leaf"}
+    assert not parent_header.exists()
+    assert not (lib / "parent.a").exists()
+    assert (lib / "shared.a").read_text() == "fixture from child\n"
+
+    leaf_header = include / "leaf/leaf.inc"
+    leaf_header.unlink()
+    leaf_header.write_text("local replacement\n")
+    manifest.write_text(manifest.read_text().replace('leaf = "^1"', ""))
+    assert sync() == {}
+    assert leaf_header.read_text() == "local replacement\n"
+    assert not (include / "child/child.inc").exists()
+    assert {p.name for p in lib.iterdir()} == {manual.name, sparse.name}
+    lock_mtime = lockfile.stat().st_mtime_ns
+    assert sync() == {}
+    assert lockfile.stat().st_mtime_ns == lock_mtime
+
+print("Native locks restored offline, migrated legacy edges, and pruned removed packages.")

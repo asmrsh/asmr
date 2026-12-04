@@ -50,6 +50,8 @@ sv_inc_pfx:       .asciz "/include/"
 sv_lib_sub:       .asciz "/lib"
 sv_dot_asmr_inc:  .asciz ".asmr/include/"
 sv_dot_asmr_lib:  .asciz ".asmr/lib"
+sv_dot_asmr:      .asciz ".asmr"
+sv_inc_root:      .asciz ".asmr/include"
 sv_str_dot:       .asciz "."
 sv_str_dotdot:    .asciz ".."
 sv_ext_a:         .asciz ".a"
@@ -901,10 +903,12 @@ sv_resolve_from_index:
     ret
 
 # ============================================================================
-# Internal: sv_hardlink_dir(rdi=src_dir, rsi=dst_dir) -> rax = files linked
+# rdi=source directory, rsi=destination directory, rdx=file operation.
+# Returns the number of files processed.
 # ============================================================================
 sv_hardlink_dir:
     gas_push rbx, r12, r13, r14, r15
+    pushq %rdx
     movq  %rdi, %r12            # src_dir
     movq  %rsi, %r13            # dst_dir
 
@@ -917,9 +921,13 @@ sv_hardlink_dir:
     jl    .Lshd_zero
     movq  %rax, %r14            # fd
 
+    leaq  sv_project_file(%rip), %rax
+    cmpq  %rax, (%rsp)
+    jne   .Lshd_start
     movq  %r13, %rdi
     call  std_mkdir_p
 
+.Lshd_start:
     xorq  %r15, %r15            # count
 .Lshd_read:
     movq  $STD_SYS_GETDENTS64, %rax
@@ -970,7 +978,7 @@ sv_hardlink_dir:
 
     leaq  sv_src_f(%rip), %rdi
     leaq  sv_dst_f(%rip), %rsi
-    call  sv_project_file
+    call  *16(%rsp)
     incq  %r15
 .Lshd_next:
     gas_pop rbx, rcx
@@ -985,12 +993,32 @@ sv_hardlink_dir:
 .Lshd_zero:
     xorq  %rax, %rax
 .Lshd_ret:
+    addq  $8, %rsp
     gas_pop r15, r14, r13, r12, rbx
     ret
 
 # Keep already-projected hardlinks intact. Relinking the same inode advances
 # its ctime and invalidates builds that use the installed header.
 sv_project_file:
+    call  sv_same_inode
+    testl %eax, %eax
+    jz    std_hardlink_or_copy
+    xorl  %eax, %eax
+    ret
+
+sv_unproject_file:
+    call  sv_same_inode
+    testl %eax, %eax
+    jz    .Lunproject_done
+    movq  %rsi, %rdi
+    movl  $STD_SYS_UNLINK, %eax
+    syscall
+.Lunproject_done:
+    ret
+
+# Compare source and destination without following a destination symlink.
+# Preserve rdi and rsi for the caller.
+sv_same_inode:
     subq  $296, %rsp
     movq  %rdi, %r8
     movq  %rsi, %r9
@@ -998,27 +1026,184 @@ sv_project_file:
     movl  $STD_SYS_STAT, %eax
     syscall
     testq %rax, %rax
-    js    .Lproject_changed
+    js    .Linode_changed
     movq  %r9, %rdi
     leaq  144(%rsp), %rsi
     movl  $LINUX_LSTAT, %eax
     syscall
     testq %rax, %rax
-    js    .Lproject_changed
+    js    .Linode_changed
     movq  0(%rsp), %rax       # st_dev
     cmpq  144(%rsp), %rax
-    jne   .Lproject_changed
+    jne   .Linode_changed
     movq  8(%rsp), %rax       # st_ino
     cmpq  152(%rsp), %rax
-    jne   .Lproject_changed
+    jne   .Linode_changed
+    movl  $1, %eax
+    jmp   .Linode_done
+.Linode_changed:
     xorl  %eax, %eax
-    addq  $296, %rsp
-    ret
-.Lproject_changed:
+.Linode_done:
     movq  %r8, %rdi
     movq  %r9, %rsi
     addq  $296, %rsp
-    jmp   std_hardlink_or_copy
+    ret
+
+# Only clean regular project directories. The lock is still updated if the
+# project or verified cache no longer owns a corresponding hardlink.
+sv_project_directory:
+    movl  $STD_SYS_OPEN, %eax
+    movl  $(STD_O_RDONLY | STD_O_DIRECTORY | LINUX_O_NOFOLLOW), %esi
+    syscall
+    testq %rax, %rax
+    js    .Lproject_directory_done
+    movq  %rax, %rdi
+    movl  $STD_SYS_CLOSE, %eax
+    syscall
+.Lproject_directory_done:
+    ret
+
+# rdi = removed package name. No registry lookups are needed.
+sv_prune_package:
+    pushq %r12
+    movq  %rdi, %r12
+    copy_str sv_sec_buf, sv_pkg_pfx, mem_strcpy
+    movq  %rax, %rdi
+    movq  %r12, %rsi
+    call  mem_strcpy
+    read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, asmr_pkg_cksum, 80
+    testl %eax, %eax
+    jz    .Lprune_done
+    call  asmr_cas_path
+    testq %rax, %rax
+    js    .Lprune_done
+    leaq  sv_dot_asmr(%rip), %rdi
+    call  sv_project_directory
+    testq %rax, %rax
+    js    .Lprune_done
+    leaq  sv_inc_root(%rip), %rdi
+    call  sv_project_directory
+    testq %rax, %rax
+    js    .Lprune_lib
+    copy_str sv_dst_dir, sv_dot_asmr_inc, mem_strcpy
+    movq  %rax, %rdi
+    movq  %r12, %rsi
+    call  mem_strcpy
+    leaq  sv_dst_dir(%rip), %rdi
+    call  sv_project_directory
+    testq %rax, %rax
+    js    .Lprune_lib
+    copy_str sv_src_dir, asmr_pkg_extdir, mem_strcpy
+    append_mem sv_inc_pfx
+    movq  %rax, %rdi
+    movq  %r12, %rsi
+    call  mem_strcpy
+    leaq  sv_src_dir(%rip), %rdi
+    leaq  sv_dst_dir(%rip), %rsi
+    leaq  sv_unproject_file(%rip), %rdx
+    call  sv_hardlink_dir
+.Lprune_lib:
+    # A surviving package can share the same verified archive.
+    leaq  sv_pkg_cksum(%rip), %r12
+    imulq $80, sv_pkg_cnt(%rip), %rax
+    leaq  (%r12,%rax), %rdi
+    pushq %rdi
+.Lprune_shared:
+    cmpq  (%rsp), %r12
+    je    .Lprune_unlink_lib
+    movq  %r12, %rdi
+    test_str asmr_pkg_cksum, mem_streq
+    jnz   .Lprune_shared_done
+    addq  $80, %r12
+    jmp   .Lprune_shared
+.Lprune_unlink_lib:
+    leaq  sv_dot_asmr_lib(%rip), %rdi
+    call  sv_project_directory
+    testq %rax, %rax
+    js    .Lprune_shared_done
+    copy_str sv_src_dir, asmr_pkg_extdir, mem_strcpy
+    append_mem sv_lib_sub
+    leaq  sv_src_dir(%rip), %rdi
+    leaq  sv_dot_asmr_lib(%rip), %rsi
+    leaq  sv_unproject_file(%rip), %rdx
+    call  sv_hardlink_dir
+.Lprune_shared_done:
+    addq  $8, %rsp
+.Lprune_done:
+    popq  %r12
+    ret
+
+# Compare the previous canonical package tables with the resolved closure.
+# Ignore nested .deps tables and validate names before using them as paths.
+sv_prune_lock:
+    cmpq  $0, sv_has_lock(%rip)
+    je    .Lprune_lock_return
+    gas_push rbx, r12, r13
+    leaq  sv_lock_buf(%rip), %r12
+.Lprune_lock_line:
+    cmpb  $'[', (%r12)
+    jne   .Lprune_lock_skip
+    cmpl  $0x2e676b70, 1(%r12)     # pkg.
+    jne   .Lprune_lock_skip
+    leaq  5(%r12), %rsi
+    leaq  sv_dep_name(%rip), %r13
+    xorl  %ecx, %ecx
+.Lprune_lock_name:
+    movzbl (%rsi,%rcx), %eax
+    cmpb  $']', %al
+    je    .Lprune_lock_match
+    cmpl  $(SOLVER_STR_SZ - 1), %ecx
+    jae   .Lprune_lock_skip
+    cmpb  $'-', %al
+    je    .Lprune_lock_char
+    cmpb  $'_', %al
+    je    .Lprune_lock_char
+    leal  -'0'(%rax), %edx
+    cmpl  $9, %edx
+    jbe   .Lprune_lock_char
+    orl   $32, %eax
+    subl  $'a', %eax
+    cmpl  $25, %eax
+    ja    .Lprune_lock_skip
+.Lprune_lock_char:
+    movb  (%rsi,%rcx), %al
+    movb  %al, (%r13,%rcx)
+    incl  %ecx
+    jmp   .Lprune_lock_name
+.Lprune_lock_match:
+    testl %ecx, %ecx
+    jz    .Lprune_lock_skip
+    movb  $0, (%r13,%rcx)
+    xorl  %ebx, %ebx
+.Lprune_lock_find:
+    cmpq  sv_pkg_cnt(%rip), %rbx
+    jae   .Lprune_lock_drop
+    leaq  sv_pkg_names(%rip), %rdi
+    movq  %rbx, %rax
+    shlq  $6, %rax
+    addq  %rax, %rdi
+    movq  %r13, %rsi
+    call  mem_streq
+    incl  %ebx
+    testl %eax, %eax
+    jz    .Lprune_lock_find
+    jmp   .Lprune_lock_skip
+.Lprune_lock_drop:
+    movq  $1, sv_lock_dirty(%rip)
+    movq  %r13, %rdi
+    call  sv_prune_package
+.Lprune_lock_skip:
+    movb  (%r12), %al
+    testb %al, %al
+    jz    .Lprune_lock_end
+    incq  %r12
+    cmpb  $10, %al
+    jne   .Lprune_lock_skip
+    jmp   .Lprune_lock_line
+.Lprune_lock_end:
+    gas_pop r13, r12, rbx
+.Lprune_lock_return:
+    ret
 
 # Write the lock table name for package index rdi.
 sv_lock_section:
@@ -1233,6 +1418,7 @@ asmr_resolve_and_sync:
 
     leaq  sv_src_dir(%rip), %rdi
     leaq  sv_dst_dir(%rip), %rsi
+    leaq  sv_project_file(%rip), %rdx
     call  sv_hardlink_dir
     addq  %rax, sv_total_files(%rip)
 
@@ -1242,6 +1428,7 @@ asmr_resolve_and_sync:
 
     leaq  sv_src_dir(%rip), %rdi
     leaq  sv_dot_asmr_lib(%rip), %rsi
+    leaq  sv_project_file(%rip), %rdx
     call  sv_hardlink_dir
     addq  %rax, sv_total_files(%rip)
 
@@ -1249,7 +1436,8 @@ asmr_resolve_and_sync:
     jmp   .Lras_mat
 
 .Lras_write_lock:
-    # Rewrite asmr.lock whenever dirty or in upgrade mode
+    call  sv_prune_lock
+    # Keep an unchanged lock stable for incremental builds.
     cmpq  $0, sv_lock_dirty(%rip)
     je    .Lras_summary
 
