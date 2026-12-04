@@ -620,13 +620,17 @@ With `split_local_sections`, opt in to `split_merge_constants = true` to
 share fixed-size mergeable read-only constants across sparse objects.
 The publisher preserves the section's merge flags. It splits references only
 when a symbol names an entry boundary and all supported addends stay within
-that entry.
+that entry. Eligible pools store identical entries once and omit entries
+without symbols. The original alignment is preserved.
 
 With `code_fingerprints = true`, the publisher also fingerprints supported
 functions with reachable private sections, including multi-object exports.
 Private matching accepts up to 64 objects (1 MiB total), including supported
 x86-64 GOT relocations, relocated data sections and fixed-size mergeable
 constants. Their exact relocation kinds and constant entry sizes affect the hash.
+When the two fingerprints differ after constant-pool compaction, the registry
+indexes the assembled source fingerprint alongside the packaged fingerprint.
+The extra lookup record stays outside the sparse import metadata.
 Macro fingerprints also default to enabled for these packages. Set
 `macro_fingerprints` explicitly to control them independently. Supported
 wrappers with sparse dependencies carry their direct requirements in discovery results.

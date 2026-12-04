@@ -200,7 +200,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     (code_package / "src").mkdir(parents=True)
     (code_package / "asmr.toml").write_text(
         '[package]\nname="code"\nversion="1.0.0"\n[reuse]\n'
-        'code_fingerprints=true\nmacro_fingerprints=true\nsplit_local_sections=true\n'
+        'code_fingerprints=true\nmacro_fingerprints=true\nsplit_local_sections=true\nsplit_merge_constants=true\n'
     )
     (code_package / "include").mkdir()
     macro_body = "    movq \\source, %rax\n    addq $7, %rax\n"
@@ -244,6 +244,13 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '.size code_state,.-code_state\n'
     )
     (code_package / "src/state.s").write_text(state_source)
+    merge_source = (
+        '.section .rodata.cst8,"aM",@progbits,8\n.p2align 3\n'
+        '    .quad 99\nmerge_value: .quad 729\n'
+        '.section .text.code_merge,"ax",@progbits\n.globl code_merge\ncode_merge:\n'
+        '    movq merge_value(%rip), %rax\n    ret\n'
+    )
+    (code_package / "src/merge.s").write_text(merge_source)
     publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
     legacy_published = root / "literal-legacy"
     subprocess.run([sys.executable, publisher, "--out", legacy_published, code_package], check=True)
@@ -264,6 +271,13 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     state_record = next(record for record in records if record["files"][0]["name"] == "code::code_state")
     assert len(state_record["files"]) == 2 and "code_sha256" not in state_record
     state_hash = state_record["private_code_sha256"]
+    merge_record = next(record for record in records if record["files"][0]["name"] == "code::code_merge")
+    merge_hash = merge_record["private_code_sha256"]
+    merge_sidecar, = (schema / "source-code-records/code/1.0.0/code_merge").glob("*.json")
+    source_merge_hash = json.loads(merge_sidecar.read_bytes())["source_private_code_sha256"]
+    assert source_merge_hash != merge_hash and "source_private_code_sha256" not in merge_record
+    merge_objects = [published / "assets/code/1.0.0" / f"reuse-{item['sha256']}.o"
+                     for item in merge_record["files"]]
     macros_by_name = {record["files"][0]["name"]: record for record in records if record.get("kind") == "macro"}
     assert {name for name, record in macros_by_name.items() if "macro_sha256" in record} == {
         "code/code_add", "code/code_step",
@@ -386,6 +400,9 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         "local_state:\n", "local_state:\n.globl __asmr_private_alias\n.hidden __asmr_private_alias\n"
         "__asmr_private_alias:\n"))
     full_module = assemble_fixture("full_module", module_source)
+    merge_original = assemble_fixture("merge_original", merge_source.replace("code_merge", "local_merge"))
+    merge_different = assemble_fixture("merge_different",
+                                       merge_source.replace("code_merge", "local_merge").replace("729", "730"))
     hidden_callee = assemble_fixture("hidden_callee", module_source.replace(
         ".globl code_original\n", ".globl code_original\n.hidden code_original\n"))
     shared_callee = assemble_fixture("shared_callee", module_source.replace(
@@ -651,6 +668,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             for different_table in (changed_table, different_offset, writable_table):
                 assert match("--functions", different_table, "--private-relocs") == {"checked": 1, "matches": []}
             assert match("--functions", relocated_table, "--private-relocs") == {"checked": 1, "matches": []}
+            merge_main, merge_support = merge_objects
+            for candidate, support, entry_point, fingerprint in (
+                (merge_original, [], "local_merge", source_merge_hash),
+                (merge_main, ["--support", merge_support], "code_merge", merge_hash),
+            ):
+                assert match("--functions", candidate, "--private-relocs", *support) == {
+                    "checked": 1,
+                    "matches": [{
+                        "symbols": [entry_point],
+                        "results": [{"export": "code::code_merge", "version": "1.0.0", "kind": "function"}],
+                        "next_page": None,
+                    }],
+                }
+                assert Handler.requests == [f"/reuse/v1/code/{fingerprint[:2]}/{fingerprint}/1.json"]
+            assert match("--functions", merge_different, "--private-relocs") == {"checked": 1, "matches": []}
             assert match("--functions", state, "--private-relocs") == {
                 "checked": 1,
                 "matches": [{

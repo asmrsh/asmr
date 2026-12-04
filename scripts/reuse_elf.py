@@ -230,6 +230,54 @@ class Object:
                     else:
                         rejected.add(index)
         self.merge_anchors = accepted - rejected
+        unsafe_sections = {self.symbols[index][3] for index in rejected}
+        compacted = False
+        for section, stride in sorted(sections.items()):
+            if section not in unsafe_sections:
+                if self.compact_merge_constants(section, stride):
+                    compacted = True
+        return compacted
+
+    def compact_merge_constants(self, section, stride):
+        header = self.sections[section]
+        if header[6] or header[7] or self.section_groups[section] or stride % max(header[8], 1):
+            return
+        anchors = self.section_symbols[section]
+        used = set()
+        for index in anchors:
+            _, kind, _, _, offset, size = self.symbols[index]
+            if kind == 3:  # Unreferenced STT_SECTION uses the section base.
+                if offset or size:
+                    return False
+                continue
+            if kind not in (0, 1) or offset >= header[5] or offset % stride + size > stride:
+                return
+            used.add(offset // stride * stride)
+        if not used:
+            return
+
+        unique = {}
+        destinations = {}
+        data = bytearray()
+        for offset in sorted(used):
+            entry = self.data[section][offset:offset + stride]
+            if entry not in unique:
+                unique[entry] = len(data)
+                data.extend(entry)
+            destinations[offset] = unique[entry]
+        if len(data) == header[5]:
+            return
+
+        # A merge entry's neighbors are not part of its identity. Preserve
+        # the displacement of every local symbol within its own entry.
+        for index in anchors:
+            name, kind, visibility, _, offset, size = self.symbols[index]
+            if kind != 3:
+                value = destinations[offset // stride * stride] + offset % stride
+                self.symbols[index] = name, kind, visibility, section, value, size
+        self.sections[section] = (*header[:5], len(data), *header[6:])
+        self.data[section] = bytes(data)
+        return True
 
     def can_split_local(self, source, symbol):
         target = self.symbols[symbol][3]

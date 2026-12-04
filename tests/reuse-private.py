@@ -65,6 +65,9 @@ first_constant:
     .quad 123, 124
 second_constant:
     .quad 455, 456
+    .quad 999, 1000
+duplicate_constant:
+    .quad 455, 456
 .section .text.counter_first,"ax",@progbits
 .globl counter_first
 counter_first:
@@ -74,6 +77,11 @@ counter_first:
 .globl counter_second
 counter_second:
     movq second_constant+8(%rip), %rax
+    ret
+.section .text.counter_duplicate,"ax",@progbits
+.globl counter_duplicate
+counter_duplicate:
+    movq duplicate_constant+8(%rip), %rax
     ret
 .section .data.counter_pointer,"aw",@progbits
 .p2align 3
@@ -85,6 +93,27 @@ counter_load:
     movq counter_pointer(%rip), %rax
     movq (%rax), %rax
     ret
+
+.section .rodata.cst8.protected,"aM",@progbits,8
+    .quad 13
+protected_constant:
+    .quad 23, 29
+.section .text.counter_protected,"ax",@progbits
+.globl counter_protected
+counter_protected:
+    movq protected_constant+8(%rip), %rax
+    ret
+
+.section .rodata.cst8.aligned,"aM",@progbits,8
+.p2align 4
+    .quad 31
+aligned_constant:
+    .quad 37
+.section .text.counter_aligned,"ax",@progbits
+.globl counter_aligned
+counter_aligned:
+    movq aligned_constant(%rip), %rax
+    ret
 """)
     staged = root / "registry"
     subprocess.run([sys.executable, publish, "--out", staged, provider], check=True)
@@ -93,11 +122,20 @@ counter_load:
     (root / "asmr.toml").write_text('[package]\nname = "use-counter"\nversion = "1.0.0"\n')
     symbols = index / "reuse" / "v1" / "symbols"
     assert {path.stem for path in symbols.glob("*/*.json")} == {
-        "counter_get", "counter_inc", "counter_first", "counter_second", "counter_load"
+        "counter_get", "counter_inc", "counter_first", "counter_second", "counter_load",
+        "counter_duplicate", "counter_protected", "counter_aligned",
     }
     pointer = json.loads(next(symbols.glob("*/counter_load.json")).read_text())["counter"]["1.0.0"]
     metadata = index / "reuse/v1/packages/counter/1.0.0" / f"{pointer}.json"
     assert "private_code_sha256" in json.loads(metadata.read_text())
+    for suffix, values in (("protected", (13, 23, 29)), ("aligned", (31, 37))):
+        exported = next(symbols.glob(f"*/counter_{suffix}.json"))
+        pointer = json.loads(exported.read_text())["counter"]["1.0.0"]
+        files = json.loads(metadata.with_name(f"{pointer}.json").read_text())["files"]
+        pool_object = staged / "assets/counter/1.0.0" / f"reuse-{files[-1]['sha256']}.o"
+        literal = root / suffix
+        subprocess.run(["objcopy", "--dump-section", f".rodata.cst8.{suffix}={literal}", pool_object], check=True)
+        assert literal.read_bytes() == b"".join(value.to_bytes(8, "little") for value in values)
 
     subprocess.run([asmr, "reuse", "add", "counter::counter_get"], check=True, cwd=root, env=env)
     lock = root / "asmr.reuse.lock"
@@ -116,6 +154,15 @@ counter_load:
     subprocess.run([asmr, "reuse", "add", "counter::counter_second"], check=True, cwd=root, env=env)
     merged = json.loads(lock.read_text())["files"]
     assert len(merged) == 6 and not any("counter_first" in item["name"] for item in merged), merged
+    pool, = [item for item in merged if item not in all_files and ".support." in item["name"]]
+    pool_object = staged / "assets/counter/1.0.0" / f'reuse-{pool["sha256"]}.o'
+    literals = root / "literal-pool"
+    subprocess.run(["objcopy", "--dump-section", f".rodata.cst16={literals}", pool_object], check=True)
+    assert literals.read_bytes() == b"".join(value.to_bytes(8, "little") for value in (123, 124, 455, 456))
+    preview = json.loads(subprocess.check_output([asmr, "reuse", "plan", "--brief", "counter::counter_duplicate"],
+                                                cwd=root, env=env))
+    assert preview["downloads"] == 1 and preview["objects"]["cached"] == len(merged), preview
+    subprocess.run([asmr, "reuse", "add", "counter::counter_duplicate"], check=True, cwd=root, env=env)
     subprocess.run([asmr, "reuse", "add", "counter::counter_load"], check=True, cwd=root, env=env)
 
     (root / "main.s").write_text("""
@@ -127,6 +174,9 @@ _start:
     cmpq $2, %rax
     jne failure
     call counter_second
+    cmpq $456, %rax
+    jne failure
+    call counter_duplicate
     cmpq $456, %rax
     jne failure
     call counter_load

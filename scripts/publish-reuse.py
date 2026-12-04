@@ -94,6 +94,7 @@ class Package:
         self.path = f"{self.name}/{self.version}"
         self.sparse_objects = defaultdict(list)
         self.sparse_macros = defaultdict(list)
+        self.source_fingerprints = {}
 
     def read_declarations(self, source):
         for symbol, contract in SOURCE_CONTRACT.findall(source):
@@ -200,7 +201,10 @@ class Package:
             if self.elf and self.settings.get("split_unwind_frames", False):
                 self.elf.split_unwind_frames()
             if self.elf and self.settings.get("split_merge_constants", False):
-                self.elf.split_merge_constants()
+                if self.elf.split_merge_constants() and self.settings.get("code_fingerprints"):
+                    with (temp / "combined.o").open("rb") as source:
+                        data = source.read(reuse.CODE_OBJECT_LIMIT + 1)
+                    self.source_fingerprints = reuse.code_fingerprints(data, private=True) or {}
             self.public_constants = {}
             if self.settings.get("constant_prefixes") and self.headers:
                 header_obj = self.elf if header_only else self.assemble(temp, [self.header_source(temp)])
@@ -291,6 +295,12 @@ def write_export(out, pkg, symbol, files, required, constant, bundles, macro_sou
     base = out / "index" / reuse.SCHEMA
     target = base / "packages" / pkg.path / (key + ".json")
     reuse.atomic(target, meta)
+    private = record.get("private_code_sha256")
+    source = pkg.source_fingerprints.get(symbol)
+    if private and source and source != private:
+        search = base / "source-code-records" / pkg.path / symbol / (key + ".json")
+        reuse.atomic(search, reuse.encode({"artifact_sha256": files[0]["sha256"],
+                                           "source_private_code_sha256": source}))
     index = out / "index" / reuse.index_file(symbol)
     rows = json.loads(index.read_text()) if index.exists() else {}
     versions = rows.setdefault(pkg.name, {})
