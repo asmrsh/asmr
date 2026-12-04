@@ -153,6 +153,43 @@ with tempfile.TemporaryDirectory() as temp:
     cli("upgrade", "dep", error="value changed")
     assert lock.read_bytes() == original
 
+    # A scoped upgrade may move several layers together and still checks their APIs.
+    publish("leaf", "read", "1.0.0", **contract)
+    publish("adapter", "read", "1.0.0", [("leaf::read", "=1.0.0")], **contract)
+    publish("service", "run", "1.0.0", [("adapter::read", "=1.0.0")], **contract)
+    publish("unrelated", "entry", "1.0.0", **contract)
+    cli("add", "service::run@^1", "unrelated::entry@^1")
+    original = lock.read_bytes()
+    publish("leaf", "read", "1.1.0", kind="function",
+            declared_contract="in: rdi, rsi | clobber: rax, rdx | ret: rax, rdx")
+    publish("adapter", "read", "1.1.0", [("leaf::read", "=1.1.0")], **contract)
+    publish("service", "run", "1.1.0", [("adapter::read", "=1.1.0")], **contract)
+    publish("unrelated", "entry", "1.1.0", **contract)
+    cli("upgrade", "--with-deps", error="requires a named sparse dependency")
+    assert "No dependency versions changed" in cli("upgrade", "service", "--dry-run")
+    publish("other-consumer", "entry", "1.0.0", [("leaf::read", "=1.0.0")], **contract)
+    cli("add", "other-consumer::entry")
+    shared = lock.read_bytes()
+    cli("upgrade", "service", "--with-deps", "--to", "1.1.0", error="leaf::read@=")
+    assert lock.read_bytes() == shared
+    cli("remove", "other-consumer::entry")
+    assert lock.read_bytes() == original
+    review = "leaf::read (1.0.0 → 1.1.0): declared_contract changed"
+    cli("upgrade", "service", "--with-deps", "--dry-run", error=review)
+    assert lock.read_bytes() == original
+    # A verified cached copy provides the old contract even if its URL was retired.
+    leaf_pointer = json.loads(original)["records"]["leaf::read"]
+    (schema / "packages" / "leaf" / "1.0.0" / f"{leaf_pointer}.json").unlink()
+    cli("upgrade", "service", "--with-deps", error=review)
+    assert lock.read_bytes() == original
+    cli("upgrade", "service", "--with-deps", "--allow-api-change", "--dry-run")
+    assert lock.read_bytes() == original
+    cli("upgrade", "service", "--with-deps", "--allow-api-change")
+    selected = json.loads(lock.read_bytes())["versions"]
+    assert {package: selected[package] for package in ("service", "adapter", "leaf", "unrelated")} == {
+        "service": "1.1.0", "adapter": "1.1.0", "leaf": "1.1.0", "unrelated": "1.0.0",
+    }
+
     old_macro = ".macro step src\n.endm\n"
     new_macro = ".macro step src, dst\n.endm\n"
     publish("ops", "step", "1.0.0", content=old_macro, kind="macro", signature="step src")

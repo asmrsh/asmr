@@ -550,14 +550,14 @@ class Index:
         kind = ("macro" if files[0]["kind"] == "inc" else "object") if files else "alias"
         return record | {"export": entry, "version": selected, "kind": record.get("kind", kind)}
 
-    def object(self, package, selected, key):
+    def object(self, package, selected, key, *, locked=False):
         cache_key = (package, selected, key)
         if cache_key not in self.objects:
             path = f"{SCHEMA}/packages/{identity(package)}/{identity(selected)}/{key}.json"
             if not HASH.fullmatch(key):
                 raise Error("invalid object metadata hash")
             cached_path = metadata_cache_path(key)
-            if self.prefer_locked:
+            if locked or self.prefer_locked:
                 with contextlib.suppress(OSError):
                     with cached_path.open("rb") as cached_file:
                         data = cached_file.read(METADATA_LIMIT + 1)
@@ -792,7 +792,7 @@ def api_upgrade_changes(index, old, new):
         if previous == pointer:
             continue
         try:
-            old_record = index.object(package, before, previous)
+            old_record = index.object(package, before, previous, locked=True)
         except Missing:
             changes.append(f"{label}: previous API metadata is unavailable")
             continue
@@ -814,6 +814,30 @@ def api_upgrade_changes(index, old, new):
                     or implementation(old_record) != implementation(new_record)):
                 changes.append(f"{label}: compatibility cannot be verified from its published contract")
     return changes
+
+
+def upgrade_scope(index, lock, target):
+    records = lock.get("records")
+    if records is None:
+        raise Error("--with-deps requires a sparse lock with metadata hashes")
+    prefix = f"{target}::"
+    pending = [entry for entry in records if entry.startswith(prefix)]
+    if not pending:
+        raise Error(f"{target} has no locked sparse dependency")
+    visited = set()
+    packages = set()
+    while pending:
+        entry = pending.pop()
+        if entry in visited:
+            continue
+        visited.add(entry)
+        package, _ = entry.split("::", 1)
+        if entry not in records or package not in lock["versions"]:
+            raise Error(f"{entry} has no dependency record in asmr.reuse.lock")
+        meta = index.object(package, lock["versions"][package], records[entry], locked=True)
+        packages.add(package)
+        pending.extend(dependency for dependency, _ in meta["requires"])
+    return packages
 
 
 def check_removed_exports(index, new, pinned):
@@ -1258,6 +1282,7 @@ def main():
     upgrade = commands.add_parser("upgrade")
     upgrade.add_argument("package", nargs="?")
     upgrade.add_argument("--to", metavar="VERSION", help="set a new exact version for a direct dependency")
+    upgrade.add_argument("--with-deps", action="store_true", help="also update the named package's locked dependency closure")
     upgrade.add_argument("--dry-run", action="store_true", help="check API compatibility without installing")
     upgrade.add_argument("--allow-api-change", action="store_true", help="accept reviewed changes or missing API contracts")
     scan = commands.add_parser("scan")
@@ -1355,7 +1380,7 @@ def main():
         approved = approved_exports()
         if opts.mode == "sync" and opts.upgrade:
             opts.mode, opts.package = "upgrade", None
-            opts.dry_run = opts.allow_api_change = False
+            opts.dry_run = opts.allow_api_change = opts.with_deps = False
             opts.to = None
         if opts.mode == "sync":
             if LOCK.exists():
@@ -1368,6 +1393,7 @@ def main():
             validate_sources(old)
         roots = {parse_spec(s)[0]: s for s in old["roots"]}
         pinned = dict(old["versions"])
+        index = Index(prefer_locked=getattr(opts, "prefer_locked", False))
         if opts.mode in ("add", "plan"):
             requested = {parse_spec(s)[0]: s for s in opts.exports}
             roots.update(requested)
@@ -1380,19 +1406,21 @@ def main():
             for spec in opts.exports:
                 roots.pop(parse_spec(spec)[0], None)
         if opts.mode == "upgrade":
-            pinned = {k: v for k, v in pinned.items() if opts.package and k != opts.package}
+            target = identity(opts.package) if opts.package is not None else None
+            if opts.with_deps and target is None:
+                raise Error("--with-deps requires a named sparse dependency")
+            scope = upgrade_scope(index, old, target) if opts.with_deps else {target}
+            pinned = {k: v for k, v in pinned.items() if target is not None and k not in scope}
             if opts.to is not None:
-                if opts.package is None:
+                if target is None:
                     raise Error("--to requires a direct dependency package name")
                 version(opts.to)
-                target = identity(opts.package)
                 entries = [entry for entry in roots if entry.split("::", 1)[0] == target]
                 if not entries:
                     raise Error(f"{target} has no direct sparse dependency to pin")
                 for entry in entries:
                     roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
-        index = Index(prefer_locked=getattr(opts, "prefer_locked", False))
         new = Resolver(index, pinned, old, approved).plan(roots.values())
         check_unchanged_releases(old, new)
         if opts.mode == "upgrade" and approved is None:

@@ -52,6 +52,8 @@ With a compatible `gas-macro` build, add `--locked` to discover linear macro
 templates from installed sparse dependencies without querying the registry.
 Preview dependency updates with `asmr reuse upgrade --dry-run`. Review any
 reported API contract changes before applying the update.
+Use `asmr reuse upgrade package --with-deps --dry-run` when a package update
+requires changes in its existing transitive dependencies.
 
 Use the macro's own include when it is generated with dependency includes.
 This works for the COMDAT aliases in gas-macros 0.1.7, `PATCH_SLOT` in Patch

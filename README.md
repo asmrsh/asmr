@@ -174,6 +174,10 @@ When the registry publishes package release heads, an upgrade also reports
 direct imports missing from a newer release within the requested version range.
 To update all direct imports from one package to a new exact pin, use
 `asmr reuse upgrade mem --to 0.3.2`. The same compatibility checks apply.
+Use `asmr reuse upgrade package --with-deps --dry-run` to preview a coordinated
+upgrade of the package and its currently locked dependency closure. Other
+installed packages stay pinned. The solver respects every declared constraint,
+including those from other consumers of a shared dependency.
 Specify a range with
 `asmr reuse add 'mem::mem_strlen@^0.3'`. When an explicit constraint excludes the
 current sparse pin, `add` or `plan` resolves that package again. Version changes
