@@ -351,6 +351,8 @@ Add `--macro PACKAGE::MACRO` to use a linear macro already pinned in
 `gas-macro` build with support for locked templates.
 Add `--locked` with a compatible `gas-macro` build to discover linear macros
 from installed locked exports without querying the registry.
+Add `--installed-only` to restrict suggestions to headers available on the
+project's include paths or listed in its sparse lock.
 Add `--local` to reuse linear project macros defined in the source or in
 project headers it already includes, including nested headers.
 Add `--api-check` to compare the generated `asmr api` output before and

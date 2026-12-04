@@ -2059,6 +2059,7 @@ def main():
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
                       help="verify rewrites using a locked linear macro")
     scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
+    scan.add_argument("--installed-only", action="store_true", help="skip suggestions for headers outside the include paths and lock")
     scan.add_argument("--local", action="store_true", help="use linear project macros already visible to the source")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
@@ -2158,6 +2159,8 @@ def main():
                 flags.append("--net-positive")
             if opts.locked:
                 flags.append("--locked")
+            if opts.installed_only:
+                flags.append("--installed-only")
             if opts.local:
                 flags.append("--local")
             if opts.api_check:
