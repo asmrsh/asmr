@@ -1258,6 +1258,51 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert json.loads(result) == [brief, brief] and result.count(b"\n") == 1
             assert Handler.requests == [history(f"p::{symbol}", "1")], Handler.requests
 
+            pin_entry = f"p::{symbol}"
+            pin_in_use = hashlib.sha256(f"{pin_entry}@1.0.0".encode()).hexdigest()
+            pin_presence = schema / "pins/presence-v1.bin"
+            marker = pin_presence.read_bytes()
+            pin_bitmap = pin_presence
+            filter_paths = ["/reuse/v1/pins/presence-v1.bin"]
+            prefix = ""
+            if marker.startswith(b"ASMRSHARD1"):
+                prefix = pin_in_use[:marker[-1]]
+                pin_bitmap = schema / f"pins/presence-shards-v1/{prefix}.bin"
+                filter_paths.append(f"/reuse/v1/pins/presence-shards-v1/{prefix}.bin")
+            absent_specs = []
+            for number in range(1 << 20):
+                entry = f"p::missing_pin_{number}"
+                if hashlib.sha256(f"{entry}@1.0.0".encode()).hexdigest().startswith(prefix):
+                    absent_specs.append(f"{entry}@=1")
+                    if len(absent_specs) == 40:
+                        break
+            assert len(absent_specs) == 40
+            pin_project = root / "pin-presence-project"
+            pin_project.mkdir()
+            (pin_project / "asmr.reuse.lock").write_text(json.dumps({"versions": {"p": "1.0.0"}}))
+            pin_scanner = pin_project / "scan"
+            suggested = [pin_entry, *(item.split("@")[0] for item in absent_specs)]
+            pin_scanner.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"suggested_imports": {
+                str(pin_project): suggested,
+            }}) + "\nEOF\n")
+            pin_scanner.chmod(0o755)
+            pin_query = [asmr, "reuse", "scan", "--workspace", pin_project, "--suggest-imports", "--check-registry"]
+            pin_env = env | {"XDG_CACHE_HOME": str(root / "presence-pin-cache"), "GAS_MACRO": str(pin_scanner)}
+            pin_page = f"/reuse/v1/pins/{pin_in_use[:2]}/{pin_in_use}.json"
+            Handler.requests.clear()
+            found = json.loads(subprocess.check_output(pin_query, cwd=root, env=pin_env))["registry_imports"]
+            assert [row["status"] for row in found[str(pin_project)]] == ["different_kind"] + ["unavailable"] * 40
+            assert sorted(Handler.requests) == sorted([*filter_paths, pin_page, metadata_path]), Handler.requests
+            bitmap = pin_bitmap.read_bytes()
+            try:
+                pin_bitmap.write_bytes(bitmap[:-1] + bytes((bitmap[-1] ^ 1,)))
+                Handler.requests.clear()
+                fallback = json.loads(subprocess.check_output(pin_query, cwd=root, env=pin_env))["registry_imports"]
+                assert fallback == found, fallback
+                assert len(Handler.requests) == len(filter_paths) + len(absent_specs) + 2, Handler.requests
+            finally:
+                pin_bitmap.write_bytes(bitmap)
+
             # Distinct exact lookups overlap, and alternate spellings that
             # resolve to the same pointer share both metadata requests.
             batch_pins, batch_metadata, batch_records = [], [], {}

@@ -388,6 +388,8 @@ asmr reuse api --brief std::std_write_all linux::linux_syscall3
 
 Batch results stay in input order. ASMR runs up to eight lookups concurrently
 and shares one response for requests to the same metadata URL.
+For large batches of exact or latest API requests, the pins presence filter
+skips absent lookups. ASMR reads the pin and verifies the metadata for hits.
 The brief view returns compact JSON with available contracts, include paths,
 and direct dependencies. `download_bytes` counts that export's own compressed
 or raw artifacts. Use `asmr reuse plan --brief std::std_write_all` for one JSON

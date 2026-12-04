@@ -1218,6 +1218,19 @@ def api_records(specs, lock, *, allow_missing=False):
     if len(distinct) == 1:
         return [lookup(Index(), distinct[0])] * len(specs)
 
+    absent = set()
+    if lock is None:
+        keys = {}
+        for spec in distinct:
+            entry, rule = parse_spec(spec)
+            selected = exact_release(rule) if rule else "latest"
+            if selected is not None:
+                keys[spec] = pin_key(*entry.split("::"), selected)
+        candidates = tuple(dict.fromkeys(keys.values()))
+        possible, _ = Index().match_presence(f"{SCHEMA}/pins", candidates)
+        missing = set(candidates).difference(possible)
+        absent = {spec for spec, key in keys.items() if key in missing}
+
     # Each query resolves independently. Share responses, including misses,
     # so overlapping queries make at most one request for each metadata URL.
     responses = {}
@@ -1238,6 +1251,10 @@ def api_records(specs, lock, *, allow_missing=False):
         return response.result()
 
     def one(spec):
+        if spec in absent:
+            if allow_missing:
+                return None
+            raise MissingExport(f"no published API for {spec}")
         return lookup(Index(read=read), spec)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
