@@ -3,7 +3,7 @@
 
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
@@ -148,7 +148,7 @@ tgt_pick_tool:
     jz    1f
     movq  %r14, %rdi
     movq  %r12, %rsi
-    call  std_strcpy
+    call  mem_strcpy
     movq  $1, %rax
     jmp   3f
 1:
@@ -160,7 +160,7 @@ tgt_pick_tool:
     jz    2f
     movq  %r14, %rdi
     movq  %r13, %rsi
-    call  std_strcpy
+    call  mem_strcpy
     movq  $2, %rax
     jmp   3f
 2:

@@ -2,30 +2,21 @@
 .equ ASMR_OPS_INC, 1
 
 # Copy into a static buffer. %rax points to the terminating NUL.
-.macro copy_str dst, src, copy=std_strcpy
+.macro copy_str dst, src
     leaq  \dst(%rip), %rdi
     leaq  \src(%rip), %rsi
-    call  \copy
+    call  mem_strcpy
 .endm
 
 # Copy a NUL-terminated string from an operand into a static buffer.
 .macro copy_cstr dst, src
     leaq  \dst(%rip), %rdi
     movq  \src, %rsi
-    call  std_strcpy
+    call  mem_strcpy
 .endm
 
 # Append static strings in order at the cursor in %rax.
 .macro append_str sources:vararg
-    .irp src, \sources
-        movq  %rax, %rdi
-        leaq  \src(%rip), %rsi
-        call  std_strcpy
-    .endr
-.endm
-
-# Append static strings using the direct mem entry point.
-.macro append_mem sources:vararg
     .irp src, \sources
         movq  %rax, %rdi
         leaq  \src(%rip), %rsi
@@ -34,10 +25,10 @@
 .endm
 
 # Append the string pointed to by an operand at the cursor in %rax.
-.macro append_cstr src, copy=std_strcpy
+.macro append_cstr src
     movq  %rax, %rdi
     movq  \src, %rsi
-    call  \copy
+    call  mem_strcpy
 .endm
 
 # Test a static path. ZF is set when std_file_exists returns zero.
@@ -77,7 +68,7 @@
 .endm
 
 # Compare the string in %rdi with a static string. ZF means no match.
-.macro test_str src, compare=std_streq
+.macro test_str src, compare=mem_streq
     leaq  \src(%rip), %rsi
     call  \compare
     testl %eax, %eax

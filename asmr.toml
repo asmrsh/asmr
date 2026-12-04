@@ -27,9 +27,9 @@ description = "Zero-server, self-hosted assembly package manager written in pure
 "linux/fcntl.inc" = ["LINUX_O_CLOEXEC", "LINUX_O_NOFOLLOW"]
 "linux/syscall.inc" = ["LINUX_FCNTL", "LINUX_LSTAT"]
 "mem/mem.inc" = [
-    "mem_dec_to_u64", "mem_ends_with", "mem_starts_with",
-    "mem_strcpy", "mem_streq", "mem_strlen",
-    "mem_u64_to_dec",
+    "mem_contains_ci", "mem_dec_to_u64", "mem_ends_with",
+    "mem_memset", "mem_starts_with", "mem_strcpy",
+    "mem_streq", "mem_strlen", "mem_u64_to_dec",
 ]
 "sha256/sha256.inc" = ["sha256_hex"]
 "std/hash.inc" = ["std_fnv1a64_body"]
@@ -37,11 +37,6 @@ description = "Zero-server, self-hosted assembly package manager written in pure
     "std_append_file", "std_eprint", "std_file_exists",
     "std_hardlink_or_copy", "std_mkdir_p", "std_print",
     "std_read_file", "std_walk_asm", "std_write_file",
-]
-"std/mem.inc" = [
-    "std_contains_ci", "std_memset", "std_starts_with",
-    "std_strcpy", "std_streq", "std_strlen",
-    "std_u64_to_dec",
 ]
 "std/proc.inc" = ["std_spawn_capture", "std_spawn_wait"]
 "std/syscall.inc" = [

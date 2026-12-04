@@ -5,7 +5,6 @@
 .include "gas-macros/stack.inc"
 .include "mem/mem.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
 .include "std/hash.inc"
@@ -325,7 +324,7 @@ asmr_cmd_init:
     append_str str_slash2, fn_manifest
 
     leaq  cmd_msg_buf(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     leaq  cmd_msg_buf(%rip), %rsi
@@ -336,7 +335,7 @@ asmr_cmd_init:
     append_str str_main_s_path
 
     leaq  str_main_s_body(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     leaq  str_main_s_body(%rip), %rsi
@@ -347,7 +346,7 @@ asmr_cmd_init:
     append_str str_gitignore_p
 
     leaq  str_gitignore_b(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     leaq  str_gitignore_b(%rip), %rsi
@@ -372,7 +371,7 @@ asmr_cmd_init:
 .Linit_wf_write:
     pushq %rsi
     movq  %rsi, %rdi
-    call  std_strlen
+    call  mem_strlen
     popq  %rsi
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
@@ -479,12 +478,12 @@ asmr_cmd_search:
     # Filter by query (case-insensitive on name or desc)
     leaq  cmd_j_name(%rip), %rdi
     movq  %r12, %rsi
-    call  std_contains_ci
+    call  mem_contains_ci
     testl %eax, %eax
     jnz   .Lsearch_print
     leaq  cmd_j_desc(%rip), %rdi
     movq  %r12, %rsi
-    call  std_contains_ci
+    call  mem_contains_ci
     testl %eax, %eax
     jz    .Lsearch_adv
 
@@ -591,20 +590,20 @@ asmr_cmd_add:
     cmpb  $'^', cmd_add_ver(%rip)
     je    .Ladd_ver_has_caret
     leaq  str_eq_caret(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_str cmd_add_ver
     jmp   .Ladd_close_q
 .Ladd_ver_has_caret:
     leaq  str_eq_caret(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     movq  %rax, %rdi
     leaq  cmd_add_ver(%rip), %rsi
     incq  %rsi
-    call  std_strcpy
+    call  mem_strcpy
     jmp   .Ladd_close_q
 .Ladd_use_latest:
     leaq  str_eq_caret(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_str asmr_pkg_vers
 .Ladd_close_q:
     append_str str_quote_nl
@@ -690,7 +689,7 @@ asmr_cmd_add:
 
 .Ladd_append_raw:
     leaq  cmd_msg_buf(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  fn_manifest(%rip), %rdi
     leaq  cmd_msg_buf(%rip), %rsi
@@ -772,17 +771,17 @@ cmd_run_prebuild_asff:
     leaq  cmd_path_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
     call  mem_strcpy
-    append_mem str_asff_local
+    append_str str_asff_local
     path_exists cmd_path_buf
     jnz   .Lasff_run
 
     # Check /usr/local/bin/asff
-    copy_str cmd_path_buf, str_asff_usrlocal, mem_strcpy
+    copy_str cmd_path_buf, str_asff_usrlocal
     path_exists cmd_path_buf
     jnz   .Lasff_run
 
     # Check /usr/bin/asff
-    copy_str cmd_path_buf, str_asff_usr, mem_strcpy
+    copy_str cmd_path_buf, str_asff_usr
     path_exists cmd_path_buf
     jz    .Lasff_skip
 
@@ -945,7 +944,7 @@ asmr_cmd_build:
     addq  %rax, %rdi
     pushq %rdi
     leaq  asmr_target_obj_dir(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_str str_slash2
     append_cstr %r15
     append_str str_ext_o
@@ -1144,7 +1143,7 @@ asmr_cmd_build:
     pushq %rdi
     leaq  str_asmr_lib(%rip), %rsi
     call  mem_strcpy
-    append_mem str_slash2
+    append_str str_slash2
     movq  %rax, %rdi
     movq  8(%rsp), %rsi
     call  mem_strcpy
@@ -1598,7 +1597,7 @@ asmr_cmd_self_test:
 
     # 3. json
     leaq  st_json(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rsi
     leaq  st_json(%rip), %rdi
     read_json_str st_jvers, cmd_j_vers, 64

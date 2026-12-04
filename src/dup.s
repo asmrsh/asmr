@@ -5,7 +5,6 @@
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "gas-macros/equ.inc"
-.include "std/mem.inc"
 .include "std/io.inc"
 .include "std/hash.inc"
 .include "include/asmr_ops.inc"
@@ -249,7 +248,7 @@ dup_ingest_file:
     addq  %rax, %r13
     movq  %rdi, %rsi
     movq  %r13, %rdi
-    call  std_strcpy
+    call  mem_strcpy
 
     # Read file into dup_file_buf
     movq  %r13, %rdi
@@ -313,7 +312,7 @@ dup_ingest_file:
     leaq  dup_insn_text(%rip), %rdi
     addq  %rax, %rdi
     leaq  dup_norm_buf(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
 
     incq  dup_insn_cnt(%rip)
 
@@ -356,7 +355,7 @@ dup_window_hash:
 dup_print_u64:
     subq  $8, %rsp
     leaq  dup_num_buf(%rip), %rsi
-    call  std_u64_to_dec
+    call  mem_u64_to_dec
     leaq  dup_num_buf(%rip), %rdi
     addq  $8, %rsp
     jmp   std_print
@@ -528,7 +527,7 @@ asmr_cmd_dup:
     leaq  dup_ht_hash(%rip), %rdi
     xorq  %rsi, %rsi
     movq  $(DUP_HT_SIZE * 8), %rdx
-    call  std_memset
+    call  mem_memset
 
     # Parse args starting at argv[2]: --min N and directory list
     movq  $2, %r12       # arg index

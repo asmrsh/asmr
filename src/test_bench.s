@@ -6,7 +6,7 @@
 .include "gas-macros/stack.inc"
 .include "linux/syscall.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
 .include "clasm/args.inc"
@@ -115,7 +115,7 @@ tb_rdtsc:
 tb_print_u64:
     subq  $8, %rsp
     leaq  tb_num_buf(%rip), %rsi
-    call  std_u64_to_dec
+    call  mem_u64_to_dec
     leaq  tb_num_buf(%rip), %rdi
     addq  $8, %rsp
     jmp   std_print
@@ -188,10 +188,10 @@ tb_ends_with:
     gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rcx
     movq  %r13, %rdi
-    call  std_strlen
+    call  mem_strlen
     cmpq  %rax, %rcx
     jb    .Ltew_no
     subq  %rax, %rcx

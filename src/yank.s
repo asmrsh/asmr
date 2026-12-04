@@ -3,7 +3,7 @@
 
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
 .include "clasm/args.inc"
@@ -79,7 +79,7 @@ yk_find_sub:
     movq  %rdx, %r13           # end
     movq  %rsi, %r14           # needle
     movq  %rsi, %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %r15           # nlen
     testq %r15, %r15
     jz    .Lyfs_fail
@@ -196,7 +196,7 @@ asmr_cmd_yank:
     cmpb  $0, (%rsi)
     je    .Lyk_usage
     leaq  yk_ver(%rip), %rdi
-    call  std_strcpy
+    call  mem_strcpy
     jmp   .Lyk_fetch
 
 .Lyk_from_toml:

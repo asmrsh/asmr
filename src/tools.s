@@ -4,7 +4,7 @@
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
 .include "clasm/args.inc"
@@ -202,7 +202,7 @@ tls_bin_path:
     movq  %rsi, %r13
     movq  %r12, %rdi
     movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_str tls_local_bin, tls_slash
     append_cstr %r13
     movq  %r12, %rax
@@ -216,7 +216,7 @@ tls_meta_path:
     movq  %rsi, %r13
     movq  %r12, %rdi
     movq  asmr_g_home(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_str tls_meta_sub, tls_slash
     append_cstr %r13
     movq  %r12, %rax
@@ -276,7 +276,7 @@ tls_write_installed_ver:
     copy_cstr tls_msg_buf, %r13
     append_str tls_nl
     leaq  tls_msg_buf(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rdx
     leaq  tls_meta_buf(%rip), %rdi
     leaq  tls_msg_buf(%rip), %rsi
@@ -306,7 +306,7 @@ asmr_fetch_bin_tool_ver:
 
     movq  %r13, %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_str tls_slash
     append_cstr %r12
 
@@ -759,7 +759,7 @@ tls_add_discovered_tool:
     leaq  tls_list_buf(%rip), %rdi
     addq  %rax, %rdi
     movq  %r12, %rsi
-    call  std_streq
+    call  mem_streq
     testl %eax, %eax
     jnz   .Ladt_ret
     incq  %rbx
@@ -771,7 +771,7 @@ tls_add_discovered_tool:
     leaq  tls_list_buf(%rip), %rdi
     addq  %rax, %rdi
     movq  %r12, %rsi
-    call  std_strcpy
+    call  mem_strcpy
     incq  %r13
     movq  %r13, tls_list_cnt(%rip)
 .Ladt_ret:
@@ -1005,11 +1005,11 @@ asmr_cmd_update:
     testq %rdi, %rdi
     jz    .Lcu_all_done
     leaq  tls_msg_buf(%rip), %rsi
-    call  std_u64_to_dec
+    call  mem_u64_to_dec
     leaq  tls_msg_buf(%rip), %rdi
     addq  %rax, %rdi
     leaq  tls_upd_batch_ok(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     leaq  tls_msg_buf(%rip), %rdi
     call  clasm_print_ok
 .Lcu_all_done:

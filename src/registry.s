@@ -6,7 +6,7 @@
 .include "gas-macros/branch.inc"
 .include "linux/fcntl.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
 .include "sha256/sha256.inc"
@@ -108,7 +108,7 @@ asmr_shard_path:
     gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    call  std_strlen
+    call  mem_strlen
     cmpq  $1, %rax
     je    .Lsh1
     cmpq  $2, %rax
@@ -128,30 +128,30 @@ asmr_shard_path:
     movb  $'/', 5(%r13)
     leaq  6(%r13), %rdi
     movq  %r12, %rsi
-    call  std_strcpy
+    call  mem_strcpy
     jmp   .Lsh_done
 .Lsh1:
     movq  %r13, %rdi
     leaq  str_1s(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_cstr %r12
     jmp   .Lsh_done
 .Lsh2:
     movq  %r13, %rdi
     leaq  str_2s(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     append_cstr %r12
     jmp   .Lsh_done
 .Lsh3:
     movq  %r13, %rdi
     leaq  str_3s(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
     movb  0(%r12), %cl
     movb  %cl, 0(%rax)
     movb  $'/', 1(%rax)
     leaq  2(%rax), %rdi
     movq  %r12, %rsi
-    call  std_strcpy
+    call  mem_strcpy
 .Lsh_done:
     movq  %r13, %rax
     gas_pop r13, r12
@@ -342,7 +342,7 @@ asmr_verify_file_sha256:
 .Lvsha_compare:
     leaq  reg_hex_buf(%rip), %rdi
     movq  %r13, %rsi
-    call  std_streq
+    call  mem_streq
     jmp   .Lvsha_done
 
 .Lvsha_close_fail:
@@ -362,7 +362,7 @@ reg_buf_contains:
     movq  %rsi, %r13
     movq  %rdx, %r14
     movq  %rdx, %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rbx          # needle len
     testq %rbx, %rbx
     jz    .Lrbc_yes
@@ -491,7 +491,7 @@ asmr_fetch_version_meta:
     jz    .Lfvm_line
     leaq  reg_tmp_vers(%rip), %rdi
     movq  0(%rsp), %rsi
-    call  std_streq
+    call  mem_streq
     testl %eax, %eax
     jz    .Lfvm_line
     movq  %rbx, 8(%rsp)
@@ -763,14 +763,14 @@ asmr_sync_one_pkg:
     append_str str_slash
     movq  %rax, %rdi
     movq  (%rsp), %rsi
-    call  std_strcpy
+    call  mem_strcpy
 
     # dst = reg_dst_dir + "/" + d_name
     copy_str reg_dst_file, reg_dst_dir
     append_str str_slash
     movq  %rax, %rdi
     popq  %rsi
-    call  std_strcpy
+    call  mem_strcpy
 
     leaq  reg_src_file(%rip), %rdi
     leaq  reg_dst_file(%rip), %rsi

@@ -7,7 +7,7 @@
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "std/proc.inc"
 .include "clasm/args.inc"
@@ -111,7 +111,7 @@ tsk_exec:
     jnz   1f
     movq  %r15, %rdi
     leaq  tsk_fwd_args(%rip), %rsi
-    call  std_strcpy
+    call  mem_strcpy
 1:
     # Build argv: ["/bin/sh", "-c", tsk_sh_buf, "asmr-task", extra_args..., NULL]
     leaq  tsk_argv(%rip), %rax

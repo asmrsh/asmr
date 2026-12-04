@@ -6,7 +6,7 @@
 .include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "include/asmr_ops.inc"
 
@@ -116,16 +116,16 @@ tr_ends_with:
     gas_push r12, r13
     movq  %rdi, %r12
     movq  %rsi, %r13
-    call  std_strlen
+    call  mem_strlen
     movq  %rax, %rcx
     movq  %r13, %rdi
-    call  std_strlen
+    call  mem_strlen
     cmpq  %rax, %rcx
     jb    .Ltew_no
     subq  %rax, %rcx
     leaq  (%r12,%rcx,1), %rdi
     movq  %r13, %rsi
-    call  std_streq
+    call  mem_streq
     gas_pop r13, r12
     ret
 .Ltew_no:
@@ -243,7 +243,7 @@ tr_print_dep_api_inc:
     # Check if line starts with ".extern "
     movq  %r12, %rdi
     leaq  tr_extern_pfx(%rip), %rsi
-    call  std_starts_with
+    call  mem_starts_with
     testl %eax, %eax
     jz    .Ltpd_next
 
@@ -346,7 +346,7 @@ tr_print_dep_api:
     append_str tr_s_slash
     movq  %rax, %rdi
     popq  %rsi
-    call  std_strcpy
+    call  mem_strcpy
 
     leaq  tr_inc_file_buf(%rip), %rdi
     movq  %r14, %rsi

@@ -6,7 +6,6 @@
 .include "gas-macros/branch.inc"
 .include "mem/mem.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
 .include "std/io.inc"
 .include "include/asmr_ops.inc"
 
@@ -145,7 +144,7 @@ api_op2_buf:       .space 128
     .irp mnemonic, \mnemonics
         movq  %r12, %rdi
         leaq  api_mn_\mnemonic\()(%rip), %rsi
-        call  std_streq
+        call  mem_streq
         testl %eax, %eax
         jnz   \target
     .endr
@@ -330,7 +329,7 @@ api_is_globl:
     leaq  api_globl_names(%rip), %rsi
     addq  %rax, %rsi
     movq  %r12, %rdi
-    call  std_streq
+    call  mem_streq
     testl %eax, %eax
     jnz   .Laig_yes
     incq  %r14
@@ -411,7 +410,7 @@ api_flush_func:
 
     # Pad to column 28 for clean alignment
     leaq  api_cur_name(%rip), %rdi
-    call  std_strlen
+    call  mem_strlen
     movq  $28, %r12
     subq  %rax, %r12
     cmpq  $1, %r12
@@ -885,23 +884,23 @@ api_scan_file:
 .Lasf_decl_prefix:
     movq  %r13, %rdi
     leaq  api_decl_start(%rip), %rsi
-    call  std_starts_with
+    call  mem_starts_with
     testl %eax, %eax
     jz    .Lasf_next
     addq  $API_DECL_PREFIX_LEN, %r13
     movq  %r13, %rdi
     leaq  api_decl_in(%rip), %rsi
-    call  std_starts_with
+    call  mem_starts_with
     testl %eax, %eax
     jz    .Lasf_next
     movq  %r13, %rdi
     leaq  api_str_clob(%rip), %rsi
-    call  std_contains_ci
+    call  mem_contains_ci
     testl %eax, %eax
     jz    .Lasf_next
     movq  %r13, %rdi
     leaq  api_str_ret(%rip), %rsi
-    call  std_contains_ci
+    call  mem_contains_ci
     testl %eax, %eax
     jz    .Lasf_next
     movq  %rbx, %rax
@@ -1000,7 +999,7 @@ api_scan_file:
     # .section .text* -> text, else non-text
     movq  %r13, %rdi
     leaq  api_dir_text(%rip), %rsi
-    call  std_contains_ci
+    call  mem_contains_ci
     testl %eax, %eax
     jz    .Lasf_non_text
     movq  $1, api_in_text(%rip)

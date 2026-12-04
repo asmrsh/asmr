@@ -7,7 +7,6 @@
 .include "linux/syscall.inc"
 .include "mem/mem.inc"
 .include "std/syscall.inc"
-.include "std/mem.inc"
 .include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
@@ -353,9 +352,9 @@ sv_add_constraint:
     jmp   .Lsac_ok
 
 .Lsac_conflict:
-    copy_str sv_msg_buf, sv_err_conflict1, mem_strcpy
-    append_cstr %r12, mem_strcpy
-    append_mem sv_err_conflict2
+    copy_str sv_msg_buf, sv_err_conflict1
+    append_cstr %r12
+    append_str sv_err_conflict2
     print_error sv_msg_buf
     movq  $1, sv_err_flag(%rip)
     movq  $-1, %rax
@@ -428,8 +427,8 @@ sv_record_dep:
     leaq  (%r13,%rax,1), %rdi
     movq  %rbx, %rsi
     call  mem_strcpy
-    append_mem sv_value_prefix
-    append_cstr %r12, mem_strcpy
+    append_str sv_value_prefix
+    append_cstr %r12
     append_str sv_q_nl
 
     movq  %rbx, %rdi
@@ -736,7 +735,7 @@ sv_resolve_from_index:
     leaq  sv_url_buf(%rip), %rdi
     movq  asmr_g_index(%rip), %rsi
     call  mem_strcpy
-    append_mem sv_slash, sv_shard_buf
+    append_str sv_slash, sv_shard_buf
 
     leaq  sv_url_buf(%rip), %rdi
     call  asmr_http_get
@@ -885,14 +884,14 @@ sv_resolve_from_index:
     xorl  %eax, %eax
     jmp   .Lsri_ret
 .Lsri_fail:
-    copy_str sv_msg_buf, sv_err_nomatch1, mem_strcpy
+    copy_str sv_msg_buf, sv_err_nomatch1
     movq  %rax, %rdi
     movq  %r12, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_err_nomatch2
+    append_str sv_err_nomatch2
     print_error sv_msg_buf
     movq  $1, sv_err_flag(%rip)
     xorl  %eax, %eax
@@ -945,23 +944,23 @@ sv_hardlink_dir:
     leaq  19(%rax), %rbx        # d_name
 
     movq  %rbx, %rdi
-    test_str sv_str_dot, mem_streq
+    test_str sv_str_dot
     jnz   .Lshd_next
     movq  %rbx, %rdi
-    test_str sv_str_dotdot, mem_streq
+    test_str sv_str_dotdot
     jnz   .Lshd_next
 
     leaq  sv_src_f(%rip), %rdi
     movq  %r12, %rsi
     call  mem_strcpy
-    append_mem sv_slash
-    append_cstr %rbx, mem_strcpy
+    append_str sv_slash
+    append_cstr %rbx
 
     leaq  sv_dst_f(%rip), %rdi
     movq  %r13, %rsi
     call  mem_strcpy
-    append_mem sv_slash
-    append_cstr %rbx, mem_strcpy
+    append_str sv_slash
+    append_cstr %rbx
 
     leaq  sv_src_f(%rip), %rdi
     leaq  sv_dst_f(%rip), %rsi
@@ -1054,8 +1053,8 @@ sv_project_directory:
 sv_prune_package:
     pushq %r12
     movq  %rdi, %r12
-    copy_str sv_sec_buf, sv_pkg_pfx, mem_strcpy
-    append_cstr %r12, mem_strcpy
+    copy_str sv_sec_buf, sv_pkg_pfx
+    append_cstr %r12
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, asmr_pkg_cksum, 80
     testl %eax, %eax
     jz    .Lprune_done
@@ -1070,15 +1069,15 @@ sv_prune_package:
     call  sv_project_directory
     testq %rax, %rax
     js    .Lprune_lib
-    copy_str sv_dst_dir, sv_dot_asmr_inc, mem_strcpy
-    append_cstr %r12, mem_strcpy
+    copy_str sv_dst_dir, sv_dot_asmr_inc
+    append_cstr %r12
     leaq  sv_dst_dir(%rip), %rdi
     call  sv_project_directory
     testq %rax, %rax
     js    .Lprune_lib
-    copy_str sv_src_dir, asmr_pkg_extdir, mem_strcpy
-    append_mem sv_inc_pfx
-    append_cstr %r12, mem_strcpy
+    copy_str sv_src_dir, asmr_pkg_extdir
+    append_str sv_inc_pfx
+    append_cstr %r12
     load_arg_ptrs sv_src_dir, sv_dst_dir, sv_unproject_file
     call  sv_hardlink_dir
 .Lprune_lib:
@@ -1091,7 +1090,7 @@ sv_prune_package:
     cmpq  (%rsp), %r12
     je    .Lprune_unlink_lib
     movq  %r12, %rdi
-    test_str asmr_pkg_cksum, mem_streq
+    test_str asmr_pkg_cksum
     jnz   .Lprune_shared_done
     addq  $80, %r12
     jmp   .Lprune_shared
@@ -1100,8 +1099,8 @@ sv_prune_package:
     call  sv_project_directory
     testq %rax, %rax
     js    .Lprune_shared_done
-    copy_str sv_src_dir, asmr_pkg_extdir, mem_strcpy
-    append_mem sv_lib_sub
+    copy_str sv_src_dir, asmr_pkg_extdir
+    append_str sv_lib_sub
     load_arg_ptrs sv_src_dir, sv_dot_asmr_lib, sv_unproject_file
     call  sv_hardlink_dir
 .Lprune_shared_done:
@@ -1183,7 +1182,7 @@ sv_prune_lock:
 sv_lock_section:
     pushq %r12
     movq  %rdi, %r12
-    copy_str sv_sec_buf, sv_pkg_pfx, mem_strcpy
+    copy_str sv_sec_buf, sv_pkg_pfx
     movq  %rax, %rdi
     shlq  $6, %r12
     leaq  sv_pkg_names(%rip), %rsi
@@ -1207,7 +1206,7 @@ sv_check_unchanged_release:
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rdi
     addq  %rax, %rdi
-    test_str sv_tmp_vers, mem_streq
+    test_str sv_tmp_vers
     jz    .Lunchanged
 
     read_toml sv_lock_buf, sv_sec_buf, sv_k_dl, sv_tmp_dl, 512
@@ -1217,7 +1216,7 @@ sv_check_unchanged_release:
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rdi
     addq  %rax, %rdi
-    test_str sv_tmp_dl, mem_streq
+    test_str sv_tmp_dl
     jz    .Lrelease_changed
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, sv_tmp_cksum, 80
     testl %eax, %eax
@@ -1225,7 +1224,7 @@ sv_check_unchanged_release:
     imulq $80, %r12, %rax
     leaq  sv_pkg_cksum(%rip), %rdi
     addq  %rax, %rdi
-    test_str sv_tmp_cksum, mem_streq
+    test_str sv_tmp_cksum
     jz    .Lrelease_changed
     movl  $2, %eax
     jmp   .Lrelease_changed
@@ -1367,8 +1366,8 @@ asmr_resolve_and_sync:
     jl    .Lras_err_cas
 
     # Hardlink <ext>/include/<pkg>/* -> .asmr/include/<pkg>/*
-    copy_str sv_src_dir, asmr_pkg_extdir, mem_strcpy
-    append_mem sv_inc_pfx
+    copy_str sv_src_dir, asmr_pkg_extdir
+    append_str sv_inc_pfx
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
@@ -1376,7 +1375,7 @@ asmr_resolve_and_sync:
     addq  %rax, %rsi
     call  mem_strcpy
 
-    copy_str sv_dst_dir, sv_dot_asmr_inc, mem_strcpy
+    copy_str sv_dst_dir, sv_dot_asmr_inc
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
@@ -1389,8 +1388,8 @@ asmr_resolve_and_sync:
     addq  %rax, sv_total_files(%rip)
 
     # Hardlink <ext>/lib/* -> .asmr/lib/* (if package ships .a/.o archives)
-    copy_str sv_src_dir, asmr_pkg_extdir, mem_strcpy
-    append_mem sv_lib_sub
+    copy_str sv_src_dir, asmr_pkg_extdir
+    append_str sv_lib_sub
 
     load_arg_ptrs sv_src_dir, sv_dot_asmr_lib, sv_project_file
     call  sv_hardlink_dir
@@ -1417,34 +1416,34 @@ asmr_resolve_and_sync:
     cmpq  sv_pkg_cnt(%rip), %rbx
     jge   .Lras_summary
 
-    copy_str sv_msg_buf, sv_lbrack_pkg, mem_strcpy
+    copy_str sv_msg_buf, sv_lbrack_pkg
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_rbrack_nl, sv_eq_vers
+    append_str sv_rbrack_nl, sv_eq_vers
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_q_nl, sv_eq_dl
+    append_str sv_q_nl, sv_eq_dl
     movq  %rax, %rdi
     movq  %rbx, %rax
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_q_nl, sv_eq_cksum
+    append_str sv_q_nl, sv_eq_cksum
     movq  %rax, %rdi
     imulq $80, %rbx, %rax
     leaq  sv_pkg_cksum(%rip), %rsi
     addq  %rax, %rsi
     call  mem_strcpy
-    append_mem sv_q_nl
+    append_str sv_q_nl
 
     leaq  sv_msg_buf(%rip), %rdi
     call  mem_strlen
@@ -1521,7 +1520,7 @@ asmr_resolve_and_sync:
     jz    .Lras_totals
     print_str sv_resolved_end
 .Lras_totals:
-    copy_str sv_msg_buf, sv_sum_1, mem_strcpy
+    copy_str sv_msg_buf, sv_sum_1
     pushq %rax
     movq  sv_pkg_cnt(%rip), %rdi
     leaq  sv_num_buf(%rip), %rsi
@@ -1545,7 +1544,7 @@ asmr_resolve_and_sync:
     popq  %rdi
     leaq  sv_num_buf(%rip), %rsi
     call  mem_strcpy
-    append_mem sv_sum_3
+    append_str sv_sum_3
     leaq  sv_msg_buf(%rip), %rdi
     call  clasm_print_ok
     xorq  %rax, %rax

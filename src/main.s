@@ -4,7 +4,7 @@
 #! Use `asmr docs` inside a project to generate its browsable source reference.
 
 .include "std/syscall.inc"
-.include "std/mem.inc"
+.include "mem/mem.inc"
 .include "std/io.inc"
 .include "clasm/args.inc"
 .include "clasm/ansi.inc"
@@ -153,7 +153,7 @@ _start:
     movq  asmr_g_argv(%rip), %rax
     movq  0(%rax), %rdi
     leaq  str_asmrx_sfx(%rip), %rsi
-    call  std_contains_ci
+    call  mem_contains_ci
     testl %eax, %eax
     jz    3f
     movq  $1, %rdi
