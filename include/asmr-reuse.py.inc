@@ -608,6 +608,48 @@ def metadata_cache_path(key):
     return cache_root().parent / "metadata" / key[:2] / key
 
 
+def discovery_page(data, page, label):
+    result = json.loads(data)
+    rows = result.get("results") if isinstance(result, dict) else None
+    following = result.get("next_page") if isinstance(result, dict) else None
+    if (not isinstance(rows, list) or len(rows) > 32 or "next_page" not in result
+            or (following is not None and (type(following) is not int or following != page + 1))):
+        raise Error(f"invalid {label} page")
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("export"), str)
+                or not isinstance(row.get("version"), str) or "@" in row["export"]):
+            raise Error(f"invalid {label} result")
+        parse_spec(row["export"])
+        version(row["version"])
+        if ("kind" in row and row["kind"] not in ("alias", "constant", "data", "function", "macro", "inc", "o")
+                or any(field in row and not isinstance(row[field], str)
+                       for field in ("declared_contract", "signature", "value"))):
+            raise Error(f"invalid {label} result")
+    return rows, following
+
+
+def discovery_fields(row, contracts, include_kind):
+    fields = ("export", "version")
+    if include_kind:
+        fields += ("kind",)
+    if contracts:
+        fields += ("declared_contract", "signature", "value")
+    return {field: row[field] for field in fields if field in row}
+
+
+def discovery_requirements(row):
+    requires = row.get("requires")
+    if not isinstance(requires, list) or not requires:
+        raise Error("invalid dependent macro match requirements")
+    for item in requires:
+        if (not isinstance(item, list) or len(item) != 2
+                or not all(isinstance(value, str) for value in item) or "@" in item[0]):
+            raise Error("invalid dependent macro match requirements")
+        parse_spec(item[0])
+        allows("0", item[1])  # Validate the rule syntax, regardless of whether it matches.
+    return requires
+
+
 class Index:
     def __init__(self, prefer_locked=False, read=get):
         self.prefer_locked = prefer_locked
@@ -819,28 +861,18 @@ class Index:
             key = digest(query.encode())
             path = f"{directory}/{key[:2]}/{key}/{page}.json"
             try:
-                result = json.loads(self.fetch(path, 32 << 10))
+                rows, following = discovery_page(self.fetch(path, 32 << 10), page, "API search")
             except Missing:
                 if kind is None and not batched:
                     raise
                 return None
-            rows = result.get("results") if isinstance(result, dict) else None
-            following = result.get("next_page") if isinstance(result, dict) else None
-            if (not isinstance(rows, list) or len(rows) > 32 or "next_page" not in result
-                    or (following is not None and (type(following) is not int or following != page + 1))):
-                raise Error("invalid API search page")
             for row in rows:
-                if not isinstance(row, dict) or not isinstance(row.get("export"), str) or not isinstance(row.get("version"), str):
-                    raise Error("invalid API search result")
-                owner, _, symbol = row["export"].partition("::")
-                identity(owner)
-                identity(symbol)
-                version(row["version"])
-                if (package is not None and owner != package) or (kind is not None and row.get("kind") != kind):
+                owner, symbol = row["export"].split("::", 1)
+                name = symbol.lower()
+                if ((package is not None and owner != package) or (kind is not None and row.get("kind") != kind)
+                        or not (name.startswith(term) or f"_{term}" in name or f".{term}" in name)):
                     raise Error("API search result is outside the requested scope")
-            if not contracts:
-                rows = [{field: row[field] for field in ("export", "version")} for row in rows]
-            return {"results": rows, "next_page": following}
+            return {"results": [discovery_fields(row, contracts, contracts) for row in rows], "next_page": following}
 
         if len(terms) == 1:
             pages = [lookup(terms[0])]
@@ -865,18 +897,24 @@ class Index:
         if not all(HASH.fullmatch(sha) for sha in shas):
             raise Error("expected a lowercase SHA-256 artifact digest")
         directory = f"{SCHEMA}/{index_name}"
+        kind = "function" if index_name == "code" else "macro" if index_name.startswith("macro") else None
+        dependent = index_name.startswith("macro-deps")
 
         def lookup(sha):
             path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
             try:
-                result = json.loads(self.fetch(path, 32 << 10))
+                rows, following = discovery_page(self.fetch(path, 32 << 10), page, "artifact match")
             except Missing:
                 return None
-            if not contracts:
-                for row in result["results"]:
-                    for field in ("declared_contract", "signature", "value"):
-                        row.pop(field, None)
-            return result
+            results = []
+            for row in rows:
+                if kind and row.get("kind") != kind:
+                    raise Error("artifact match result is outside the requested scope")
+                entry = discovery_fields(row, contracts, True)
+                if dependent:
+                    entry["requires"] = discovery_requirements(row)
+                results.append(entry)
+            return {"results": results, "next_page": following}
 
         if len(shas) > 1:
             with ThreadPoolExecutor(max_workers=8) as pool:

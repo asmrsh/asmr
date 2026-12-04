@@ -180,6 +180,11 @@ Use `--support helper.o` for each additional local object. Matching reads
 only index result pages. Review the API and shared state before switching
 callers to a published candidate.
 
+Discovery checks result identities, pagination, and the requested name and kind.
+Dependent macro results also check the shape of their dependency rules.
+Use `asmr.reuse.trust.toml` to require approved release metadata during
+resolution and installation.
+
 Use `asmr reuse match --macros local.inc` to find published macros with the
 same parameter declaration and source body under other names. It queries
 one index page per distinct definition and skips ambiguous local names.

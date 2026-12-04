@@ -400,6 +400,24 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 "export": "byhash::artifact_fixture_00", "version": "1.0.0", "kind": "constant",
             }
             assert Handler.requests == [shard(artifact_hash)]
+            artifact_page = shard(artifact_hash)
+            row = first["results"][0]
+            Handler.compressed[artifact_page] = gzip.compress(json.dumps({
+                "results": [row | {"unexpected": "ignored"}], "next_page": None,
+                "symbols": ["forged_symbol"],
+            }).encode())
+            assert match(artifact_hash, "--contracts") == {"results": [row], "next_page": None}
+            for payload, message in (
+                ({"results": [row] * 33, "next_page": None}, b"invalid artifact match page"),
+                ({"results": [], "next_page": 3}, b"invalid artifact match page"),
+                ({"results": [row | {"export": "byhash::artifact_fixture_00@=1"}], "next_page": None},
+                 b"invalid artifact match result"),
+            ):
+                Handler.compressed[artifact_page] = gzip.compress(json.dumps(payload).encode())
+                response = subprocess.run([asmr, "reuse", "match", artifact_hash],
+                                          cwd=root, env=env, capture_output=True)
+                assert response.returncode and message in response.stderr, response
+            del Handler.compressed[artifact_page]
             second = match("--file", artifact, "--page", "2")
             assert len(second["results"]) == 3 and second["next_page"] is None
             assert Handler.requests == [shard(artifact_hash, 2)]
@@ -578,6 +596,24 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 }, result
                 key = dependent[field]
                 assert Handler.requests == [f"/reuse/v1/{index_name}/{key[:2]}/{key}/1.json"]
+            dependent_path = Handler.requests[0]
+            for fields, message in (
+                ({"kind": "function", "requires": [["code::code_original", ""]]},
+                 b"artifact match result is outside the requested scope"),
+                ({"kind": "macro", "requires": [["code::code_original"]]},
+                 b"invalid dependent macro match requirements"),
+                ({"kind": "macro", "requires": [["code::code_original", "=latest"]]},
+                 b"unsupported version"),
+            ):
+                Handler.compressed[dependent_path] = gzip.compress(json.dumps({
+                    "results": [{"export": "code::code_call", "version": "1.0.0", **fields}],
+                    "next_page": None,
+                }).encode())
+                response = subprocess.run([asmr, "reuse", "match", "--macros", dependent_macros,
+                                           "--macro-deps", "--ignore-param-names"],
+                                          cwd=root, env=env, capture_output=True)
+                assert response.returncode and message in response.stderr, response
+            del Handler.compressed[dependent_path]
             annotated = match("--macros", macros, "--contracts")
             assert annotated["matches"][0]["results"] == [{
                 "export": "code::code_add", "version": "1.0.0", "kind": "macro",
@@ -660,6 +696,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             for payload, error in (
                 ({"results": [], "next_page": 4}, b"invalid API search page"),
                 ({"results": [{"export": "other::z_probe", "version": "1.0.0"}], "next_page": None},
+                 b"API search result is outside the requested scope"),
+                ({"results": [{"export": "p::z_unrelated", "version": "1.0.0"}], "next_page": None},
                  b"API search result is outside the requested scope"),
             ):
                 Handler.requests.clear()
