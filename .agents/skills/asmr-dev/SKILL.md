@@ -26,7 +26,7 @@ asff format               # Format assembly files to canonical 4-space style
 
 - **Fixed layout**: `src/*.s` (auto-discovered), `include/` (project headers), `.asmr/include/` & `.asmr/lib/` (`asmr sync`), `build/obj/*.o`, `build/<name>` (`kind="bin"`), `build/lib<name>.a` (`kind="lib"`).
 - **Fixed include search path**: `as -I include -I .asmr/include` — always `.include "linux/syscall.inc"`.
-- **Incremental build**: rebuilds `src/<f>.s` only if `build/obj/<f>.o` is missing or `max(src_mtime, max_inc_mtime) > obj_mtime` (where `max_inc_mtime` covers `include/`, `.asmr/include/`, and `api.inc`).
+- **Incremental build**: rebuilds `src/<f>.s` when an object is missing or newer inputs are found. ASMR uses nanosecond timestamps and tracks projected dependencies as well as local source and headers.
 - **Flat single-version SemVer**: Caret ranges (`^0.1` = `[0.1.0, 0.2.0)`, `^1.2` = `[1.2.0, 2.0.0)`). Empty range intersection fails hard — never link two versions of the same library into a flat symbol table.
 - **API contracts**: Keep `api.inc` fresh via `asmr api > api.inc` so agents can read register contracts without reading full implementations.
 
@@ -72,6 +72,7 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
   - `gas-macros/stack.inc` provides `gas_push` and `gas_pop` for register lists. ASFF 0.6.2 or newer checks both macros. Use `asmr reuse scan --staged --stack` with ASMR 0.10.13 and the `gas-macro` CLI from gas-macros 0.1.8. Use `--apply` after reviewing the verified matches.
 - Check existing package APIs too. `linux/syscall.inc` has `linux_syscall0` through `linux_syscall3`, `std/syscall.inc` has `std_write` and `std_exit`, and `clasm/args.inc` has `clasm_parse_argc_argv`.
 - Extract repeated setup, dispatch and declarations into named GAS `.macro` definitions. Use `.irp` for short lists of identical expansions. Keep ordinary instructions, distinct control flow and register effects readable at the call site. Use GAS syntax directly.
+- Compare gzip ratios of similar-sized assembly modules after excluding comments and normalizing whitespace. Use low ratios to prioritize repeat-pattern discovery and judge each rewrite by measured source token savings.
 - Count tokens before and after with the agent's tokenizer. Include imports, calls and the shared macro definitions once in the measured context. Keep the extraction if it saves tokens and a reader can infer its purpose from the name and arguments.
 - For a mechanical rewrite, assemble both versions and compare code, data, relocations and public symbols. Run `asff check`, `asff format --check` and the project's build/tests. When changing a public header, compare its generated API as well.
 

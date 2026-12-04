@@ -752,17 +752,23 @@ asmr_cmd_add:
     ret
 
 # ============================================================================
-# Helper: cmd_file_mtime(rdi=path) -> rax = st_mtime (0 if file missing)
-# Linux x86_64 struct stat: st_mtim.tv_sec is at byte offset 88.
+# File timestamp in nanoseconds, or zero if missing.
+# Linux x86_64 struct stat stores st_mtim at 88 and st_ctim at 104.
 # ============================================================================
 cmd_file_mtime:
+    movl  $88, %edx
+    jmp   .Lcfm_stat
+cmd_file_ctime:
+    movl  $104, %edx
+.Lcfm_stat:
     subq  $152, %rsp
     movq  $STD_SYS_STAT, %rax
     movq  %rsp, %rsi
     syscall
     testq %rax, %rax
     jl    .Lcfm_none
-    movq  88(%rsp), %rax
+    imulq $1000000000, (%rsp,%rdx), %rax
+    addq  8(%rsp,%rdx), %rax
     addq  $152, %rsp
     ret
 .Lcfm_none:
@@ -775,6 +781,10 @@ cmd_local_inc_cb:
     movq  $1, cmd_have_headers(%rip)
 cmd_inc_mtime_cb:
     call  cmd_file_mtime
+    jmp   .Linc_record_time
+cmd_dep_inc_ctime_cb:
+    call  cmd_file_ctime
+.Linc_record_time:
     cmpq  cmd_max_inc_mt(%rip), %rax
     jbe   1f
     movq  %rax, cmd_max_inc_mt(%rip)
@@ -904,7 +914,8 @@ asmr_cmd_build:
     leaq  asmr_target_obj_dir(%rip), %rdi
     call  std_mkdir_p
 
-    # Compute conservative max_inc_mtime across include/, .asmr/include/, api.inc
+    # Local inputs use mtime. Package headers can have an epoch mtime, so
+    # use ctime for the files projected from the dependency cache.
     movq  $0, cmd_max_inc_mt(%rip)
     movq  $0, cmd_have_headers(%rip)
     movq  $0, cmd_max_obj_mt(%rip)
@@ -915,10 +926,14 @@ asmr_cmd_build:
     call  std_walk_asm
 
     leaq  str_asmr_inc(%rip), %rdi
-    leaq  cmd_inc_mtime_cb(%rip), %rsi
+    leaq  cmd_dep_inc_ctime_cb(%rip), %rsi
     call  std_walk_asm
 
     leaq  str_api_inc(%rip), %rdi
+    call  cmd_inc_mtime_cb
+    leaq  fn_lockfile(%rip), %rdi
+    call  cmd_inc_mtime_cb
+    leaq  str_reuse_ready(%rip), %rdi
     call  cmd_inc_mtime_cb
 
     # Open target src dir (src/<triple>, src/<arch>, or src) and assemble *.s incrementally
@@ -1065,6 +1080,13 @@ asmr_cmd_build:
     jz    .Lbld_do_link
     cmpq  cmd_max_obj_mt(%rip), %rax
     jb    .Lbld_do_link
+    # A dependency may supply an archive only. Its projection can change
+    # without touching any include file or local object.
+    movq  %rax, %r15
+    leaq  str_asmr_lib(%rip), %rdi
+    call  cmd_file_mtime
+    cmpq  %r15, %rax
+    ja    .Lbld_do_link
     copy_str cmd_msg_buf, str_up_to_date
     append_str cmd_path_buf2
     leaq  cmd_msg_buf(%rip), %rdi

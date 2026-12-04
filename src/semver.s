@@ -970,7 +970,7 @@ sv_hardlink_dir:
 
     leaq  sv_src_f(%rip), %rdi
     leaq  sv_dst_f(%rip), %rsi
-    call  std_hardlink_or_copy
+    call  sv_project_file
     incq  %r15
 .Lshd_next:
     gas_pop rbx, rcx
@@ -987,6 +987,38 @@ sv_hardlink_dir:
 .Lshd_ret:
     gas_pop r15, r14, r13, r12, rbx
     ret
+
+# Keep already-projected hardlinks intact. Relinking the same inode advances
+# its ctime and invalidates builds that use the installed header.
+sv_project_file:
+    subq  $296, %rsp
+    movq  %rdi, %r8
+    movq  %rsi, %r9
+    movq  %rsp, %rsi
+    movl  $STD_SYS_STAT, %eax
+    syscall
+    testq %rax, %rax
+    js    .Lproject_changed
+    movq  %r9, %rdi
+    leaq  144(%rsp), %rsi
+    movl  $LINUX_LSTAT, %eax
+    syscall
+    testq %rax, %rax
+    js    .Lproject_changed
+    movq  0(%rsp), %rax       # st_dev
+    cmpq  144(%rsp), %rax
+    jne   .Lproject_changed
+    movq  8(%rsp), %rax       # st_ino
+    cmpq  152(%rsp), %rax
+    jne   .Lproject_changed
+    xorl  %eax, %eax
+    addq  $296, %rsp
+    ret
+.Lproject_changed:
+    movq  %r8, %rdi
+    movq  %r9, %rsi
+    addq  $296, %rsp
+    jmp   std_hardlink_or_copy
 
 # Write the lock table name for package index rdi.
 sv_lock_section:
