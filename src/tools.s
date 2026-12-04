@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
@@ -223,8 +224,7 @@ tls_read_installed_ver:
     movq  %rsi, %r12
     movb  $0, (%r12)
     movq  %rdi, %rsi
-    leaq  tls_meta_buf(%rip), %rdi
-    call  tls_meta_path
+    gas_call_addr tls_meta_buf, tls_meta_path
     leaq  tls_meta_buf(%rip), %rdi
     movq  %r12, %rsi
     movq  $63, %rdx
@@ -260,8 +260,7 @@ tls_write_installed_ver:
     # Ensure ~/.local/share/asmr/installed exists
     copy_cstr tls_meta_buf, asmr_g_home(%rip)
     append_str tls_meta_sub
-    leaq  tls_meta_buf(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr tls_meta_buf, std_mkdir_p
 
     leaq  tls_meta_buf(%rip), %rdi
     movq  %r12, %rsi
@@ -269,8 +268,7 @@ tls_write_installed_ver:
 
     copy_cstr tls_msg_buf, %r13
     append_str tls_nl
-    leaq  tls_msg_buf(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr tls_msg_buf, mem_strlen
     movq  %rax, %rdx
     leaq  tls_meta_buf(%rip), %rdi
     leaq  tls_msg_buf(%rip), %rsi
@@ -335,8 +333,7 @@ tls_install_binary:
     # Ensure ~/.local/bin exists
     copy_cstr tls_dst_path, asmr_g_home(%rip)
     append_str tls_local_bin
-    leaq  tls_dst_path(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr tls_dst_path, std_mkdir_p
 
     # tls_dst_path = ~/.local/bin/<tool>
     leaq  tls_dst_path(%rip), %rdi
@@ -442,8 +439,7 @@ asmr_cmd_install:
     movq  %r13, %rsi
     call  tls_copy_ver
 1:
-    leaq  tls_pkg_buf(%rip), %rdi
-    call  tls_is_safe_name
+    gas_call_addr tls_pkg_buf, tls_is_safe_name
     testl %eax, %eax
     jz    .Lci_bad_name
 
@@ -461,8 +457,7 @@ asmr_cmd_install:
     # Print "Installed <tool> v<vers> -> <dst>"
     copy_str tls_msg_buf, tls_inst_ok1
     append_str tls_pkg_buf, tls_inst_ok2, asmr_pkg_vers, tls_inst_ok3, tls_dst_path
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lci_ret
 
@@ -509,8 +504,7 @@ tls_update_self:
 .Lus_print_current:
     copy_str tls_msg_buf, tls_pkg_asmr
     append_str tls_upd_cur1, asmr_version_str, tls_upd_cur2
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lus_ret
 
@@ -519,8 +513,7 @@ tls_update_self:
     jz    .Lus_do
     copy_str tls_msg_buf, tls_pkg_asmr
     append_str tls_upd_avail1, asmr_version_str, tls_upd_arrow, asmr_pkg_vers, tls_rparen
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lus_ret
 
@@ -575,8 +568,7 @@ tls_update_self:
 
     copy_str tls_msg_buf, tls_upd_ok1
     append_str tls_pkg_asmr, tls_upd_ok2, asmr_pkg_vers
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lus_ret
 
@@ -614,8 +606,7 @@ tls_update_tool:
     leaq  tls_dst_path(%rip), %rdi
     movq  %r12, %rsi
     call  tls_bin_path
-    leaq  tls_dst_path(%rip), %rdi
-    call  std_file_exists
+    gas_call_addr tls_dst_path, std_file_exists
     movl  %eax, %ebx          # ebx = 1 if binary exists on disk
 
     movq  %r12, %rdi
@@ -643,8 +634,7 @@ tls_update_tool:
 .Lut_print_current:
     copy_cstr tls_msg_buf, %r12
     append_str tls_upd_cur1, asmr_pkg_vers, tls_upd_cur2
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lut_ret
 
@@ -659,8 +649,7 @@ tls_update_tool:
     append_str tls_cur_ver, tls_upd_arrow
 .Lut_chk_nocur:
     append_str asmr_pkg_vers, tls_rparen
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lut_ret
 
@@ -685,8 +674,7 @@ tls_update_tool:
     copy_str tls_msg_buf, tls_upd_ok1
     append_cstr %r12
     append_str tls_upd_ok2, asmr_pkg_vers, tls_inst_ok3, tls_dst_path
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     xorl  %eax, %eax
     jmp   .Lut_ret
 
@@ -805,8 +793,7 @@ tls_discover_installed_tools:
     copy_cstr tls_tmp_path, asmr_g_index(%rip)
     append_str tls_search_path
 
-    leaq  tls_tmp_path(%rip), %rdi
-    call  asmr_http_get
+    gas_call_addr tls_tmp_path, asmr_http_get
     testq %rax, %rax
     jle   .Ldit_done
 
@@ -848,8 +835,7 @@ tls_discover_installed_tools:
     testl %eax, %eax
     jz    .Ldit_adv
 
-    leaq  tls_j_name_buf(%rip), %rdi
-    call  tls_add_discovered_tool
+    gas_call_addr tls_j_name_buf, tls_add_discovered_tool
 .Ldit_adv:
     leaq  1(%r15), %r13
     jmp   .Ldit_sloop
@@ -972,8 +958,7 @@ asmr_cmd_update:
     addq  %rax, %rdi
     leaq  tls_upd_batch_ok(%rip), %rsi
     call  mem_strcpy
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
 .Lcu_all_done:
     movq  40(%rsp), %rax
     jmp   .Lcu_ret
@@ -993,8 +978,7 @@ asmr_cmd_update:
     movq  32(%rsp), %rsi
     testq %rsi, %rsi
     jz    .Lcu_dispatch
-    leaq  tls_ver_buf(%rip), %rdi
-    call  tls_copy_ver
+    gas_call_addr tls_ver_buf, tls_copy_ver
 
 .Lcu_dispatch:
     # Empty pkg, "self", or "asmr" -> self-update
@@ -1054,15 +1038,13 @@ asmr_cmd_uninstall:
     leaq  tls_dst_path(%rip), %rdi
     movq  %r12, %rsi
     call  tls_bin_path
-    leaq  tls_dst_path(%rip), %rdi
-    call  std_file_exists
+    gas_call_addr tls_dst_path, std_file_exists
     movl  %eax, %r13d         # r13 = bin exists
 
     leaq  tls_meta_buf(%rip), %rdi
     movq  %r12, %rsi
     call  tls_meta_path
-    leaq  tls_meta_buf(%rip), %rdi
-    call  std_file_exists
+    gas_call_addr tls_meta_buf, std_file_exists
     orl   %eax, %r13d
     testl %r13d, %r13d
     jz    .Lun_not_inst
@@ -1085,8 +1067,7 @@ asmr_cmd_uninstall:
     copy_str tls_msg_buf, tls_uninst_ok1
     append_cstr %r12
     append_str tls_uninst_ok2, tls_dst_path, tls_rparen
-    leaq  tls_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr tls_msg_buf, clasm_print_ok
     jmp   .Lun_next
 
 .Lun_bad:

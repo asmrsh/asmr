@@ -1,6 +1,8 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
+.include "asmr-reuse/gas-macros/gas_test_cstr.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "mem/mem.inc"
@@ -308,8 +310,7 @@ asmr_cmd_init:
     # mkdir <name>/src and <name>/include/<name>
     copy_cstr cmd_path_buf, %r12
     append_str str_slash2, str_src_dir
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr cmd_path_buf, std_mkdir_p
 
     # Write <name>/asmr.toml
     copy_str cmd_msg_buf, str_toml_p1
@@ -321,8 +322,7 @@ asmr_cmd_init:
     copy_cstr cmd_path_buf, %r12
     append_str str_slash2, fn_manifest
 
-    leaq  cmd_msg_buf(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr cmd_msg_buf, mem_strlen
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     leaq  cmd_msg_buf(%rip), %rsi
@@ -332,8 +332,7 @@ asmr_cmd_init:
     copy_cstr cmd_path_buf, %r12
     append_str str_main_s_path
 
-    leaq  str_main_s_body(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr str_main_s_body, mem_strlen
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     leaq  str_main_s_body(%rip), %rsi
@@ -343,8 +342,7 @@ asmr_cmd_init:
     copy_cstr cmd_path_buf, %r12
     append_str str_gitignore_p
 
-    leaq  str_gitignore_b(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr str_gitignore_b, mem_strlen
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     leaq  str_gitignore_b(%rip), %rsi
@@ -353,8 +351,7 @@ asmr_cmd_init:
     # Create <name>/.github/workflows and write ci.yml
     copy_cstr cmd_path_buf, %r12
     append_str str_wf_dir_p
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr cmd_path_buf, std_mkdir_p
 
     copy_cstr cmd_path_buf, %r12
     append_str str_wf_ci_p
@@ -370,8 +367,7 @@ asmr_cmd_init:
     call  mem_strlen
     gas_pop rsi
     movq  %rax, %rdx
-    leaq  cmd_path_buf(%rip), %rdi
-    call  std_write_file
+    gas_call_addr cmd_path_buf, std_write_file
 
     # git -C <name> init -b main
     subq  $64, %rsp
@@ -393,8 +389,7 @@ asmr_cmd_init:
 
     copy_str cmd_msg_buf, str_init_ok
     append_cstr %r12
-    leaq  cmd_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr cmd_msg_buf, clasm_print_ok
     xorq  %rax, %rax
     gas_pop r13, r12
     ret
@@ -421,8 +416,7 @@ asmr_cmd_search:
     copy_cstr cmd_path_buf, asmr_g_index(%rip)
     append_str str_search_path
 
-    leaq  cmd_path_buf(%rip), %rdi
-    call  asmr_http_get
+    gas_call_addr cmd_path_buf, asmr_http_get
     testq %rax, %rax
     jle   .Lsearch_err
 
@@ -552,8 +546,7 @@ asmr_cmd_add:
 .Ladd_sp_at:
     movb  $0, (%rdi,%rcx,1)
     incq  %rsi
-    leaq  cmd_add_ver(%rip), %rdi
-    call  mem_strcpy
+    gas_call_addr cmd_add_ver, mem_strcpy
     jmp   .Ladd_have_pkg
 .Ladd_sp_done:
     movb  $0, (%rdi,%rcx,1)
@@ -671,13 +664,11 @@ asmr_cmd_add:
     leaq  cmd_toml_out(%rip), %rsi
     movq  %r14, %rdx
     subq  %rsi, %rdx
-    leaq  fn_manifest(%rip), %rdi
-    call  std_write_file
+    gas_call_addr fn_manifest, std_write_file
     jmp   .Ladd_ok_msg
 
 .Ladd_append_raw:
-    leaq  cmd_msg_buf(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr cmd_msg_buf, mem_strlen
     movq  %rax, %rdx
     leaq  fn_manifest(%rip), %rdi
     leaq  cmd_msg_buf(%rip), %rsi
@@ -686,8 +677,7 @@ asmr_cmd_add:
 .Ladd_ok_msg:
     copy_str cmd_path_buf, str_added_ok
     append_cstr %r12
-    leaq  cmd_path_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr cmd_path_buf, clasm_print_ok
 
     gas_pop r14, r13, r12, rbx
     jmp   asmr_cmd_sync
@@ -845,15 +835,13 @@ asmr_cmd_build:
     testq %rax, %rax
     jnz   .Lbld_ret
 
-    leaq  str_reuse_lock(%rip), %rdi
-    call  cmd_file_mtime
+    gas_call_addr str_reuse_lock, cmd_file_mtime
     testq %rax, %rax
     jz    .Lbld_reuse_ready
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Lbld_reuse_error
     pushq %rax
-    leaq  str_reuse_ready(%rip), %rdi
-    call  cmd_file_mtime
+    gas_call_addr str_reuse_ready, cmd_file_mtime
     gas_pop rcx
     testq %rax, %rax
     jz    .Lbld_reuse_error
@@ -890,15 +878,13 @@ asmr_cmd_build:
     call  clasm_has_flag
     testl %eax, %eax
     jnz   .Lbld_skip_asff
-    leaq  str_src_dir(%rip), %rdi
-    call  cmd_run_prebuild_asff
+    gas_call_addr str_src_dir, cmd_run_prebuild_asff
     testq %rax, %rax
     jnz   .Lbld_err_asff
 .Lbld_skip_asff:
 
     # Create target obj dir (build/obj or build/<arch>-<os>/obj)
-    leaq  asmr_target_obj_dir(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr asmr_target_obj_dir, std_mkdir_p
 
     # Local inputs use mtime. Package headers can have an epoch mtime, so
     # use ctime for the files projected from the dependency cache.
@@ -915,12 +901,9 @@ asmr_cmd_build:
     leaq  cmd_dep_inc_ctime_cb(%rip), %rsi
     call  std_walk_asm
 
-    leaq  str_api_inc(%rip), %rdi
-    call  cmd_inc_mtime_cb
-    leaq  fn_lockfile(%rip), %rdi
-    call  cmd_inc_mtime_cb
-    leaq  str_reuse_ready(%rip), %rdi
-    call  cmd_inc_mtime_cb
+    gas_call_addr str_api_inc, cmd_inc_mtime_cb
+    gas_call_addr fn_lockfile, cmd_inc_mtime_cb
+    gas_call_addr str_reuse_ready, cmd_inc_mtime_cb
 
     # Open target src dir (src/<triple>, src/<arch>, or src) and assemble *.s incrementally
     open_path asmr_target_src_dir, $(STD_O_RDONLY | STD_O_DIRECTORY)
@@ -973,8 +956,7 @@ asmr_cmd_build:
     movq  %rcx, %rdi
     call  cmd_file_mtime
     pushq %rax             # obj_mtime
-    leaq  cmd_path_buf(%rip), %rdi
-    call  cmd_file_mtime   # rax = src_mtime
+    gas_call_addr cmd_path_buf, cmd_file_mtime  # rax = src_mtime
     movq  cmd_max_inc_mt(%rip), %rdx
     cmpq  %rdx, %rax
     cmovb %rdx, %rax       # max(src_mtime, max_inc_mtime)
@@ -1038,15 +1020,13 @@ asmr_cmd_build:
 
 .Lbld_chk_uptodate:
     # Re-link sparse projects so changed or removed archive members take effect.
-    leaq  str_reuse_lock(%rip), %rdi
-    call  cmd_file_mtime
+    gas_call_addr str_reuse_lock, cmd_file_mtime
     testq %rax, %rax
     jnz   .Lbld_do_link
     # Skip linking if incremental and target binary is newer than all objects
     cmpq  $0, cmd_need_link(%rip)
     jne   .Lbld_do_link
-    leaq  cmd_path_buf2(%rip), %rdi
-    call  cmd_file_mtime
+    gas_call_addr cmd_path_buf2, cmd_file_mtime
     testq %rax, %rax
     jz    .Lbld_do_link
     cmpq  cmd_max_obj_mt(%rip), %rax
@@ -1054,14 +1034,12 @@ asmr_cmd_build:
     # A dependency may supply an archive only. Its projection can change
     # without touching any include file or local object.
     movq  %rax, %r15
-    leaq  str_asmr_lib(%rip), %rdi
-    call  cmd_file_mtime
+    gas_call_addr str_asmr_lib, cmd_file_mtime
     cmpq  %r15, %rax
     ja    .Lbld_do_link
     copy_str cmd_msg_buf, str_up_to_date
     append_str cmd_path_buf2
-    leaq  cmd_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr cmd_msg_buf, clasm_print_ok
     xorq  %rax, %rax
     jmp   .Lbld_ret
 
@@ -1130,14 +1108,10 @@ asmr_cmd_build:
     addq  %rdx, %rbx
     leaq  19(%rax), %rdi
     gas_push rcx, r8, rdi
-    leaq  str_ext_a(%rip), %rsi
-    call  mem_ends_with
-    testl %eax, %eax
+    gas_test_cstr str_ext_a, mem_ends_with
     jnz   .Lbld_lib_take
     movq  (%rsp), %rdi
-    leaq  str_ext_o(%rip), %rsi
-    call  mem_ends_with
-    testl %eax, %eax
+    gas_test_cstr str_ext_o, mem_ends_with
     jz    .Lbld_lib_skip
 .Lbld_lib_take:
     cmpq  $32, %r15
@@ -1178,8 +1152,7 @@ asmr_cmd_build:
 
     copy_str cmd_msg_buf, str_built_bin
     append_str cmd_path_buf2
-    leaq  cmd_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr cmd_msg_buf, clasm_print_ok
     xorq  %rax, %rax
     jmp   .Lbld_ret
 
@@ -1208,8 +1181,7 @@ asmr_cmd_build:
 
     copy_str cmd_msg_buf, str_built_lib
     append_str cmd_path_buf2
-    leaq  cmd_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr cmd_msg_buf, clasm_print_ok
     xorq  %rax, %rax
     jmp   .Lbld_ret
 
@@ -1233,13 +1205,11 @@ asmr_cmd_build:
     call  clasm_has_flag
     testl %eax, %eax
     jnz   .Lbld_header_ok
-    leaq  str_inc_dir(%rip), %rdi
-    call  cmd_run_prebuild_asff
+    gas_call_addr str_inc_dir, cmd_run_prebuild_asff
     testq %rax, %rax
     jnz   .Lbld_err_asff
 .Lbld_header_ok:
-    leaq  str_header_lib(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr str_header_lib, clasm_print_ok
     xorq  %rax, %rax
     jmp   .Lbld_ret
 .Lbld_nosrc:
@@ -1492,8 +1462,7 @@ asmr_cmd_lint:
     read_file_into cmd_toml_buf, 65536
     testq %rax, %rax
     jl    1f
-    leaq  str_lint_ok(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr str_lint_ok, clasm_print_ok
     xorq  %rax, %rax
     ret
 1:
@@ -1533,8 +1502,7 @@ asmr_cmd_doctor:
     # Probe live registry config.json.
     copy_cstr cmd_path_buf, asmr_g_index(%rip)
     append_str str_cfg_path
-    leaq  cmd_path_buf(%rip), %rdi
-    call  asmr_http_get
+    gas_call_addr cmd_path_buf, asmr_http_get
     xorl  %ebx, %ebx
     leaq  str_doc_reg_ok(%rip), %rdi
     testq %rax, %rax
@@ -1571,8 +1539,7 @@ asmr_cmd_self_test:
     jz    .Lst_fail
 
     # 3. json
-    leaq  st_json(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr st_json, mem_strlen
     movq  %rax, %rsi
     leaq  st_json(%rip), %rdi
     read_json_str st_jvers, cmd_j_vers, 64
@@ -1582,8 +1549,7 @@ asmr_cmd_self_test:
     test_str st_json_version
     jz    .Lst_fail
 
-    leaq  st_ok(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr st_ok, clasm_print_ok
     xorq  %rax, %rax
     ret
 .Lst_fail:

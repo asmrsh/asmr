@@ -1,6 +1,7 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "linux/fcntl.inc"
@@ -570,8 +571,7 @@ sv_try_lock:
     jz    .Ltl_no
 
     # Verify locked version satisfies [lo, hi)
-    leaq  sv_tmp_vers(%rip), %rdi
-    call  asmr_semver_parse
+    gas_call_addr sv_tmp_vers, asmr_semver_parse
     movq  %rax, %r13
     movq  %r13, %rdi
     leaq  sv_pkg_lo(%rip), %rcx
@@ -639,8 +639,7 @@ sv_collect_locked_deps:
     cmpq  $0, sv_lock_has_deps(%rip)
     je    .Llocked_legacy
 
-    leaq  sv_sec_buf(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr sv_sec_buf, mem_strlen
     leaq  sv_sec_buf(%rip), %rdi
     addq  %rax, %rdi
     leaq  sv_deps_suffix(%rip), %rsi
@@ -708,8 +707,7 @@ sv_resolve_from_index:
     copy_cstr sv_url_buf, asmr_g_index(%rip)
     append_str sv_slash, sv_shard_buf
 
-    leaq  sv_url_buf(%rip), %rdi
-    call  asmr_http_get
+    gas_call_addr sv_url_buf, asmr_http_get
     testq %rax, %rax
     jle   .Lsri_fail
 
@@ -747,8 +745,7 @@ sv_resolve_from_index:
     jz    .Lsri_line
 
     # Parse version and check against [lo, hi)
-    leaq  sv_tmp_vers(%rip), %rdi
-    call  asmr_semver_parse
+    gas_call_addr sv_tmp_vers, asmr_semver_parse
     pushq %rax
     movq  %rax, %rdi
     leaq  sv_pkg_lo(%rip), %rcx
@@ -1019,18 +1016,15 @@ sv_prune_package:
     call  asmr_cas_path
     testq %rax, %rax
     js    .Lprune_done
-    leaq  sv_dot_asmr(%rip), %rdi
-    call  sv_project_directory
+    gas_call_addr sv_dot_asmr, sv_project_directory
     testq %rax, %rax
     js    .Lprune_done
-    leaq  sv_inc_root(%rip), %rdi
-    call  sv_project_directory
+    gas_call_addr sv_inc_root, sv_project_directory
     testq %rax, %rax
     js    .Lprune_lib
     copy_str sv_dst_dir, sv_dot_asmr_inc
     append_cstr %r12
-    leaq  sv_dst_dir(%rip), %rdi
-    call  sv_project_directory
+    gas_call_addr sv_dst_dir, sv_project_directory
     testq %rax, %rax
     js    .Lprune_lib
     copy_str sv_src_dir, asmr_pkg_extdir
@@ -1051,8 +1045,7 @@ sv_prune_package:
     addq  $80, %r12
     jmp   .Lprune_shared
 .Lprune_unlink_lib:
-    leaq  sv_dot_asmr_lib(%rip), %rdi
-    call  sv_project_directory
+    gas_call_addr sv_dot_asmr_lib, sv_project_directory
     testq %rax, %rax
     js    .Lprune_shared_done
     copy_str sv_src_dir, asmr_pkg_extdir
@@ -1358,8 +1351,7 @@ asmr_resolve_and_sync:
     cmpq  $0, sv_lock_dirty(%rip)
     je    .Lras_summary
 
-    leaq  sv_lock_hdr(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr sv_lock_hdr, mem_strlen
     movq  %rax, %rdx
     leaq  sv_fn_lock(%rip), %rdi
     leaq  sv_lock_hdr(%rip), %rsi
@@ -1399,8 +1391,7 @@ asmr_resolve_and_sync:
     call  mem_strcpy
     append_str sv_q_nl
 
-    leaq  sv_msg_buf(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr sv_msg_buf, mem_strlen
     movq  %rax, %rdx
     leaq  sv_fn_lock(%rip), %rdi
     leaq  sv_msg_buf(%rip), %rsi
@@ -1422,8 +1413,7 @@ asmr_resolve_and_sync:
     movq  %rbx, %rdi
     call  sv_deps_slot
     movq  %rax, %r13
-    leaq  sv_msg_buf(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr sv_msg_buf, mem_strlen
     movq  %rax, %rdx
     leaq  sv_fn_lock(%rip), %rdi
     leaq  sv_msg_buf(%rip), %rsi
@@ -1499,8 +1489,7 @@ asmr_resolve_and_sync:
     leaq  sv_num_buf(%rip), %rsi
     call  mem_strcpy
     append_str sv_sum_3
-    leaq  sv_msg_buf(%rip), %rdi
-    call  clasm_print_ok
+    gas_call_addr sv_msg_buf, clasm_print_ok
     xorq  %rax, %rax
     jmp   .Lras_ret
 

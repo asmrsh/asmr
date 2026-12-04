@@ -2,6 +2,8 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
+.include "asmr-reuse/gas-macros/gas_test_cstr.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "linux/syscall.inc"
@@ -214,8 +216,7 @@ tb_compile_and_link_s:
 
     copy_str tb_own_lib, tb_str_build_lib
     append_str tb_pkg_name, tb_str_dot_a
-    leaq  tb_own_lib(%rip), %rdi
-    call  tb_access_ok
+    gas_call_addr tb_own_lib, tb_access_ok
     testq %rax, %rax
     jz    .Ltcal_deps
     argv_append %r14, %r15, tb_own_lib
@@ -308,8 +309,7 @@ asmr_cmd_test:
     movq  %rax, 48(%rsp)        # total_t0
 
     # Priority 1: tests/run_test.sh
-    leaq  tb_run_test_sh(%rip), %rdi
-    call  tb_access_ok
+    gas_call_addr tb_run_test_sh, tb_access_ok
     testq %rax, %rax
     jz    .Ltct_scan_dir
 
@@ -367,9 +367,7 @@ asmr_cmd_test:
     jz    .Ltct_dnext
 
     movq  %rbx, %rdi
-    leaq  tb_sfx_s(%rip), %rsi
-    call  mem_ends_with
-    testl %eax, %eax
+    gas_test_cstr tb_sfx_s, mem_ends_with
     jz    .Ltct_dnext
 
     # Build src = "tests/<d_name>" and bin = "build/<d_name>.bin"
@@ -413,8 +411,7 @@ asmr_cmd_test:
     jnz   .Ltct_summary
 
 .Ltct_none:
-    leaq  tb_str_no_tests(%rip), %rdi
-    call  std_eprint
+    gas_call_addr tb_str_no_tests, std_eprint
     movq  $1, %rax
     jmp   .Ltct_ret
 
@@ -661,9 +658,7 @@ asmr_cmd_bench:
     jz    .Ltcb_scan_benches
 
     movq  %r13, %rdi
-    leaq  tb_sfx_s(%rip), %rsi
-    call  mem_ends_with
-    testl %eax, %eax
+    gas_test_cstr tb_sfx_s, mem_ends_with
     jz    .Ltcb_run_bin_target
 
     copy_str tb_bin_path, tb_str_build_dir
@@ -722,9 +717,7 @@ asmr_cmd_bench:
     testq %rax, %rax
     jz    .Ltcb_bnext
     movq  %rbx, %rdi
-    leaq  tb_sfx_s(%rip), %rsi
-    call  mem_ends_with
-    testl %eax, %eax
+    gas_test_cstr tb_sfx_s, mem_ends_with
     jz    .Ltcb_bnext
 
     copy_str tb_src_path, tb_benches_dir
@@ -765,8 +758,7 @@ asmr_cmd_bench:
 
     copy_str tb_bin_path, tb_str_build_dir
     append_str tb_pkg_name
-    leaq  tb_bin_path(%rip), %rdi
-    call  tb_access_ok
+    gas_call_addr tb_bin_path, tb_access_ok
     testq %rax, %rax
     jz    .Ltcb_no_bench
 
@@ -778,8 +770,7 @@ asmr_cmd_bench:
     jmp   .Ltcb_ret
 
 .Ltcb_no_bench:
-    leaq  tb_str_no_bench(%rip), %rdi
-    call  std_eprint
+    gas_call_addr tb_str_no_bench, std_eprint
     movq  $1, %rax
 
 .Ltcb_ret:

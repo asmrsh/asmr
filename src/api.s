@@ -2,6 +2,8 @@
 # Scans `.globl` exported functions, computes live-in arg regs, clobbers, and return value,
 # and emits a GAS-valid, `asff`-clean interface header to stdout.
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
+.include "asmr-reuse/gas-macros/gas_test_cstr.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "mem/mem.inc"
@@ -555,8 +557,7 @@ api_flush_func:
     print_str api_cur_name
 
     # Pad to column 28 for clean alignment
-    leaq  api_cur_name(%rip), %rdi
-    call  mem_strlen
+    gas_call_addr api_cur_name, mem_strlen
     movq  $28, %r12
     subq  %rax, %r12
     cmpq  $1, %r12
@@ -780,9 +781,7 @@ api_analyze_insn:
     cmpb  $'l', (%r12)
     jne   .Laai_chk_push
     movq  %r12, %rdi
-    leaq  api_linux_prefix(%rip), %rsi
-    call  mem_starts_with
-    testl %eax, %eax
+    gas_test_cstr api_linux_prefix, mem_starts_with
     jz    .Laai_chk_push
     movzbl API_LINUX_PREFIX_LEN(%r12), %eax
     subl  $'0', %eax
@@ -844,8 +843,7 @@ api_analyze_insn:
     test_str api_mn_push
     jz    .Laai_chk_pop
 .Laai_is_push:
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_is_direct_reg
+    gas_call_addr api_op1_buf, api_is_direct_reg
     movq  %rax, %rdi
     xorl  %esi, %esi
     call  api_stack_reg
@@ -857,8 +855,7 @@ api_analyze_insn:
     test_str api_mn_pop
     jz    .Laai_chk_rep
 .Laai_is_pop:
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_is_direct_reg
+    gas_call_addr api_op1_buf, api_is_direct_reg
     movq  %rax, %rdi
     movl  $1, %esi
     call  api_stack_reg
@@ -880,8 +877,7 @@ api_analyze_insn:
     test_str api_mn_idivq
     jz    .Laai_chk_cqto
 .Laai_is_div:
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_scan_regs_in_str
+    gas_call_addr api_op1_buf, api_scan_regs_in_str
     movq  %rax, %rdi
     call  api_record_reads
     orq   $0x05, api_cur_wr(%rip)   # rax, rdx
@@ -901,13 +897,11 @@ api_analyze_insn:
     test_str api_mn_xorl
     jz    .Laai_general
 .Laai_try_zero:
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_is_direct_reg
+    gas_call_addr api_op1_buf, api_is_direct_reg
     testq %rax, %rax
     jl    .Laai_general
     movq  %rax, %r14
-    leaq  api_op2_buf(%rip), %rdi
-    call  api_is_direct_reg
+    gas_call_addr api_op2_buf, api_is_direct_reg
     cmpq  %r14, %rax
     jne   .Laai_general
     movq  $1, %rdx
@@ -921,8 +915,7 @@ api_analyze_insn:
     cmpb  $0, api_op2_buf(%rip)
     jne   .Laai_two_ops
 
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_scan_regs_in_str
+    gas_call_addr api_op1_buf, api_scan_regs_in_str
     movq  %rax, %rdi
     call  api_record_reads
 
@@ -932,8 +925,7 @@ api_analyze_insn:
     je    .Laai_done
     branch_str_any %r12, .Laai_done, api_mn_ret
 
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_is_direct_reg
+    gas_call_addr api_op1_buf, api_is_direct_reg
     testq %rax, %rax
     jl    .Laai_done
     movq  $1, %rdx
@@ -944,8 +936,7 @@ api_analyze_insn:
 
 .Laai_two_ops:
     # AT&T syntax: op1 is src (always read), op2 is dst
-    leaq  api_op1_buf(%rip), %rdi
-    call  api_scan_regs_in_str
+    gas_call_addr api_op1_buf, api_scan_regs_in_str
     movq  %rax, %rdi
     call  api_record_reads
 
@@ -953,8 +944,7 @@ api_analyze_insn:
     mnemonic_jnz .Laai_op2_ro, cmpq, cmpl, cmpw, cmpb, testq, testl, testw, testb
 
     # Check if op2 is a direct register or memory operand
-    leaq  api_op2_buf(%rip), %rdi
-    call  api_is_direct_reg
+    gas_call_addr api_op2_buf, api_is_direct_reg
     testq %rax, %rax
     jl    .Laai_op2_mem
     movq  %rax, %r14     # dst reg index
@@ -976,8 +966,7 @@ api_analyze_insn:
 
 .Laai_op2_mem:
 .Laai_op2_ro:
-    leaq  api_op2_buf(%rip), %rdi
-    call  api_scan_regs_in_str
+    gas_call_addr api_op2_buf, api_scan_regs_in_str
     movq  %rax, %rdi
     call  api_record_reads
 
@@ -990,9 +979,7 @@ api_scan_file:
     gas_push rbx, r12, r13, r14, r15
 
     movq  %rdi, %r15
-    leaq  api_str_skip_api(%rip), %rsi
-    call  mem_ends_with
-    testl %eax, %eax
+    gas_test_cstr api_str_skip_api, mem_ends_with
     jnz   .Lasf_ret
 
     movq  %r15, %rdi
@@ -1129,25 +1116,17 @@ api_scan_file:
     jmp   .Lasf_decl_space
 .Lasf_decl_prefix:
     movq  %r13, %rdi
-    leaq  api_decl_start(%rip), %rsi
-    call  mem_starts_with
-    testl %eax, %eax
+    gas_test_cstr api_decl_start, mem_starts_with
     jz    .Lasf_next
     addq  $API_DECL_PREFIX_LEN, %r13
     movq  %r13, %rdi
-    leaq  api_decl_in(%rip), %rsi
-    call  mem_starts_with
-    testl %eax, %eax
+    gas_test_cstr api_decl_in, mem_starts_with
     jz    .Lasf_next
     movq  %r13, %rdi
-    leaq  api_str_clob(%rip), %rsi
-    call  mem_contains_ci
-    testl %eax, %eax
+    gas_test_cstr api_str_clob, mem_contains_ci
     jz    .Lasf_next
     movq  %r13, %rdi
-    leaq  api_str_ret(%rip), %rsi
-    call  mem_contains_ci
-    testl %eax, %eax
+    gas_test_cstr api_str_ret, mem_contains_ci
     jz    .Lasf_next
     movq  %rbx, %rax
     subq  %r13, %rax
@@ -1230,9 +1209,7 @@ api_scan_file:
     call  api_flush_func
     # .section .text* -> text, else non-text
     movq  %r13, %rdi
-    leaq  api_dir_text(%rip), %rsi
-    call  mem_contains_ci
-    testl %eax, %eax
+    gas_test_cstr api_dir_text, mem_contains_ci
     jz    .Lasf_non_text
     movq  $1, api_in_text(%rip)
     jmp   .Lasf_next

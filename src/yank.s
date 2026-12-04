@@ -1,6 +1,7 @@
 # src/yank.s — `asmr yank <pkg>@<ver> [--undo]` (or `asmr yank <ver> [--undo]`)
 # Flips `"yanked"` on a single version entry in asmr-index and opens a verified PR via `gh`.
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "mem/mem.inc"
@@ -195,8 +196,7 @@ asmr_cmd_yank:
     leaq  1(%r12), %rsi
     cmpb  $0, (%rsi)
     je    .Lyk_usage
-    leaq  yk_ver(%rip), %rdi
-    call  mem_strcpy
+    gas_call_addr yk_ver, mem_strcpy
     jmp   .Lyk_fetch
 
 .Lyk_from_toml:
@@ -220,8 +220,7 @@ asmr_cmd_yank:
     copy_cstr yk_url, asmr_g_index(%rip)
     append_str yk_slash, yk_shard
 
-    leaq  yk_url(%rip), %rdi
-    call  asmr_http_get
+    gas_call_addr yk_url, asmr_http_get
     testq %rax, %rax
     jle   .Lyk_fail_ret
     movq  %rax, %r15           # http body len

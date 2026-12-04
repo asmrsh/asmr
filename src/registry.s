@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/linux/linux_syscall0.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
@@ -417,8 +418,7 @@ asmr_fetch_version_meta:
     copy_cstr reg_url_buf, asmr_g_index(%rip)
     append_str str_slash, reg_shard_buf
 
-    leaq  reg_url_buf(%rip), %rdi
-    call  asmr_http_get
+    gas_call_addr reg_url_buf, asmr_http_get
     testq %rax, %rax
     jle   .Lmeta_fail
 
@@ -597,8 +597,7 @@ asmr_ensure_cas_extracted:
     path_exists asmr_pkg_extdir
     jnz   .Lcas_ok
 
-    leaq  reg_cas_dir(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr reg_cas_dir, std_mkdir_p
     copy_str reg_cas_lock, reg_cas_dir
     append_str str_cas_lock
     leaq  reg_cas_lock(%rip), %rdi
@@ -725,8 +724,7 @@ asmr_sync_one_pkg:
     copy_str reg_dst_dir, str_dot_asmr
     append_cstr %r12
 
-    leaq  reg_dst_dir(%rip), %rdi
-    call  std_mkdir_p
+    gas_call_addr reg_dst_dir, std_mkdir_p
 
     # Open reg_src_dir and iterate entries with getdents64
     open_path reg_src_dir, $(STD_O_RDONLY | STD_O_DIRECTORY)
