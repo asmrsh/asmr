@@ -48,6 +48,8 @@ and download size, then `asmr reuse add` to install the chosen export. Use norma
 GAS calls and include macros or constants from
 `asmr-reuse/<package>/<symbol>.inc`. Commit `asmr.reuse.lock` and restore it with
 `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
+Preview dependency updates with `asmr reuse upgrade --dry-run`. Review any
+reported API contract changes before applying the update.
 
 Use the macro's own include when it is generated with dependency includes.
 This works for the COMDAT aliases in gas-macros 0.1.7, `PATCH_SLOT` in Patch

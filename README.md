@@ -124,10 +124,19 @@ Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, ass
 Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested
 exports, resolved package versions, and the hashes of the required objects.
 `asmr sync` restores both dependency sets. `asmr reuse upgrade [package]` updates the
-selected version within the declared constraints. Specify a range with
+selected version within the declared constraints. Add `--dry-run` to review the
+upgrade without downloading or installing implementations. When a selected
+version changes, ASMR checks the published function register contracts, macro
+signatures, constant values, and alias targets. A changed or unverifiable
+contract blocks the upgrade before the lock or installed files are changed.
+Use `--allow-api-change` after reviewing those items. Exact pins stay exact.
+To update all direct imports from one package to a new exact pin, use
+`asmr reuse upgrade mem --to 0.3.2`. The same compatibility checks apply.
+Specify a range with
 `asmr reuse add 'mem::mem_strlen@^0.3'`. When an explicit constraint excludes the
-current sparse pin, `add` or `plan` resolves that package again. Every selected
-version must still meet the other requests and any whole-package pin in
+current sparse pin, `add` or `plan` resolves that package again. Version changes
+made by `add` receive the same API check. The selected version must meet the
+other requests and any whole-package pin in
 `asmr.lock`. Use `asmr reuse remove package::export` to drop a direct request.
 
 Discovery matches the start of a symbol or a part after an underscore or period.

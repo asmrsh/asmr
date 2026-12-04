@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as temp:
     (project / "asmr.toml").write_text('[package]\nname = "consumer"\nversion = "1.0.0"\n')
     env = dict(os.environ, ASMR_INDEX=root.as_uri(), XDG_CACHE_HOME=str(root / "cache"))
 
-    def publish(package, symbol, version, requires=(), content=None, damage=None):
+    def publish(package, symbol, version, requires=(), content=None, damage=None, **api):
         files = []
         if content is not None:
             data = content.encode()
@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as temp:
             path.write_bytes(b"corrupt" if damage == "asset" else data)
             files = [{"kind": "inc", "name": f"{package}/{symbol}", "url": path.as_uri(),
                       "size": len(data), "sha256": sha}]
-        data = json.dumps({"files": files, "requires": requires}).encode()
+        data = json.dumps({"files": files, "requires": requires, **api}).encode()
         sha = digest(data)
         record = schema / "packages" / package / version / f"{sha}.json"
         record.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +79,9 @@ with tempfile.TemporaryDirectory() as temp:
     original = lock.read_bytes()
     cli("plan", "sample::probe@=2.0.0")
     assert lock.read_bytes() == original and installed.read_text() == "# old\n"
-    cli("add", "sample::probe@=2.0.0")
+    cli("add", "sample::probe@=2.0.0", error="compatibility cannot be verified")
+    assert lock.read_bytes() == original and installed.read_text() == "# old\n"
+    cli("add", "sample::probe@=2.0.0", "--allow-api-change")
     assert json.loads(lock.read_bytes())["versions"] == {"peer": "1.0.0", "sample": "2.0.0"}
     assert installed.read_text() == "# new\n"
 
@@ -99,7 +101,7 @@ with tempfile.TemporaryDirectory() as temp:
     publish("sample", "probe", "2.0.0", content="# new\n")
     lock.write_bytes(original)
 
-    cli("add", "sample::probe@=3.0.0", error="SHA-256")
+    cli("add", "sample::probe@=3.0.0", "--allow-api-change", error="SHA-256")
     assert lock.read_bytes() == original and installed.read_text() == "# new\n"
 
     publish("choice", "pick", "1.0.0", [("peer::stable", "=1.0.0")], content="# chosen\n")
@@ -112,6 +114,56 @@ with tempfile.TemporaryDirectory() as temp:
     original = lock.read_bytes()
     cli("upgrade", "choice", error="metadata SHA-256 mismatch")
     assert lock.read_bytes() == original
+
+    contract = {"kind": "function", "declared_contract": "in: rdi | clobber: rax | ret: rax"}
+    publish("abi", "invoke", "1.0.0", **contract)
+    cli("add", "abi::invoke@^1")
+    original = lock.read_bytes()
+    publish("abi", "invoke", "1.1.0", **contract)
+    assert "abi: 1.0.0 → 1.1.0" in cli("upgrade", "abi", "--dry-run")
+    assert lock.read_bytes() == original
+    cli("upgrade", "abi")
+    original = lock.read_bytes()
+    assert json.loads(original)["versions"]["abi"] == "1.1.0"
+    publish("abi", "invoke", "1.2.0", kind="function",
+            declared_contract="in: rdi, rsi | clobber: rax | ret: rax, rdx")
+    cli("upgrade", "abi", error="declared_contract changed")
+    assert lock.read_bytes() == original
+    cli("upgrade", "abi", "--allow-api-change")
+    assert json.loads(lock.read_bytes())["versions"]["abi"] == "1.2.0"
+    original = lock.read_bytes()
+    publish("abi", "invoke", "1.3.0", kind="function")
+    cli("upgrade", "abi", error="compatibility cannot be verified")
+    assert lock.read_bytes() == original
+    cli("add", "abi::invoke@=1.1.0", "--allow-api-change")
+    original = lock.read_bytes()
+    assert "No dependency versions changed" in cli("upgrade", "abi")
+    cli("upgrade", "abi", "--to", "1.2.0", error="declared_contract changed")
+    assert lock.read_bytes() == original
+    cli("upgrade", "abi", "--to", "1.2.0", "--allow-api-change")
+    assert "abi::invoke@=1.2.0" in json.loads(lock.read_bytes())["roots"]
+
+    # An unconstrained upgrade also checks transitive APIs whose versions change.
+    publish("dep", "token", "1.0.0", kind="constant", value="7")
+    publish("client2", "entry", "1.0.0", [("dep::token", "^1")], kind="macro", signature="entry target")
+    cli("add", "client2::entry")
+    cli("remove", "abi::invoke")
+    original = lock.read_bytes()
+    publish("dep", "token", "1.1.0", kind="constant", value="8")
+    cli("upgrade", "dep", error="value changed")
+    assert lock.read_bytes() == original
+
+    old_macro = ".macro step src\n.endm\n"
+    new_macro = ".macro step src, dst\n.endm\n"
+    publish("ops", "step", "1.0.0", content=old_macro, kind="macro", signature="step src")
+    cli("add", "ops::step@^1")
+    original = lock.read_bytes()
+    publish("ops", "step", "1.1.0", content=new_macro, kind="macro", signature="step src, dst")
+    cli("upgrade", "ops", error="signature changed")
+    assert lock.read_bytes() == original
+    assert (project / ".asmr/include/asmr-reuse/ops/step.inc").read_text() == old_macro
+    key = digest(new_macro.encode())
+    assert not (root / "cache/asmr/reuse/sha256" / key[:2] / key).exists()
 
     for i in range(1200):
         publish(f"layer{i:04}", "entry", "1.0.0",

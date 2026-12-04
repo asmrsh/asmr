@@ -550,6 +550,63 @@ def check_unchanged_releases(old, new):
         if package in unchanged and earlier.get(key, fingerprint) != fingerprint:
             raise Error(f"registry changed locked sparse artifact: {name}@{new['versions'][package]}")
 
+
+def api_contract(record):
+    kind = record.get("kind")
+    fields = {"function": "declared_contract", "macro": "signature", "constant": "value"}
+    if kind in fields:
+        field = fields[kind]
+        value = record.get(field)
+        return kind, field, value if isinstance(value, str) and value.strip() else None
+    if kind == "alias":
+        targets = tuple(sorted(entry for entry, _ in record["requires"]))
+        return kind, "targets", targets
+    return kind, "contract", None
+
+
+def api_upgrade_changes(index, old, new):
+    previous_records = old.get("records")
+    changes = []
+    for entry, pointer in sorted(new["records"].items()):
+        package = entry.split("::", 1)[0]
+        before = old["versions"].get(package)
+        after = new["versions"][package]
+        if before is None or before == after:
+            continue
+        label = f"{entry} ({before} → {after})"
+        if previous_records is None:
+            changes.append(f"{label}: previous lock has no API metadata hash")
+            continue
+        previous = previous_records.get(entry)
+        if previous is None:
+            continue
+        if previous == pointer:
+            continue
+        try:
+            old_record = index.object(package, before, previous)
+        except Missing:
+            changes.append(f"{label}: previous API metadata is unavailable")
+            continue
+        new_record = index.object(package, after, pointer)
+        old_kind, field, old_value = api_contract(old_record)
+        new_kind, _, new_value = api_contract(new_record)
+        if old_kind and new_kind and old_kind != new_kind:
+            changes.append(f"{label}: kind {old_kind} → {new_kind}")
+        elif old_kind == new_kind and old_value is not None and new_value is not None:
+            if old_value != new_value:
+                changes.append(f"{label}: {field} changed\n    before: {old_value}\n    after:  {new_value}")
+        else:
+            # Older releases may lack a declaration. Identical implementation bytes
+            # and requirements let those releases upgrade without guessing a contract.
+            def implementation(record):
+                return (sorted((f["kind"], f["name"], f["sha256"]) for f in record["files"]),
+                        sorted(record["requires"]))
+            if (old_value is not None or new_value is not None or old_kind != new_kind
+                    or implementation(old_record) != implementation(new_record)):
+                changes.append(f"{label}: compatibility cannot be verified from its published contract")
+    return changes
+
+
 def check_versions(lock, full):
     for name, selected in lock["versions"].items():
         installed = full.get(name, {}).get("version")
@@ -836,8 +893,15 @@ def main():
         action.add_argument("exports", nargs="+")
         if command == "plan":
             action.add_argument("--json", action="store_true", help="show the lock without downloading artifacts")
+        if command == "add":
+            action.add_argument("--allow-api-change", action="store_true",
+                                help="accept reviewed API changes when replacing an existing pin")
     commands.add_parser("sync").add_argument("--upgrade", action="store_true")
-    commands.add_parser("upgrade").add_argument("package", nargs="?")
+    upgrade = commands.add_parser("upgrade")
+    upgrade.add_argument("package", nargs="?")
+    upgrade.add_argument("--to", metavar="VERSION", help="set a new exact version for a direct dependency")
+    upgrade.add_argument("--dry-run", action="store_true", help="check API compatibility without installing")
+    upgrade.add_argument("--allow-api-change", action="store_true", help="accept reviewed changes or missing API contracts")
     scan = commands.add_parser("scan")
     scan.add_argument("--staged", action="store_true", required=True)
     scan.add_argument("--apply", action="store_true")
@@ -879,6 +943,8 @@ def main():
         approved = approved_exports()
         if opts.mode == "sync" and opts.upgrade:
             opts.mode, opts.package = "upgrade", None
+            opts.dry_run = opts.allow_api_change = False
+            opts.to = None
         if opts.mode == "sync":
             if LOCK.exists():
                 check_versions(old, full)
@@ -903,14 +969,41 @@ def main():
                 roots.pop(parse_spec(spec)[0], None)
         if opts.mode == "upgrade":
             pinned = {k: v for k, v in pinned.items() if opts.package and k != opts.package}
+            if opts.to is not None:
+                if opts.package is None:
+                    raise Error("--to requires a direct dependency package name")
+                version(opts.to)
+                target = identity(opts.package)
+                entries = [entry for entry in roots if entry.split("::", 1)[0] == target]
+                if not entries:
+                    raise Error(f"{target} has no direct sparse dependency to pin")
+                for entry in entries:
+                    roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
-        new = Resolver(Index(), pinned, old, approved).plan(roots.values())
+        index = Index()
+        new = Resolver(index, pinned, old, approved).plan(roots.values())
         check_unchanged_releases(old, new)
+        if opts.mode in ("add", "upgrade"):
+            changes = api_upgrade_changes(index, old, new)
+            if changes:
+                report = "\n  ".join(changes)
+                if not opts.allow_api_change:
+                    raise Error(f"API review required:\n  {report}\n"
+                                "After reviewing the changes, rerun with --allow-api-change.")
+                print(f"Accepted API review items:\n  {report}", file=sys.stderr)
+        if opts.mode == "upgrade":
+            updates = {package: (old["versions"][package], after)
+                       for package, after in new["versions"].items()
+                       if package in old["versions"] and old["versions"][package] != after}
+            for package, (before, after) in sorted(updates.items()):
+                print(f"{package}: {before} → {after}")
+            if not updates:
+                print("No dependency versions changed.")
         if opts.mode == "plan" and opts.json:
             sys.stdout.buffer.write(encode(new))
         else:
             describe(new)
-        if opts.mode != "plan":
+        if opts.mode != "plan" and not getattr(opts, "dry_run", False):
             install(new, full)
             atomic(LOCK, encode(new))
 
