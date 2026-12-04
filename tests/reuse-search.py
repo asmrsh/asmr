@@ -387,6 +387,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '.section .text.shared,"ax",@progbits\n.globl alias_one, alias_two\n'
         ".type alias_one,@function\nalias_one:\nalias_two:\n" + body
         + ".size alias_one,.-alias_one\n")
+    header_project = root / "header-project"
+    (header_project / "include").mkdir(parents=True)
+    (header_project / ".asmr/include").mkdir(parents=True)
+    (header_project / "asmr.toml").write_text(
+        '[package]\nname="headers"\n[exports]\nprefix="demo_"\n[reuse]\nexports=["compat"]\n'
+    )
+    (header_project / "include/api.inc").write_text(
+        '.include "dependency.inc"\n' + "".join(
+            f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n{body}'
+            for name in ("demo_entry", "compat")
+        )
+    )
+    (header_project / ".asmr/include/dependency.inc").write_text(
+        '.section .text.dep,"ax",@progbits\n.globl dependency\ndependency:\n' + body
+    )
     local = assemble_fixture("local",
         '.section .text.helper,"ax",@progbits\n.type helper,@function\nhelper:\n'
         + body + ".size helper,.-helper\n")
@@ -563,6 +578,15 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert match("--functions", unsized_alias, "--symbol-ranges") == {"checked": 1, "matches": []}
             assert match("--functions", overlap, "--symbol-ranges") == {"checked": 0, "matches": []}
             assert match("--functions", unsized_external, "--symbol-ranges", "--extern-relocs") == sized_match
+            assert match("--headers", header_project) == {
+                "checked": 2,
+                "matches": [{
+                    "symbols": ["compat", "demo_entry"],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert match("--functions", combined) == {
                 "checked": 3,
                 "matches": [{

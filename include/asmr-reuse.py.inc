@@ -1198,6 +1198,40 @@ def match_input(path, limit):
         return stream.read(limit + 1)
 
 
+def package_export_prefix(manifest):
+    package = manifest["package"]
+    return package.get("symbol_prefix", manifest.get("exports", {}).get("prefix", package["name"]))
+
+
+def header_assembly(include, headers):
+    names = [path.relative_to(include).as_posix() for path in headers]
+    for name in names:
+        if any(char in name for char in '"\\\n\r'):
+            raise Error("unsupported path in GAS header list")
+    return "".join(f'.include "{name}"\n' for name in names)
+
+
+def match_header_project(path, opts):
+    root = path.resolve()
+    manifest = read_toml(root / "asmr.toml")
+    include = root / "include"
+    headers = sorted(include.rglob("*.inc"))
+    if not manifest.get("package", {}).get("name") or not headers:
+        raise Error(f"{path}: expected an ASMR project with headers under include/")
+    with tempfile.TemporaryDirectory(prefix="asmr-match-headers-") as directory:
+        source = Path(directory) / "headers.s"
+        source.write_text(header_assembly(include, headers))
+        obj = source.with_suffix(".o")
+        result = subprocess.run(["as", "--64", "--fatal-warnings", "-I", "include", "-I", ".asmr/include",
+                                 "-o", obj, source], cwd=root)
+        if result.returncode:
+            raise Error(f"{path}: header assembly failed")
+        found = match_function_input(match_input(obj, CODE_OBJECT_LIMIT), opts)
+    prefix = package_export_prefix(manifest)
+    explicit = set(manifest.get("reuse", {}).get("exports", []))
+    return {name: key for name, key in found.items() if name.startswith(prefix) or name in explicit}
+
+
 def match_function_input(data, opts):
     if opts.private_relocs:
         objects = [data]
@@ -2276,6 +2310,8 @@ def main(asmr_executable=None):
     source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
     source.add_argument("--functions", type=Path, action="append",
                         help="match independent or explicitly sized functions in an object (repeatable)")
+    source.add_argument("--headers", type=Path, action="append", metavar="PROJECT",
+                        help="assemble a project's public headers and match its functions (repeatable)")
     source.add_argument("--macros", type=Path, action="append",
                         help="match GAS macro definitions in a source file (repeatable)")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
@@ -2383,24 +2419,25 @@ def main(asmr_executable=None):
     if opts.mode == "upgrade" and (opts.json or opts.brief) and not opts.dry_run:
         parser.error(f"upgrade {'--brief' if opts.brief else '--json'} requires --dry-run")
     if opts.mode == "match":
+        function_input = opts.functions is not None or opts.headers is not None
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
         if opts.macro_deps and opts.macros is None:
             raise Error("--macro-deps requires --macros")
-        if opts.extern_relocs and opts.functions is None:
-            raise Error("--extern-relocs requires --functions")
-        if opts.rodata and opts.functions is None:
-            raise Error("--rodata requires --functions")
-        if opts.symbol_ranges and (opts.functions is None or opts.private_relocs):
-            raise Error("--symbol-ranges requires --functions without --private-relocs")
-        if opts.private_relocs and (opts.functions is None or opts.extern_relocs or opts.rodata):
-            raise Error("--private-relocs requires --functions and selects its own matching mode")
-        if opts.support and not opts.private_relocs:
-            raise Error("--support requires --private-relocs")
+        if opts.extern_relocs and not function_input:
+            raise Error("--extern-relocs requires --functions or --headers")
+        if opts.rodata and not function_input:
+            raise Error("--rodata requires --functions or --headers")
+        if opts.symbol_ranges and (not function_input or opts.private_relocs):
+            raise Error("--symbol-ranges requires --functions or --headers without --private-relocs")
+        if opts.private_relocs and (not function_input or opts.extern_relocs or opts.rodata):
+            raise Error("--private-relocs requires --functions or --headers and selects its own matching mode")
+        if opts.support and (not opts.private_relocs or opts.functions is None):
+            raise Error("--support requires --functions --private-relocs")
         if len(opts.support) >= 16:
             raise Error("private matching accepts up to 15 support objects")
-        if opts.macros or opts.functions:
-            paths = list(dict.fromkeys(opts.macros or opts.functions))
+        if opts.macros or function_input:
+            paths = list(dict.fromkeys(opts.macros or opts.functions or opts.headers))
             if len(paths) > 64:
                 raise Error("batch matching accepts up to 64 input files")
             if opts.support and len(paths) != 1:
@@ -2412,6 +2449,9 @@ def main(asmr_executable=None):
                     index_name = "macro-params" if opts.ignore_param_names else "macros"
                 inputs = [(path, macro_fingerprints(match_input(path, METADATA_LIMIT), opts.ignore_param_names))
                           for path in paths]
+            elif opts.headers:
+                index_name = "code"
+                inputs = [(path, match_header_project(path, opts)) for path in paths]
             else:
                 index_name = "code"
                 inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]

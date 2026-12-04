@@ -167,6 +167,11 @@ Repeat `--functions` or `--macros` to search multiple files in one command.
 The batch queries each distinct fingerprint once and groups matching symbols
 by input path. A batch accepts up to 64 files, 256 distinct fingerprints and
 4096 eligible definitions. When passing `--support`, use one primary object.
+For header-only libraries, run `asmr reuse match --headers PROJECT --extern-relocs`.
+The command assembles the project's `include/` headers in a temporary
+translation unit and uses the package's export prefix and explicit export list.
+Repeat `--headers` to scan several projects. Restore any required headers with
+`asmr sync` before scanning.
 Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the

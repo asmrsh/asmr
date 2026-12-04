@@ -66,7 +66,7 @@ class Package:
         if type(self.bundle_member_counts) is not bool:
             raise reuse.Error(f"{self.name}: bundle_member_counts must be a boolean")
         self.deps = manifest.get("dependencies", {})
-        self.prefix = self.info.get("symbol_prefix", manifest.get("exports", {}).get("prefix", self.name))
+        self.prefix = reuse.package_export_prefix(manifest)
         self.headers = sorted((root / "include").rglob("*.inc"))
         self.macros = {}
         self.macro_contracts = {}
@@ -161,8 +161,7 @@ class Package:
 
     def header_source(self, temp):
         source = temp / "headers.s"
-        source.write_text("".join(f'.include "{p.relative_to(self.root / "include")}"\n'
-                                  for p in self.headers))
+        source.write_text(reuse.header_assembly(self.root / "include", self.headers))
         return source
 
     def assemble(self, temp, sources):
