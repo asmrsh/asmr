@@ -171,6 +171,11 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     relocated = assemble_fixture("relocated", ".text\n.globl relocated\nrelocated:\n"
                                  "    leaq external(%rip), %rax\n    ret\n")
     multiple = assemble_fixture("multiple", ".text\n.globl a, b\na:\n    ret\nb:\n    ret\n")
+    sections = assemble_fixture("sections", "".join(
+        f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n' + text
+        for name, text in (("alpha", body), ("beta", body), ("gamma", body.replace("$7", "$8")),
+                           ("uses_data", "    movl constant(%rip), %eax\n    ret\n"))
+    ) + ".data\nconstant:\n    .long 123\n")
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -204,7 +209,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert match("--code", different) == {"results": [], "next_page": None}
-            for path in (relocated, multiple, artifact):
+            missing_code = Handler.requests[0]
+            assert match("--functions", sections) == {
+                "checked": 3,
+                "matches": [{
+                    "symbols": ["alpha", "beta"],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }
+            assert sorted(Handler.requests) == sorted([
+                f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json", missing_code,
+            ]), Handler.requests
+            assert match("--functions", multiple) == {"checked": 0, "matches": []}
+            assert not Handler.requests
+            for path in (relocated, multiple, sections, artifact):
                 Handler.requests.clear()
                 proc = subprocess.run([asmr, "reuse", "match", "--code", path],
                                       cwd=root, env=env, capture_output=True)

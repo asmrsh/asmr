@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check registry yanking for lookup, dependency resolution, and locked restore."""
 
+import gzip
 import hashlib
 import io
 import json
@@ -34,7 +35,11 @@ with tempfile.TemporaryDirectory() as work:
                 asset_dir = site / "assets" / package / version
                 asset_dir.mkdir(parents=True)
                 archive = asset_dir / "package.tar.gz"
-                with tarfile.open(archive, "w:gz") as tf:
+                with (
+                    archive.open("wb") as raw,
+                    gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as packed,
+                    tarfile.open(fileobj=packed, mode="w") as tf,
+                ):
                     for name, text in (
                         ("asmr.toml", f'[package]\nname = "{package}"\nversion = "{version}"\n'),
                         (f"include/{package}/api.inc", f"# Whole package {version}\n"),

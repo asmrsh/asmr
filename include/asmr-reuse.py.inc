@@ -78,8 +78,8 @@ ELF_SYMBOL = Struct("<IBBHQQ")
 CODE_OBJECT_LIMIT = 1 << 20
 
 
-def code_fingerprint(data):
-    """Hash the sole exported code section of a self-contained x86-64 object."""
+def code_fingerprints(data, standalone=False):
+    """Hash independent exported code sections of a relocatable x86-64 object."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
     header = ELF_HEADER.unpack_from(data)
@@ -95,42 +95,64 @@ def code_fingerprint(data):
     if kind != 3 or names_offset + names_size > len(data):
         return None
     names = data[names_offset:names_offset + names_size]
-    code = symtab = None
-    for index in range(count):
-        name, kind, flags, _, offset, size, _, _, _, stride = ELF_SECTION.unpack_from(
-            data, start + index * entry_size
-        )
+    sections = [ELF_SECTION.unpack_from(data, start + i * entry_size) for i in range(count)]
+    relocated = set()
+    candidates = {}
+    symtab = None
+    for index, section in enumerate(sections):
+        name, kind, flags, _, offset, size, link, info, _, stride = section
         if not size:
             continue
         if kind in (4, 9):  # SHT_RELA, SHT_REL
-            return None
+            if standalone:
+                return {}
+            relocated.add(info)
         if kind == 7 and flags == 2 and names.startswith(b".note.gnu.property\0", name):
             # Some GNU as builds attach this processor-property note by default.
             continue
         if flags & 2:  # SHF_ALLOC
-            if code is not None or kind != 1 or flags & 7 != 6:  # read/execute PROGBITS
-                return None
-            code = index, offset, size
+            if kind == 1 and flags & 7 == 6:  # read/execute PROGBITS
+                if offset < ELF_HEADER.size or offset + size > len(data):
+                    return None
+                candidates[index] = offset, size
+            elif standalone:
+                return {}
         if kind == 2:  # SHT_SYMTAB
-            if symtab is not None or stride != ELF_SYMBOL.size or size % stride:
+            if (symtab is not None or stride != ELF_SYMBOL.size or size % stride or link >= count
+                    or offset < ELF_HEADER.size or offset + size > len(data)):
                 return None
-            symtab = offset, size
-    if code is None or symtab is None:
+            symtab = offset, size, link
+    if symtab is None or (standalone and len(candidates) != 1):
+        return {}
+    sym_offset, sym_size, string_section = symtab
+    _, kind, _, _, offset, size, *_ = sections[string_section]
+    if kind != 3 or offset + size > len(data):
         return None
-    section, offset, size = code
-    sym_offset, sym_size = symtab
-    if (min(offset, sym_offset) < ELF_HEADER.size
-            or offset + size > len(data) or sym_offset + sym_size > len(data)):
-        return None
+    strings = data[offset:offset + size]
+    exports = {}
     symbols = ELF_SYMBOL.iter_unpack(memoryview(data)[sym_offset:sym_offset + sym_size])
-    exports = [(info, visibility, value, extent) for _, info, visibility, section_id, value, extent in symbols
-               if section_id == section and info >> 4]
-    if len(exports) != 1:
-        return None
-    info, visibility, value, extent = exports[0]
-    if info not in (0x10, 0x12) or visibility != 0 or value != 0 or extent not in (0, size):
-        return None
-    return digest(b"asmr/x86_64/code/v1\0" + data[offset:offset + size])
+    for name, info, visibility, section_id, value, extent in symbols:
+        if section_id in candidates and info >> 4:
+            exports.setdefault(section_id, []).append((name, info, visibility, value, extent))
+    result = {}
+    for index, (offset, size) in candidates.items():
+        public = exports.get(index, [])
+        if index in relocated or len(public) != 1:
+            continue
+        name, info, visibility, value, extent = public[0]
+        if info not in (0x10, 0x12) or visibility != 0 or value != 0 or extent not in (0, size):
+            continue
+        end = strings.find(b"\0", name)
+        if end <= name:
+            return None
+        symbol = strings[name:end].decode("utf-8", errors="replace")
+        result[symbol] = digest(b"asmr/x86_64/code/v1\0" + data[offset:offset + size])
+    return result
+
+
+def code_fingerprint(data):
+    fingerprints = code_fingerprints(data, standalone=True)
+    return next(iter(fingerprints.values())) if fingerprints else None
 
 
 def encode(data):
@@ -475,16 +497,26 @@ class Index:
                 raise Error("unsupported API search kind index schema")
             return {"results": [], "next_page": None}
 
-    def match_artifact(self, sha, page, code=False):
-        if not HASH.fullmatch(sha):
-            raise Error("expected a lowercase SHA-256 artifact digest")
+    def match_artifacts(self, shas, page, code=False):
         if page < 1:
             raise Error("artifact match page must be positive")
+        if not all(HASH.fullmatch(sha) for sha in shas):
+            raise Error("expected a lowercase SHA-256 artifact digest")
         directory = f"{SCHEMA}/" + ("code" if code else "artifacts")
-        path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
-        try:
-            return json.loads(get(urljoin(self.base, path), 32 << 10))
-        except Missing:
+
+        def lookup(sha):
+            path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
+            try:
+                return json.loads(get(urljoin(self.base, path), 32 << 10))
+            except Missing:
+                return None
+
+        if len(shas) > 1:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = dict(zip(shas, pool.map(lookup, shas), strict=True))
+        else:
+            results = {sha: lookup(sha) for sha in shas}
+        if results and all(result is None for result in results.values()):
             try:
                 schema = json.loads(get(urljoin(self.base, f"{directory}/index.json"), 256))
             except Missing as error:
@@ -492,7 +524,11 @@ class Index:
                 raise Error(f"this registry does not provide {feature} matching") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported artifact match index schema")
-            return {"results": [], "next_page": None}
+        return {sha: {"results": [], "next_page": None} if found is None else found
+                for sha, found in results.items()}
+
+    def match_artifact(self, sha, page, code=False):
+        return self.match_artifacts((sha,), page, code)[sha]
 
     def api(self, spec, lock=None):
         entry, rule = parse_spec(spec)
@@ -1206,6 +1242,7 @@ def main():
     source.add_argument("sha256", nargs="?")
     source.add_argument("--file", type=Path, help="hash a local sparse artifact")
     source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
+    source.add_argument("--functions", type=Path, help="match independent function sections in one object")
     match.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
@@ -1236,17 +1273,31 @@ def main():
     opts = parser.parse_args()
     if opts.mode == "match":
         sha = opts.sha256
-        path = opts.file or opts.code
+        path = opts.file or opts.code or opts.functions
         if path is not None:
             if not path.is_file():
                 raise Error(f"expected a regular file: {path}")
             with path.open("rb") as stream:
-                if opts.code is None:
+                if opts.file is not None:
                     sha = hashlib.file_digest(stream, "sha256").hexdigest()
                 else:
-                    sha = code_fingerprint(stream.read(CODE_OBJECT_LIMIT + 1))
-                    if sha is None:
-                        raise Error("code matching requires one exported x86-64 function without relocations or data")
+                    data = stream.read(CODE_OBJECT_LIMIT + 1)
+            if opts.code is not None:
+                sha = code_fingerprint(data)
+                if sha is None:
+                    raise Error("code matching requires one exported x86-64 function without relocations or data")
+            if opts.functions is not None:
+                fingerprints = code_fingerprints(data)
+                if fingerprints is None:
+                    raise Error("expected a valid x86-64 relocatable object within the code size limit")
+                by_hash = {}
+                for symbol, key in sorted(fingerprints.items()):
+                    by_hash.setdefault(key, []).append(symbol)
+                matches = Index().match_artifacts(tuple(by_hash), opts.page, code=True)
+                hits = [{"symbols": by_hash[key], **found} for key, found in matches.items()
+                        if found["results"]]
+                sys.stdout.buffer.write(encode({"checked": len(fingerprints), "matches": hits}))
+                return
         sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, code=opts.code is not None)))
         return
     if opts.mode == "find":

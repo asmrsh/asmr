@@ -136,6 +136,13 @@ Symbol and section names can differ. Publishers enable this index for new
 releases with `code_fingerprints = true` under `[reuse]`. Check the matched
 function's calling contract before reusing it.
 
+Use `asmr reuse match --functions module.o` to check several independent
+function sections from one object. This accepts objects assembled with
+COMDAT function sections or compiled with `-ffunction-sections`. ASMR skips
+sections with relocations or multiple exported symbols and queries each
+distinct eligible code hash once. Results list the local symbols for each
+match.
+
 Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, assemble
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.
 Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested
