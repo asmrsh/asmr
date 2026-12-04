@@ -125,6 +125,9 @@ asmr sync
 asmr build
 ```
 
+Sparse registry requests accept HTTP gzip when the server provides it. ASMR
+checks metadata size and SHA-256 against the decoded bytes.
+
 Use `asmr reuse match SHA256` or `asmr reuse match --file path/to/artifact`
 to find the exports of an identical published sparse artifact. The command reads
 one page of up to 32 matches. It uses the SHA-256 of the decoded artifact, so

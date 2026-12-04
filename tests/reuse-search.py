@@ -3,6 +3,7 @@
 
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from functools import partial
+import gzip
 import hashlib
 import json
 import os
@@ -18,9 +19,19 @@ asmr, generator = (Path(arg).resolve() for arg in sys.argv[1:])
 
 class Handler(SimpleHTTPRequestHandler):
     requests = []
+    compressed = {}
 
     def do_GET(self):
         self.requests.append(self.path)
+        if self.path in self.compressed and self.headers.get("Accept-Encoding") == "gzip":
+            packed = self.compressed[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(packed)))
+            self.end_headers()
+            self.wfile.write(packed)
+            return
         super().do_GET()
 
     def log_message(self, *_):
@@ -316,6 +327,11 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 assert not Handler.requests
 
             Handler.requests.clear()
+            search_key = hashlib.sha256(b"rea").hexdigest()
+            search_page = f"/reuse/v1/search/{search_key[:2]}/{search_key}/1.json"
+            raw_page = (root / search_page[1:]).read_bytes()
+            assert len(gzip.compress(raw_page)) < len(raw_page)
+            Handler.compressed[search_page] = gzip.compress(raw_page)
             hits = subprocess.check_output([asmr, "reuse", "search", "REA"], cwd=root, env=env)
             first = json.loads(hits)
             assert len(first["results"]) == 32 and first["next_page"] == 2
@@ -328,6 +344,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert all(hit["version"] == "0.10.0" for hit in names)
             assert len(Handler.requests) == 2
             assert all(path.startswith("/reuse/v1/search/") for path in Handler.requests)
+
+            for oversized, error in ((gzip.compress(b" " * (32 << 11)), b"response exceeds 32768 bytes"),
+                                     (gzip.compress(raw_page)[:-4], b"invalid gzip metadata response"),
+                                     (b"x" * (35 << 10), b"compressed response exceeds")):
+                Handler.requests.clear()
+                Handler.compressed[search_page] = oversized
+                proc = subprocess.run([asmr, "reuse", "search", "rea"], cwd=root, env=env, capture_output=True)
+                assert proc.returncode and error in proc.stderr, proc.stderr
+                assert Handler.requests == [search_page]
+            del Handler.compressed[search_page]
+            Handler.compressed[metadata_path] = gzip.compress(metadata + b"\n")
+            proc = subprocess.run([asmr, "reuse", "api", f"p::{symbol}@=1.0.0"],
+                                  cwd=root, env=env, capture_output=True)
+            assert proc.returncode and b"metadata SHA-256 mismatch" in proc.stderr, proc.stderr
+            Handler.compressed[metadata_path] = gzip.compress(metadata)
 
             Handler.requests.clear()
             hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--kind", "macro",

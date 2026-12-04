@@ -20,9 +20,10 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import zlib
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener, url2pathname
+from urllib.request import HTTPRedirectHandler, Request, build_opener, url2pathname
 
 DEFAULT = "https://asmrsh.github.io/asmr-index"
 SCHEMA = "reuse/v1"
@@ -341,14 +342,32 @@ class RegistryRedirect(HTTPRedirectHandler):
 
 OPENER = build_opener(RegistryRedirect())
 
-def get(url, limit):
-    if urlsplit(url).scheme not in ("https", "http", "file"):
+def get(url, limit, *, metadata=False):
+    scheme = urlsplit(url).scheme
+    if scheme not in ("https", "http", "file"):
         raise Error(f"unsupported URL {url}")
-    if urlsplit(url).scheme == "file" and urlsplit(registry()).scheme != "file":
+    if scheme == "file" and urlsplit(registry()).scheme != "file":
         raise Error("registry cannot reference a local file")
+    negotiate = metadata and scheme != "file"
+    request = Request(url, headers={"Accept-Encoding": "gzip"}) if negotiate else url
     try:
-        with OPENER.open(url, timeout=25) as response:
-            data = response.read(limit + 1)
+        with OPENER.open(request, timeout=25) as response:
+            encoding = response.headers.get("Content-Encoding", "identity").strip().lower() if negotiate else "identity"
+            if encoding == "gzip":
+                # Bound the wire body too, allowing gzip overhead for incompressible metadata.
+                wire_limit = limit + (limit >> 8) + 1024
+                packed = response.read(wire_limit + 1)
+                if len(packed) > wire_limit:
+                    raise Error(f"compressed response exceeds {wire_limit} bytes: {url}")
+                try:
+                    with gzip.GzipFile(fileobj=BytesIO(packed)) as stream:
+                        data = stream.read(limit + 1)
+                except (OSError, EOFError, zlib.error) as exc:
+                    raise Error(f"invalid gzip metadata response: {url}") from exc
+            elif encoding == "identity":
+                data = response.read(limit + 1)
+            else:
+                raise Error(f"unsupported metadata content encoding: {encoding}")
     except HTTPError as exc:
         if exc.code == 404:
             raise Missing(f"missing {url}") from exc
@@ -400,9 +419,12 @@ class Index:
         self.history_pages = {}
         self.release_head_index = None
 
+    def fetch(self, path, limit):
+        return get(urljoin(self.base, path), limit, metadata=True)
+
     def find(self, symbol):
         if symbol not in self.entries:
-            self.entries[symbol] = json.loads(get(urljoin(self.base, index_file(symbol)), 4 << 20))
+            self.entries[symbol] = json.loads(self.fetch(index_file(symbol), 4 << 20))
         return self.entries[symbol]
 
     def pinned_versions(self, package, symbol, exact):
@@ -414,11 +436,11 @@ class Index:
         if key in self.pins:
             return self.pins[key]
         try:
-            data = get(urljoin(self.base, f"{SCHEMA}/pins/{key[:2]}/{key}.json"), 32 << 10)
+            data = self.fetch(f"{SCHEMA}/pins/{key[:2]}/{key}.json", 32 << 10)
         except Missing:
             if self.pin_index is None:
                 try:
-                    schema = get(urljoin(self.base, f"{SCHEMA}/pins/index.json"), 256)
+                    schema = self.fetch(f"{SCHEMA}/pins/index.json", 256)
                 except Missing:
                     self.pin_index = False
                 else:
@@ -448,11 +470,11 @@ class Index:
                 return pinned
         if self.qualified is not False:
             try:
-                data = get(urljoin(self.base, export_file(package, symbol)), 4 << 20)
+                data = self.fetch(export_file(package, symbol), 4 << 20)
             except Missing:
                 if self.qualified is None:
                     try:
-                        schema = get(urljoin(self.base, f"{SCHEMA}/exports/index.json"), 256)
+                        schema = self.fetch(f"{SCHEMA}/exports/index.json", 256)
                     except Missing:
                         self.qualified = False
                     else:
@@ -473,7 +495,7 @@ class Index:
 
     def history_page(self, path, page):
         if (path, page) not in self.history_pages:
-            data = json.loads(get(urljoin(self.base, f"{path}/{page}.json"), 32 << 10))
+            data = json.loads(self.fetch(f"{path}/{page}.json", 32 << 10))
             rows = data.get("versions") if isinstance(data, dict) else None
             following = data.get("next_page") if isinstance(data, dict) else None
             if (not isinstance(rows, dict) or not 1 <= len(rows) <= 32
@@ -494,7 +516,7 @@ class Index:
         except Missing:
             if self.history_index is None:
                 try:
-                    schema = get(urljoin(self.base, f"{SCHEMA}/history/index.json"), 256)
+                    schema = self.fetch(f"{SCHEMA}/history/index.json", 256)
                 except Missing:
                     self.history_index = False
                 else:
@@ -553,11 +575,11 @@ class Index:
         key = digest(f"{identity(package)}@{scope}".encode())
         path = f"{SCHEMA}/release-heads"
         try:
-            row = json.loads(get(urljoin(self.base, f"{path}/{key[:2]}/{key}.json"), 256))
+            row = json.loads(self.fetch(f"{path}/{key[:2]}/{key}.json", 256))
         except Missing:
             if self.release_head_index is None:
                 try:
-                    schema = json.loads(get(urljoin(self.base, f"{path}/index.json"), 256))
+                    schema = json.loads(self.fetch(f"{path}/index.json", 256))
                 except Missing:
                     self.release_head_index = False
                 else:
@@ -584,12 +606,12 @@ class Index:
         directory = base if kind is None else f"{base}/kinds/{kind}"
         path = f"{directory}/{key[:2]}/{key}/{page}.json"
         try:
-            result = json.loads(get(urljoin(self.base, path), 32 << 10))
+            result = json.loads(self.fetch(path, 32 << 10))
         except Missing:
             if kind is None:
                 raise
             try:
-                schema = json.loads(get(urljoin(self.base, f"{base}/kinds/index.json"), 256))
+                schema = json.loads(self.fetch(f"{base}/kinds/index.json", 256))
             except Missing as error:
                 raise Error("this registry does not provide API search by kind") from error
             if schema != {"schema": 1}:
@@ -610,7 +632,7 @@ class Index:
         def lookup(sha):
             path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
             try:
-                return json.loads(get(urljoin(self.base, path), 32 << 10))
+                return json.loads(self.fetch(path, 32 << 10))
             except Missing:
                 return None
 
@@ -621,7 +643,7 @@ class Index:
             results = {sha: lookup(sha) for sha in shas}
         if results and all(result is None for result in results.values()):
             try:
-                schema = json.loads(get(urljoin(self.base, f"{directory}/index.json"), 256))
+                schema = json.loads(self.fetch(f"{directory}/index.json", 256))
             except Missing as error:
                 feature = {"code": "machine-code", "macros": "macro-template",
                            "macro-params": "positional macro-template"}.get(index_name, "artifact")
@@ -668,7 +690,7 @@ class Index:
                     if len(data) <= METADATA_LIMIT and digest(data) == key:
                         self.objects[cache_key] = json.loads(data)
                         return self.objects[cache_key]
-            data = get(urljoin(self.base, path), METADATA_LIMIT)
+            data = self.fetch(path, METADATA_LIMIT)
             if digest(data) != key:
                 raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
             self.objects[cache_key] = json.loads(data)
