@@ -143,6 +143,12 @@ Symbol and section names can differ. Publishers enable this index for new
 releases with `code_fingerprints = true` under `[reuse]`. Check the matched
 function's calling contract before reusing it.
 
+Registry maintainers can backfill a published function by running
+`python3 scripts/backfill-reuse-code.py --out /path/to/asmr-index/reuse/v1 'mem::mem_streq@=0.3.1'`.
+The script verifies the sparse object and writes a separate search record bound
+to the existing release metadata and artifact hashes. The index generator
+uses the record without changing the published export or any consumer lock.
+
 Use `asmr reuse match --functions module.o` to check several independent
 function sections from one object. This accepts objects assembled with
 COMDAT function sections or compiled with `-ffunction-sections`. It also

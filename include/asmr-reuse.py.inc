@@ -330,9 +330,17 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
     return result
 
 
-def code_fingerprint(data, external=False, read_only=False):
+def code_fingerprint(data, external=False, read_only=False, *, symbol=None):
     fingerprints = code_fingerprints(data, standalone=True, external=external, read_only=read_only)
+    if symbol is not None:
+        return fingerprints.get(symbol) if fingerprints else None
     return next(iter(fingerprints.values())) if fingerprints else None
+
+
+def export_code_fingerprint(data, required, *, symbol=None):
+    return ((None if required else code_fingerprint(data, symbol=symbol))
+            or code_fingerprint(data, external=True, symbol=symbol)
+            or code_fingerprint(data, external=True, read_only=True, symbol=symbol))
 
 
 def encode(data):

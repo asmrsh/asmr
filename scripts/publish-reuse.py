@@ -273,11 +273,7 @@ def write_export(out, pkg, symbol, files, required, constant, bundles, macro_wit
             asset = out / "assets" / pkg.path / f"reuse-{files[0]['sha256']}.o"
             with asset.open("rb") as stream:
                 data = stream.read(reuse.CODE_OBJECT_LIMIT + 1)
-            code = reuse.code_fingerprint(data) if not required else None
-            if code is None:
-                code = reuse.code_fingerprint(data, external=True)
-            if code is None:
-                code = reuse.code_fingerprint(data, external=True, read_only=True)
+            code = reuse.export_code_fingerprint(data, required)
             if code is not None:
                 record["code_sha256"] = code
     else:
