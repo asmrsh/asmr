@@ -1,3 +1,5 @@
+.include "asmr-reuse/gas-macros/gas_pop.inc"
+.include "asmr-reuse/gas-macros/gas_push.inc"
 .include "std/syscall.inc"
 .include "clasm/ansi.inc"
 .include "include/asmr_ops.inc"
@@ -65,11 +67,7 @@ asmr_reuse_after_sync:
     ret
 
 .Lpython:
-    pushq %rbp
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    gas_push rbp, r12, r13, r14, r15
     movq  %rsp, %rbp
     movq  %r10, %r12
     movq  %r9, %r13
@@ -144,9 +142,5 @@ asmr_reuse_after_sync:
     movq  %rbp, %rsp
     print_error docs_exec_error
     movl  $1, %eax
-    popq  %r15
-    popq  %r14
-    popq  %r13
-    popq  %r12
-    popq  %rbp
+    gas_pop r15, r14, r13, r12, rbp
     ret
