@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+from struct import Struct
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,67 @@ def approved_exports(path=TRUST):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+ELF_HEADER = Struct("<16sHHIQQQIHHHHHH")
+ELF_SECTION = Struct("<IIQQQQIIQQ")
+ELF_SYMBOL = Struct("<IBBHQQ")
+CODE_OBJECT_LIMIT = 1 << 20
+
+
+def code_fingerprint(data):
+    """Hash the sole exported code section of a self-contained x86-64 object."""
+    if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
+        return None
+    header = ELF_HEADER.unpack_from(data)
+    if header[0][:7] != b"\x7fELF\x02\x01\x01" or header[1:3] != (1, 62):
+        return None
+    start, entry_size, count, name_section = header[6], header[11], header[12], header[13]
+    if (start < ELF_HEADER.size or entry_size != ELF_SECTION.size
+            or name_section >= count or start + entry_size * count > len(data)):
+        return None
+    _, kind, _, _, names_offset, names_size, *_ = ELF_SECTION.unpack_from(
+        data, start + name_section * entry_size
+    )
+    if kind != 3 or names_offset + names_size > len(data):
+        return None
+    names = data[names_offset:names_offset + names_size]
+    code = symtab = None
+    for index in range(count):
+        name, kind, flags, _, offset, size, _, _, _, stride = ELF_SECTION.unpack_from(
+            data, start + index * entry_size
+        )
+        if not size:
+            continue
+        if kind in (4, 9):  # SHT_RELA, SHT_REL
+            return None
+        if kind == 7 and flags == 2 and names.startswith(b".note.gnu.property\0", name):
+            # Some GNU as builds attach this processor-property note by default.
+            continue
+        if flags & 2:  # SHF_ALLOC
+            if code is not None or kind != 1 or flags & 7 != 6:  # read/execute PROGBITS
+                return None
+            code = index, offset, size
+        if kind == 2:  # SHT_SYMTAB
+            if symtab is not None or stride != ELF_SYMBOL.size or size % stride:
+                return None
+            symtab = offset, size
+    if code is None or symtab is None:
+        return None
+    section, offset, size = code
+    sym_offset, sym_size = symtab
+    if (min(offset, sym_offset) < ELF_HEADER.size
+            or offset + size > len(data) or sym_offset + sym_size > len(data)):
+        return None
+    symbols = ELF_SYMBOL.iter_unpack(memoryview(data)[sym_offset:sym_offset + sym_size])
+    exports = [(info, visibility, value, extent) for _, info, visibility, section_id, value, extent in symbols
+               if section_id == section and info >> 4]
+    if len(exports) != 1:
+        return None
+    info, visibility, value, extent = exports[0]
+    if info not in (0x10, 0x12) or visibility != 0 or value != 0 or extent not in (0, size):
+        return None
+    return digest(b"asmr/x86_64/code/v1\0" + data[offset:offset + size])
+
 
 def encode(data):
     return (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode()
@@ -413,12 +475,12 @@ class Index:
                 raise Error("unsupported API search kind index schema")
             return {"results": [], "next_page": None}
 
-    def match_artifact(self, sha, page):
+    def match_artifact(self, sha, page, code=False):
         if not HASH.fullmatch(sha):
             raise Error("expected a lowercase SHA-256 artifact digest")
         if page < 1:
             raise Error("artifact match page must be positive")
-        directory = f"{SCHEMA}/artifacts"
+        directory = f"{SCHEMA}/" + ("code" if code else "artifacts")
         path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
         try:
             return json.loads(get(urljoin(self.base, path), 32 << 10))
@@ -426,7 +488,8 @@ class Index:
             try:
                 schema = json.loads(get(urljoin(self.base, f"{directory}/index.json"), 256))
             except Missing as error:
-                raise Error("this registry does not provide artifact matching") from error
+                feature = "machine-code" if code else "artifact"
+                raise Error(f"this registry does not provide {feature} matching") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported artifact match index schema")
             return {"results": [], "next_page": None}
@@ -1142,6 +1205,7 @@ def main():
     source = match.add_mutually_exclusive_group(required=True)
     source.add_argument("sha256", nargs="?")
     source.add_argument("--file", type=Path, help="hash a local sparse artifact")
+    source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
     match.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
@@ -1172,12 +1236,18 @@ def main():
     opts = parser.parse_args()
     if opts.mode == "match":
         sha = opts.sha256
-        if opts.file is not None:
-            if not opts.file.is_file():
-                raise Error(f"expected a regular file: {opts.file}")
-            with opts.file.open("rb") as stream:
-                sha = hashlib.file_digest(stream, "sha256").hexdigest()
-        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page)))
+        path = opts.file or opts.code
+        if path is not None:
+            if not path.is_file():
+                raise Error(f"expected a regular file: {path}")
+            with path.open("rb") as stream:
+                if opts.code is None:
+                    sha = hashlib.file_digest(stream, "sha256").hexdigest()
+                else:
+                    sha = code_fingerprint(stream.read(CODE_OBJECT_LIMIT + 1))
+                    if sha is None:
+                        raise Error("code matching requires one exported x86-64 function without relocations or data")
+        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, code=opts.code is not None)))
         return
     if opts.mode == "find":
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -139,6 +140,37 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         dest = schema / "symbols/77" / (symbol_name + ".json")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps({"byhash": {"1.0.0": meta_hash}}))
+    code_package = root / "code-fixture"
+    (code_package / "src").mkdir(parents=True)
+    (code_package / "asmr.toml").write_text(
+        '[package]\nname="code"\nversion="1.0.0"\n[reuse]\ncode_fingerprints=true\n'
+    )
+    body = "    movq %rdi, %rax\n    addq $7, %rax\n    ret\n"
+    (code_package / "src/code.s").write_text(
+        '.section .text.code_original,"axG",@progbits,code_original,comdat\n'
+        '.globl code_original\n.type code_original,@function\ncode_original:\n'
+        + body + '.size code_original,.-code_original\n'
+    )
+    publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
+    published = root / "fingerprinted"
+    subprocess.run([sys.executable, publisher, "--out", published, code_package], check=True)
+    shutil.copytree(published / "index/reuse/v1", schema, dirs_exist_ok=True)
+    record = next((schema / "packages/code/1.0.0").glob("*.json"))
+    code_hash = json.loads(record.read_bytes())["code_sha256"]
+
+    def assemble_fixture(name, source):
+        assembly = root / f"{name}.s"
+        assembly.write_text(source)
+        output = root / f"{name}.o"
+        subprocess.run(["as", "--64", assembly, "-o", output], check=True)
+        return output
+
+    renamed = assemble_fixture("renamed", ".text\n.globl renamed\nrenamed:\n" + body)
+    different = assemble_fixture("different", ".text\n.globl different\ndifferent:\n"
+                                 + body.replace("$7", "$8"))
+    relocated = assemble_fixture("relocated", ".text\n.globl relocated\nrelocated:\n"
+                                 "    leaq external(%rip), %rax\n    ret\n")
+    multiple = assemble_fixture("multiple", ".text\n.globl a, b\na:\n    ret\nb:\n    ret\n")
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -165,6 +197,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert Handler.requests == [shard(artifact_hash, 2)]
             assert match(support_hash) == {"results": [], "next_page": None}
             assert Handler.requests == [shard(support_hash), "/reuse/v1/artifacts/index.json"]
+
+            assert match("--code", renamed) == {
+                "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                "next_page": None,
+            }
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert match("--code", different) == {"results": [], "next_page": None}
+            for path in (relocated, multiple, artifact):
+                Handler.requests.clear()
+                proc = subprocess.run([asmr, "reuse", "match", "--code", path],
+                                      cwd=root, env=env, capture_output=True)
+                assert proc.returncode and b"one exported x86-64 function" in proc.stderr
+                assert not Handler.requests
 
             Handler.requests.clear()
             hits = subprocess.check_output([asmr, "reuse", "search", "REA"], cwd=root, env=env)
