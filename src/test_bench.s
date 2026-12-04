@@ -2,6 +2,7 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_cstr.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
@@ -142,8 +143,7 @@ tb_access_ok:
     movq  $TB_SYS_ACCESS, %rax
     xorq  %rsi, %rsi            # F_OK
     syscall
-    testq %rax, %rax
-    jz    .Ltao_yes
+    gas_test_jz q, %rax, .Ltao_yes
     xorq  %rax, %rax
     ret
 .Ltao_yes:
@@ -217,8 +217,7 @@ tb_compile_and_link_s:
     copy_str tb_own_lib, tb_str_build_lib
     append_str tb_pkg_name, tb_str_dot_a
     gas_call_addr tb_own_lib, tb_access_ok
-    testq %rax, %rax
-    jz    .Ltcal_deps
+    gas_test_jz q, %rax, .Ltcal_deps
     argv_append %r14, %r15, tb_own_lib
 
 .Ltcal_deps:
@@ -252,8 +251,7 @@ tb_compile_and_link_s:
     leaq  tb_sfx_a(%rip), %rsi
     call  mem_ends_with
     gas_pop rdi, r8, rdx, rcx
-    testl %eax, %eax
-    jz    .Ltcal_dnext
+    gas_test_jz l, %eax, .Ltcal_dnext
     cmpq  $56, %r15
     jae   .Ltcal_dnext
 
@@ -310,8 +308,7 @@ asmr_cmd_test:
 
     # Priority 1: tests/run_test.sh
     gas_call_addr tb_run_test_sh, tb_access_ok
-    testq %rax, %rax
-    jz    .Ltct_scan_dir
+    gas_test_jz q, %rax, .Ltct_scan_dir
 
     leaq  tb_bin_env(%rip), %rax
     movq  %rax, 0(%rsp)
@@ -363,8 +360,7 @@ asmr_cmd_test:
     movq  %rbx, %rdi
     leaq  tb_prefix_test(%rip), %rsi
     call  mem_starts_with
-    testq %rax, %rax
-    jz    .Ltct_dnext
+    gas_test_jz q, %rax, .Ltct_dnext
 
     movq  %rbx, %rdi
     gas_test_cstr tb_sfx_s, mem_ends_with
@@ -645,8 +641,7 @@ asmr_cmd_bench:
     jae   .Ltcb_arg_done
     movq  (%r15,%rbx,8), %rdi
     call  mem_dec_to_u64
-    testq %rax, %rax
-    jz    .Ltcb_next_a
+    gas_test_jz q, %rax, .Ltcb_next_a
     movq  %rax, %r12
 .Ltcb_next_a:
     incq  %rbx
@@ -654,8 +649,7 @@ asmr_cmd_bench:
 
 .Ltcb_arg_done:
     # 1. Explicit target?
-    testq %r13, %r13
-    jz    .Ltcb_scan_benches
+    gas_test_jz q, %r13, .Ltcb_scan_benches
 
     movq  %r13, %rdi
     gas_test_cstr tb_sfx_s, mem_ends_with
@@ -714,8 +708,7 @@ asmr_cmd_bench:
     movq  %rbx, %rdi
     leaq  tb_prefix_bench(%rip), %rsi
     call  mem_starts_with
-    testq %rax, %rax
-    jz    .Ltcb_bnext
+    gas_test_jz q, %rax, .Ltcb_bnext
     movq  %rbx, %rdi
     gas_test_cstr tb_sfx_s, mem_ends_with
     jz    .Ltcb_bnext
@@ -759,8 +752,7 @@ asmr_cmd_bench:
     copy_str tb_bin_path, tb_str_build_dir
     append_str tb_pkg_name
     gas_call_addr tb_bin_path, tb_access_ok
-    testq %rax, %rax
-    jz    .Ltcb_no_bench
+    gas_test_jz q, %rax, .Ltcb_no_bench
 
     leaq  tb_bin_path(%rip), %rdi
     movq  %r12, %rsi

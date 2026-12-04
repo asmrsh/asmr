@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
@@ -93,8 +94,7 @@ asmr_split_pkg_ver:
     xorl  %ecx, %ecx
 .Lspv_pkg:
     movzbl (%rdi), %eax
-    testb %al, %al
-    jz    .Lspv_pkg_end
+    gas_test_jz b, %al, .Lspv_pkg_end
     cmpb  $'@', %al
     je    .Lspv_at
     cmpq  $62, %rcx
@@ -122,8 +122,7 @@ asmr_split_pkg_ver:
     xorl  %ecx, %ecx
 .Lspv_ver:
     movzbl (%rdi), %eax
-    testb %al, %al
-    jz    .Lspv_ver_end
+    gas_test_jz b, %al, .Lspv_ver_end
     cmpq  $62, %rcx
     jae   .Lspv_ver_next
     movb  %al, (%rdx,%rcx,1)
@@ -138,8 +137,7 @@ asmr_split_pkg_ver:
 # Helper: tls_copy_ver(rdi=dst, rsi=src) — copies version string stripping leading 'v'/'='
 tls_copy_ver:
     movb  $0, (%rdi)
-    testq %rsi, %rsi
-    jz    .Lcv_done
+    gas_test_jz q, %rsi, .Lcv_done
     movzbl (%rsi), %eax
     cmpb  $'v', %al
     je    .Lcv_skip
@@ -151,8 +149,7 @@ tls_copy_ver:
     xorl  %ecx, %ecx
 .Lcv_loop:
     movzbl (%rsi,%rcx,1), %eax
-    testb %al, %al
-    jz    .Lcv_term
+    gas_test_jz b, %al, .Lcv_term
     cmpq  $62, %rcx
     jae   .Lcv_term
     movb  %al, (%rdi,%rcx,1)
@@ -167,16 +164,14 @@ tls_copy_ver:
 tls_is_safe_name:
     gas_push r12
     movq  %rdi, %r12
-    testq %r12, %r12
-    jz    .Lisn_no
+    gas_test_jz q, %r12, .Lisn_no
     cmpb  $0, (%r12)
     je    .Lisn_no
     branch_str_any %r12, .Lisn_no, tls_dot, tls_dotdot
     movq  %r12, %rcx
 .Lisn_scan:
     movzbl (%rcx), %eax
-    testb %al, %al
-    jz    .Lisn_yes
+    gas_test_jz b, %al, .Lisn_yes
     cmpb  $'/', %al
     je    .Lisn_no
     incq  %rcx
@@ -234,8 +229,7 @@ tls_read_installed_ver:
     movb  $0, (%r12,%rax,1)
     # Trim trailing whitespace / CR / LF
 .Lriv_trim:
-    testq %rax, %rax
-    jz    .Lriv_no
+    gas_test_jz q, %rax, .Lriv_no
     movzbl -1(%r12,%rax,1), %ecx
     gas_je_any b, %cl, .Lriv_chop, $'\n', $'\r', $' '
     jmp   .Lriv_yes
@@ -285,8 +279,7 @@ asmr_fetch_bin_tool_ver:
     movq  %rdx, %r13
 
     call  asmr_fetch_version_meta
-    testl %eax, %eax
-    jz    .Lfbtv_nf
+    gas_test_jz l, %eax, .Lfbtv_nf
 
     leaq  asmr_pkg_kind(%rip), %rdi
     test_str tls_val_bin
@@ -304,8 +297,7 @@ asmr_fetch_bin_tool_ver:
 
     movq  %r13, %rdi
     call  std_file_exists
-    testl %eax, %eax
-    jz    .Lfbtv_miss
+    gas_test_jz l, %eax, .Lfbtv_miss
 
     xorl  %eax, %eax
     gas_pop r13, r12
@@ -425,23 +417,20 @@ asmr_cmd_install:
     jmp   .Lci_arg
 
 .Lci_parsed:
-    testq %r12, %r12
-    jz    .Lci_usage
+    gas_test_jz q, %r12, .Lci_usage
 
     movq  %r12, %rdi
     leaq  tls_pkg_buf(%rip), %rsi
     leaq  tls_ver_buf(%rip), %rdx
     call  asmr_split_pkg_ver
 
-    testq %r13, %r13
-    jz    1f
+    gas_test_jz q, %r13, 1f
     leaq  tls_ver_buf(%rip), %rdi
     movq  %r13, %rsi
     call  tls_copy_ver
 1:
     gas_call_addr tls_pkg_buf, tls_is_safe_name
-    testl %eax, %eax
-    jz    .Lci_bad_name
+    gas_test_jz l, %eax, .Lci_bad_name
 
     load_arg_ptrs tls_pkg_buf, tls_ver_buf, tls_src_path
     call  asmr_fetch_bin_tool_ver
@@ -483,8 +472,7 @@ tls_update_self:
     leaq  tls_pkg_asmr(%rip), %rdi
     movq  %r14, %rsi
     call  asmr_fetch_version_meta
-    testl %eax, %eax
-    jz    .Lus_fail
+    gas_test_jz l, %eax, .Lus_fail
 
     leaq  asmr_pkg_vers(%rip), %rdi
     test_str asmr_version_str
@@ -509,8 +497,7 @@ tls_update_self:
     jmp   .Lus_ret
 
 .Lus_diff:
-    testq %r12, %r12
-    jz    .Lus_do
+    gas_test_jz q, %r12, .Lus_do
     copy_str tls_msg_buf, tls_pkg_asmr
     append_str tls_upd_avail1, asmr_version_str, tls_upd_arrow, asmr_pkg_vers, tls_rparen
     gas_call_addr tls_msg_buf, clasm_print_ok
@@ -589,14 +576,12 @@ tls_update_tool:
 
     movq  %r12, %rdi
     call  tls_is_safe_name
-    testl %eax, %eax
-    jz    .Lut_bad_name
+    gas_test_jz l, %eax, .Lut_bad_name
 
     movq  %r12, %rdi
     movq  %r13, %rsi
     call  asmr_fetch_version_meta
-    testl %eax, %eax
-    jz    .Lut_nf
+    gas_test_jz l, %eax, .Lut_nf
 
     leaq  asmr_pkg_kind(%rip), %rdi
     test_str tls_val_bin
@@ -612,10 +597,8 @@ tls_update_tool:
     movq  %r12, %rdi
     leaq  tls_cur_ver(%rip), %rsi
     call  tls_read_installed_ver
-    testl %eax, %eax
-    jz    .Lut_needs_upd
-    testl %ebx, %ebx
-    jz    .Lut_needs_upd
+    gas_test_jz l, %eax, .Lut_needs_upd
+    gas_test_jz l, %ebx, .Lut_needs_upd
 
     leaq  tls_cur_ver(%rip), %rdi
     test_str asmr_pkg_vers
@@ -639,8 +622,7 @@ tls_update_tool:
     jmp   .Lut_ret
 
 .Lut_needs_upd:
-    testq %r14, %r14
-    jz    .Lut_do
+    gas_test_jz q, %r14, .Lut_do
     # --check mode
     copy_cstr tls_msg_buf, %r12
     append_str tls_upd_avail1
@@ -706,8 +688,7 @@ tls_add_discovered_tool:
 
     movq  %r12, %rdi
     call  tls_is_safe_name
-    testl %eax, %eax
-    jz    .Ladt_ret
+    gas_test_jz l, %eax, .Ladt_ret
 
     branch_str_any %r12, .Ladt_ret, tls_pkg_asmr
 
@@ -821,8 +802,7 @@ tls_discover_installed_tools:
     movq  %r13, %rdi
     movq  %rbx, %rsi
     read_json_str tls_j_kind, tls_j_kind_buf, 32
-    testl %eax, %eax
-    jz    .Ldit_adv
+    gas_test_jz l, %eax, .Ldit_adv
 
     leaq  tls_j_kind_buf(%rip), %rdi
     test_str tls_val_bin
@@ -832,8 +812,7 @@ tls_discover_installed_tools:
     movq  %r13, %rdi
     movq  %rbx, %rsi
     read_json_str tls_j_name, tls_j_name_buf, 64
-    testl %eax, %eax
-    jz    .Ldit_adv
+    gas_test_jz l, %eax, .Ldit_adv
 
     gas_call_addr tls_j_name_buf, tls_add_discovered_tool
 .Ldit_adv:
@@ -932,8 +911,7 @@ asmr_cmd_update:
     movq  8(%rsp), %rdx       # is_check
     movq  16(%rsp), %rcx      # is_force
     call  tls_update_tool
-    testq %rax, %rax
-    jz    1f
+    gas_test_jz q, %rax, 1f
     movq  $1, 40(%rsp)
 1:
     incq  %rbx
@@ -944,14 +922,12 @@ asmr_cmd_update:
     movq  8(%rsp), %rsi
     movq  16(%rsp), %rdx
     call  tls_update_self
-    testq %rax, %rax
-    jz    2f
+    gas_test_jz q, %rax, 2f
     movq  $1, 40(%rsp)
 2:
     movq  $0, tls_batch_update(%rip)
     movq  tls_batch_current(%rip), %rdi
-    testq %rdi, %rdi
-    jz    .Lcu_all_done
+    gas_test_jz q, %rdi, .Lcu_all_done
     leaq  tls_msg_buf(%rip), %rsi
     call  mem_u64_to_dec
     leaq  tls_msg_buf(%rip), %rdi
@@ -968,16 +944,14 @@ asmr_cmd_update:
     movb  $0, tls_pkg_buf(%rip)
     movb  $0, tls_ver_buf(%rip)
     movq  24(%rsp), %rdi
-    testq %rdi, %rdi
-    jz    .Lcu_apply_ver
+    gas_test_jz q, %rdi, .Lcu_apply_ver
     leaq  tls_pkg_buf(%rip), %rsi
     leaq  tls_ver_buf(%rip), %rdx
     call  asmr_split_pkg_ver
 
 .Lcu_apply_ver:
     movq  32(%rsp), %rsi
-    testq %rsi, %rsi
-    jz    .Lcu_dispatch
+    gas_test_jz q, %rsi, .Lcu_dispatch
     gas_call_addr tls_ver_buf, tls_copy_ver
 
 .Lcu_dispatch:
@@ -1031,8 +1005,7 @@ asmr_cmd_uninstall:
 
     movq  %r12, %rdi
     call  tls_is_safe_name
-    testl %eax, %eax
-    jz    .Lun_bad
+    gas_test_jz l, %eax, .Lun_bad
 
     # Check ~/.local/bin/<tool> and ~/.local/share/asmr/installed/<tool>
     leaq  tls_dst_path(%rip), %rdi
@@ -1046,8 +1019,7 @@ asmr_cmd_uninstall:
     call  tls_meta_path
     gas_call_addr tls_meta_buf, std_file_exists
     orl   %eax, %r13d
-    testl %r13d, %r13d
-    jz    .Lun_not_inst
+    gas_test_jz l, %r13d, .Lun_not_inst
 
     # Unlink binary if present
     path_exists tls_dst_path

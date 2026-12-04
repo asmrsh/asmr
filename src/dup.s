@@ -1,6 +1,7 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
 # Uses: std (mem, io, hash)
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "mem/mem.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
@@ -75,16 +76,14 @@ dup_normalize_line:
 
 .Ldnl_after_lead:
     movzbl (%r12), %eax
-    testb %al, %al
-    jz    .Ldnl_skip
+    gas_test_jz b, %al, .Ldnl_skip
     gas_je_any b, %al, .Ldnl_skip, $'#', $'\n', $'\r'
 
     # Check if line starts with a label (colon before whitespace/comment/EOL)
     movq  %r12, %rcx
 .Ldnl_chk_lbl:
     movzbl (%rcx), %eax
-    testb %al, %al
-    jz    .Ldnl_no_lbl
+    gas_test_jz b, %al, .Ldnl_no_lbl
     gas_je_any b, %al, .Ldnl_no_lbl, $'\n', $'\r', $'#', $' ', $'\t'
     cmpb  $':', %al
     je    .Ldnl_has_lbl
@@ -104,8 +103,7 @@ dup_normalize_line:
     xorl  %edx, %edx     # last_was_space = 0
 .Ldnl_loop:
     movzbl (%r12), %eax
-    testb %al, %al
-    jz    .Ldnl_done
+    gas_test_jz b, %al, .Ldnl_done
     gas_je_any b, %al, .Ldnl_done, $'\n', $'\r', $'#'
 
     # Whitespace collapse
@@ -175,8 +173,7 @@ dup_normalize_line:
     jne   .Ldnl_emit
 .Ldnl_is_fb:
     movzbl 1(%rcx), %r8d
-    testb %r8b, %r8b
-    jz    .Ldnl_emit_L
+    gas_test_jz b, %r8b, .Ldnl_emit_L
     gas_je_any b, %r8b, .Ldnl_emit_L, $' ', $'\t', $'\n', $'\r', $'#'
     jmp   .Ldnl_emit
 .Ldnl_emit_L:
@@ -269,8 +266,7 @@ dup_ingest_file:
     movq  %r14, %rbx
 .Ldif_eol:
     movzbl (%rbx), %eax
-    testb %al, %al
-    jz    .Ldif_have_eol
+    gas_test_jz b, %al, .Ldif_have_eol
     cmpb  $'\n', %al
     je    .Ldif_have_eol
     incq  %rbx
@@ -284,8 +280,7 @@ dup_ingest_file:
     movq  %r14, %rdi
     leaq  dup_norm_buf(%rip), %rsi
     call  dup_normalize_line
-    testq %rax, %rax
-    jz    .Ldif_next_line
+    gas_test_jz q, %rax, .Ldif_next_line
 
     # Store normalized instruction if space remains
     movq  dup_insn_cnt(%rip), %r9
@@ -318,8 +313,7 @@ dup_ingest_file:
 
 .Ldif_next_line:
     gas_pop rcx
-    testl %ecx, %ecx
-    jz    .Ldif_ret
+    gas_test_jz l, %ecx, .Ldif_ret
     movb  %cl, (%rbx)
     leaq  1(%rbx), %r14
     incq  %r15
@@ -617,8 +611,7 @@ asmr_cmd_dup:
 .Ldcd_probe:
     leaq  dup_ht_hash(%rip), %rcx
     movq  (%rcx,%r13,8), %rax
-    testq %rax, %rax
-    jz    .Ldcd_insert
+    gas_test_jz q, %rax, .Ldcd_insert
     cmpq  %rbx, %rax
     je    .Ldcd_hit
     incq  %r13
@@ -667,10 +660,8 @@ asmr_cmd_dup:
 
 .Ldcd_chk_max:
     # Report only maximal starts (previous instruction does not match)
-    testq %r8, %r8
-    jz    .Ldcd_extend
-    testq %r12, %r12
-    jz    .Ldcd_extend
+    gas_test_jz q, %r8, .Ldcd_extend
+    gas_test_jz q, %r12, .Ldcd_extend
     leaq  dup_insn_file(%rip), %rcx
     movl  (%rcx,%r8,4), %eax
     cmpl  -4(%rcx,%r8,4), %eax

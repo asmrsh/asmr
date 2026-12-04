@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/linux/linux_syscall0.inc"
 .include "gas-macros/stack.inc"
@@ -206,13 +207,11 @@ asmr_release_source_allowed:
     movq  %r12, %rdi
     xorl  %esi, %esi
     call  reg_release_component
-    testl %eax, %eax
-    jz    .Lsource_denied
+    gas_test_jz l, %eax, .Lsource_denied
     movq  %r13, %rdi
     movl  $1, %esi
     call  reg_release_component
-    testl %eax, %eax
-    jz    .Lsource_denied
+    gas_test_jz l, %eax, .Lsource_denied
 
     copy_str reg_release_buf, str_release_url
     append_cstr %r12
@@ -256,13 +255,11 @@ reg_release_component:
     xorl  %ecx, %ecx
 .Lcomponent_next:
     movzbl (%rdi,%rcx,1), %eax
-    testb %al, %al
-    jz    .Lcomponent_end
+    gas_test_jz b, %al, .Lcomponent_end
     cmpq  $63, %rcx
     jae   .Lcomponent_fail
     gas_je_any b, %al, .Lcomponent_advance, $'-', $'_'
-    testl %esi, %esi
-    jz    .Lcomponent_alnum
+    gas_test_jz l, %esi, .Lcomponent_alnum
     gas_je_any b, %al, .Lcomponent_advance, $'.', $'+'
 .Lcomponent_alnum:
     subl  $'0', %eax
@@ -330,8 +327,7 @@ asmr_verify_file_sha256:
     movq  %r15, %rsi
     leaq  reg_hex_buf(%rip), %rdx
     call  sha256_hex
-    testq %r15, %r15
-    jz    .Lvsha_compare
+    gas_test_jz q, %r15, .Lvsha_compare
     movq  %r14, %rdi
     movq  %r15, %rsi
     linux_syscall0 $STD_SYS_MUNMAP
@@ -360,8 +356,7 @@ reg_buf_contains:
     movq  %rdx, %rdi
     call  mem_strlen
     movq  %rax, %rbx          # needle len
-    testq %rbx, %rbx
-    jz    .Lrbc_yes
+    gas_test_jz q, %rbx, .Lrbc_yes
     cmpq  %rbx, %r13
     jb    .Lrbc_no
     subq  %rbx, %r13          # max start offset
@@ -401,8 +396,7 @@ asmr_fetch_version_meta:
     movq  %rdi, %r12
     movq  %rdi, 24(%rsp)
     movq  $0, 0(%rsp)
-    testq %rsi, %rsi
-    jz    .Lfvm_no_ver
+    gas_test_jz q, %rsi, .Lfvm_no_ver
     cmpb  $0, (%rsi)
     je    .Lfvm_no_ver
     movq  %rsi, 0(%rsp)
@@ -482,13 +476,11 @@ asmr_fetch_version_meta:
     movq  %rbx, %rdi
     movq  %r15, %rsi
     read_json_str str_j_vers, reg_tmp_vers, 64
-    testl %eax, %eax
-    jz    .Lfvm_line
+    gas_test_jz l, %eax, .Lfvm_line
     leaq  reg_tmp_vers(%rip), %rdi
     movq  0(%rsp), %rsi
     call  mem_streq
-    testl %eax, %eax
-    jz    .Lfvm_line
+    gas_test_jz l, %eax, .Lfvm_line
     movq  %rbx, 8(%rsp)
     movq  %r15, 16(%rsp)
     jmp   .Lfvm_done_scan
@@ -499,35 +491,30 @@ asmr_fetch_version_meta:
 
 .Lfvm_done_scan:
     movq  8(%rsp), %r12
-    testq %r12, %r12
-    jz    .Lmeta_fail
+    gas_test_jz q, %r12, .Lmeta_fail
     movq  16(%rsp), %rax
     movq  %rax, reg_line_len(%rip)
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
     read_json_str str_j_vers, asmr_pkg_vers, 64
-    testl %eax, %eax
-    jz    .Lmeta_fail
+    gas_test_jz l, %eax, .Lmeta_fail
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
     read_json_str str_j_dl, asmr_pkg_dl, 512
-    testl %eax, %eax
-    jz    .Lmeta_fail
+    gas_test_jz l, %eax, .Lmeta_fail
 
     movq  24(%rsp), %rdi
     leaq  asmr_pkg_vers(%rip), %rsi
     leaq  asmr_pkg_dl(%rip), %rdx
     call  asmr_release_source_allowed
-    testl %eax, %eax
-    jz    .Lmeta_fail
+    gas_test_jz l, %eax, .Lmeta_fail
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
     read_json_str str_j_cksum, asmr_pkg_cksum, 80
-    testl %eax, %eax
-    jz    .Lmeta_fail
+    gas_test_jz l, %eax, .Lmeta_fail
 
     movq  %r12, %rdi
     movq  reg_line_len(%rip), %rsi
@@ -630,8 +617,7 @@ asmr_ensure_cas_extracted:
     leaq  reg_tar_path(%rip), %rdi
     leaq  asmr_pkg_cksum(%rip), %rsi
     call  asmr_verify_file_sha256
-    testl %eax, %eax
-    jz    .Lcas_err_sha
+    gas_test_jz l, %eax, .Lcas_err_sha
 
     copy_str reg_temp_arg, reg_cas_dir
     append_str str_staging
@@ -707,8 +693,7 @@ asmr_sync_one_pkg:
     # 1. Fetch metadata from sparse index
     movq  %r12, %rdi
     call  asmr_fetch_latest_meta
-    testl %eax, %eax
-    jz    .Lsync_err_fetch
+    gas_test_jz l, %eax, .Lsync_err_fetch
 
     # 2. Ensure tarball is downloaded, SHA-256 verified, and extracted in CAS
     call  asmr_ensure_cas_extracted

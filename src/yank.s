@@ -1,6 +1,7 @@
 # src/yank.s — `asmr yank <pkg>@<ver> [--undo]` (or `asmr yank <ver> [--undo]`)
 # Flips `"yanked"` on a single version entry in asmr-index and opens a verified PR via `gh`.
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
@@ -82,8 +83,7 @@ yk_find_sub:
     movq  %rsi, %rdi
     call  mem_strlen
     movq  %rax, %r15           # nlen
-    testq %r15, %r15
-    jz    .Lyfs_fail
+    gas_test_jz q, %r15, .Lyfs_fail
 1:
     leaq  (%r12,%r15,1), %rax
     cmpq  %r13, %rax
@@ -159,16 +159,14 @@ asmr_cmd_yank:
     incq  %r14
     jmp   1b
 2:
-    testq %rbx, %rbx
-    jz    .Lyk_usage
+    gas_test_jz q, %rbx, .Lyk_usage
 
     # Check if positional arg contains '@' -> split <pkg>@<ver>
     movq  %rbx, %rcx
     xorq  %r12, %r12
 3:
     movzbl (%rcx), %eax
-    testl %eax, %eax
-    jz    4f
+    gas_test_jz l, %eax, 4f
     cmpl  $'@', %eax
     jne   31f
     movq  %rcx, %r12
@@ -177,8 +175,7 @@ asmr_cmd_yank:
     incq  %rcx
     jmp   3b
 4:
-    testq %r12, %r12
-    jz    .Lyk_from_toml
+    gas_test_jz q, %r12, .Lyk_from_toml
 
     # Copy pkg [rbx..r12) -> yk_pkg, ver (r12+1..) -> yk_ver
     movq  %r12, %rdx
@@ -206,8 +203,7 @@ asmr_cmd_yank:
     testq %rax, %rax
     jle   .Lyk_err_toml
     read_toml yk_toml_buf, yk_sec_pkg, yk_key_name, yk_pkg, 128
-    testl %eax, %eax
-    jz    .Lyk_err_toml
+    gas_test_jz l, %eax, .Lyk_err_toml
 
     copy_cstr yk_ver, %rbx
 
@@ -253,8 +249,7 @@ asmr_cmd_yank:
     leaq  yk_needle(%rip), %rsi
     movq  %rbx, %rdx
     call  yk_find_sub
-    testq %rax, %rax
-    jz    .Lyk_copy_verbatim
+    gas_test_jz q, %rax, .Lyk_copy_verbatim
 
     movq  $1, yk_found(%rip)
     cmpq  $0, yk_undo(%rip)
@@ -272,8 +267,7 @@ asmr_cmd_yank:
     leaq  yk_yank_false(%rip), %rsi
     movq  %rbx, %rdx
     call  yk_find_sub
-    testq %rax, %rax
-    jz    .Lyk_insert_true
+    gas_test_jz q, %rax, .Lyk_insert_true
 
     # Copy [r12..rax), write "yanked":true, copy [rax+14..rbx)
     movq  %rax, %r14
@@ -311,8 +305,7 @@ asmr_cmd_yank:
     leaq  yk_yank_true(%rip), %rsi
     movq  %rbx, %rdx
     call  yk_find_sub
-    testq %rax, %rax
-    jz    .Lyk_err_not_y
+    gas_test_jz q, %rax, .Lyk_err_not_y
 
     # Copy [r12..rax), write "yanked":false, copy [rax+13..rbx)
     movq  %rax, %r14

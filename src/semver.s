@@ -1,6 +1,7 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
@@ -363,8 +364,7 @@ sv_record_dep:
     xorl  %ecx, %ecx
 .Lsrd_key:
     movzbl (%rbx,%rcx,1), %eax
-    testl %eax, %eax
-    jz    .Lsrd_key_end
+    gas_test_jz l, %eax, .Lsrd_key_end
     cmpq  $63, %rcx
     jae   .Lsrd_bad
     cmpb  $'a', %al
@@ -372,8 +372,7 @@ sv_record_dep:
     cmpb  $'z', %al
     jbe   .Lsrd_key_next
 .Lsrd_key_other:
-    testq %rcx, %rcx
-    jz    .Lsrd_bad
+    gas_test_jz q, %rcx, .Lsrd_bad
     gas_je_any b, %al, .Lsrd_key_next, $'-', $'_'
     subl  $'0', %eax
     cmpl  $9, %eax
@@ -382,14 +381,12 @@ sv_record_dep:
     incq  %rcx
     jmp   .Lsrd_key
 .Lsrd_key_end:
-    testq %rcx, %rcx
-    jz    .Lsrd_bad
+    gas_test_jz q, %rcx, .Lsrd_bad
 
     xorl  %ecx, %ecx
 .Lsrd_range:
     movzbl (%r12,%rcx,1), %eax
-    testl %eax, %eax
-    jz    .Lsrd_write
+    gas_test_jz l, %eax, .Lsrd_write
     cmpq  $63, %rcx
     jae   .Lsrd_bad
     cmpb  $32, %al
@@ -551,8 +548,7 @@ sv_try_lock:
     cmpq  $1, sv_mode(%rip)
     jne   .Ltl_lookup
     movq  sv_target_pkg(%rip), %rsi
-    testq %rsi, %rsi
-    jz    .Ltl_no
+    gas_test_jz q, %rsi, .Ltl_no
     movq  %r12, %rax
     shlq  $6, %rax
     leaq  sv_pkg_names(%rip), %rdi
@@ -567,8 +563,7 @@ sv_try_lock:
 
     # Read version from sv_lock_buf
     read_toml sv_lock_buf, sv_sec_buf, sv_k_vers, sv_tmp_vers, 64
-    testl %eax, %eax
-    jz    .Ltl_no
+    gas_test_jz l, %eax, .Ltl_no
 
     # Verify locked version satisfies [lo, hi)
     gas_call_addr sv_tmp_vers, asmr_semver_parse
@@ -579,17 +574,14 @@ sv_try_lock:
     leaq  sv_pkg_hi(%rip), %rcx
     movq  (%rcx,%r12,8), %rdx
     call  asmr_semver_in_range
-    testl %eax, %eax
-    jz    .Ltl_no
+    gas_test_jz l, %eax, .Ltl_no
 
     # Read dl & cksum from sv_lock_buf
     read_toml sv_lock_buf, sv_sec_buf, sv_k_dl, sv_tmp_dl, 512
-    testl %eax, %eax
-    jz    .Ltl_no
+    gas_test_jz l, %eax, .Ltl_no
 
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, sv_tmp_cksum, 80
-    testl %eax, %eax
-    jz    .Ltl_no
+    gas_test_jz l, %eax, .Ltl_no
 
     # Store into sv_pkg_*[idx]
     movq  %r12, %rax
@@ -741,8 +733,7 @@ sv_resolve_from_index:
     movq  %rbx, %rdi
     movq  %r15, %rsi
     read_json_str sv_j_vers, sv_tmp_vers, 64
-    testl %eax, %eax
-    jz    .Lsri_line
+    gas_test_jz l, %eax, .Lsri_line
 
     # Parse version and check against [lo, hi)
     gas_call_addr sv_tmp_vers, asmr_semver_parse
@@ -754,8 +745,7 @@ sv_resolve_from_index:
     movq  (%rcx,%r12,8), %rdx
     call  asmr_semver_in_range
     gas_pop rdx  # packed_ver
-    testl %eax, %eax
-    jz    .Lsri_line
+    gas_test_jz l, %eax, .Lsri_line
 
     # Keep highest version
     cmpq  $0, 24(%rsp)
@@ -786,8 +776,7 @@ sv_resolve_from_index:
     leaq  sv_j_vers(%rip), %rdx
     movq  $64, %r8
     call  json_get_str
-    testl %eax, %eax
-    jz    .Lsri_fail
+    gas_test_jz l, %eax, .Lsri_fail
 
     movq  %r12, %rax
     shlq  $9, %rax
@@ -798,8 +787,7 @@ sv_resolve_from_index:
     leaq  sv_j_dl(%rip), %rdx
     movq  $512, %r8
     call  json_get_str
-    testl %eax, %eax
-    jz    .Lsri_fail
+    gas_test_jz l, %eax, .Lsri_fail
 
     imulq $80, %r12, %rax
     leaq  sv_pkg_cksum(%rip), %rcx
@@ -809,13 +797,11 @@ sv_resolve_from_index:
     leaq  sv_j_cksum(%rip), %rdx
     movq  $80, %r8
     call  json_get_str
-    testl %eax, %eax
-    jz    .Lsri_fail
+    gas_test_jz l, %eax, .Lsri_fail
 
     movq  %r12, %rdi
     call  sv_check_unchanged_release
-    testl %eax, %eax
-    jz    .Lsri_replaced
+    gas_test_jz l, %eax, .Lsri_replaced
 
     movl  %eax, %edx
     leaq  sv_pkg_ver_pack(%rip), %rcx
@@ -942,15 +928,13 @@ sv_hardlink_dir:
 # its ctime and invalidates builds that use the installed header.
 sv_project_file:
     call  sv_same_inode
-    testl %eax, %eax
-    jz    std_hardlink_or_copy
+    gas_test_jz l, %eax, std_hardlink_or_copy
     xorl  %eax, %eax
     ret
 
 sv_unproject_file:
     call  sv_same_inode
-    testl %eax, %eax
-    jz    .Lunproject_done
+    gas_test_jz l, %eax, .Lunproject_done
     movq  %rsi, %rdi
     movl  $STD_SYS_UNLINK, %eax
     syscall
@@ -1011,8 +995,7 @@ sv_prune_package:
     copy_str sv_sec_buf, sv_pkg_pfx
     append_cstr %r12
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, asmr_pkg_cksum, 80
-    testl %eax, %eax
-    jz    .Lprune_done
+    gas_test_jz l, %eax, .Lprune_done
     call  asmr_cas_path
     testq %rax, %rax
     js    .Lprune_done
@@ -1093,8 +1076,7 @@ sv_prune_lock:
     incl  %ecx
     jmp   .Lprune_lock_name
 .Lprune_lock_match:
-    testl %ecx, %ecx
-    jz    .Lprune_lock_skip
+    gas_test_jz l, %ecx, .Lprune_lock_skip
     movb  $0, (%r13,%rcx)
     xorl  %ebx, %ebx
 .Lprune_lock_find:
@@ -1107,8 +1089,7 @@ sv_prune_lock:
     movq  %r13, %rsi
     call  mem_streq
     incl  %ebx
-    testl %eax, %eax
-    jz    .Lprune_lock_find
+    gas_test_jz l, %eax, .Lprune_lock_find
     jmp   .Lprune_lock_skip
 .Lprune_lock_drop:
     movq  $1, sv_lock_dirty(%rip)
@@ -1116,8 +1097,7 @@ sv_prune_lock:
     call  sv_prune_package
 .Lprune_lock_skip:
     movb  (%r12), %al
-    testb %al, %al
-    jz    .Lprune_lock_end
+    gas_test_jz b, %al, .Lprune_lock_end
     incq  %r12
     cmpb  $10, %al
     jne   .Lprune_lock_skip
@@ -1149,8 +1129,7 @@ sv_check_unchanged_release:
     je    .Lunchanged
     call  sv_lock_section
     read_toml sv_lock_buf, sv_sec_buf, sv_k_vers, sv_tmp_vers, 64
-    testl %eax, %eax
-    jz    .Lunchanged
+    gas_test_jz l, %eax, .Lunchanged
     movq  %r12, %rax
     shlq  $6, %rax
     leaq  sv_pkg_vers(%rip), %rdi
@@ -1159,8 +1138,7 @@ sv_check_unchanged_release:
     jz    .Lunchanged
 
     read_toml sv_lock_buf, sv_sec_buf, sv_k_dl, sv_tmp_dl, 512
-    testl %eax, %eax
-    jz    .Lrelease_changed
+    gas_test_jz l, %eax, .Lrelease_changed
     movq  %r12, %rax
     shlq  $9, %rax
     leaq  sv_pkg_dl(%rip), %rdi
@@ -1168,8 +1146,7 @@ sv_check_unchanged_release:
     test_str sv_tmp_dl
     jz    .Lrelease_changed
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, sv_tmp_cksum, 80
-    testl %eax, %eax
-    jz    .Lrelease_changed
+    gas_test_jz l, %eax, .Lrelease_changed
     imulq $80, %r12, %rax
     leaq  sv_pkg_cksum(%rip), %rdi
     addq  %rax, %rdi
@@ -1198,8 +1175,7 @@ sv_cache_package:
     leaq  sv_pkg_dl(%rip), %rdx
     addq  %rax, %rdx
     call  asmr_release_source_allowed
-    testl %eax, %eax
-    jz    .Lcache_bad_source
+    gas_test_jz l, %eax, .Lcache_bad_source
 
     # Populate global asmr_pkg_{dl,cksum} for asmr_ensure_cas_extracted
     leaq  asmr_pkg_dl(%rip), %rdi
@@ -1249,8 +1225,7 @@ asmr_resolve_and_sync:
     jle   .Lras_no_lock
     movq  $1, sv_has_lock(%rip)
     read_toml sv_lock_buf, sv_empty, sv_lock_version, sv_tmp_vers, 64
-    testq %rax, %rax
-    jz    .Lras_collect
+    gas_test_jz q, %rax, .Lras_collect
     leaq  sv_tmp_vers(%rip), %rdi
     leaq  sv_lock_v2(%rip), %rsi
     call  mem_streq
@@ -1288,8 +1263,7 @@ asmr_resolve_and_sync:
 
     movq  %rbx, %rdi
     call  sv_resolve_from_index
-    testl %eax, %eax
-    jz    .Lras_fail
+    gas_test_jz l, %eax, .Lras_fail
     cmpq  $0, sv_err_flag(%rip)
     jne   .Lras_fail
 
@@ -1439,8 +1413,7 @@ asmr_resolve_and_sync:
     cmpq  $2, (%rcx,%rbx,8)
     jne   .Lras_versions_next
     leaq  sv_resolved_label(%rip), %rdi
-    testl %r12d, %r12d
-    jz    .Lras_version_print
+    gas_test_jz l, %r12d, .Lras_version_print
     leaq  sv_resolved_sep(%rip), %rdi
 .Lras_version_print:
     call  std_print
@@ -1460,8 +1433,7 @@ asmr_resolve_and_sync:
     incq  %rbx
     jmp   .Lras_versions
 .Lras_versions_end:
-    testl %r12d, %r12d
-    jz    .Lras_totals
+    gas_test_jz l, %r12d, .Lras_totals
     print_str sv_resolved_end
 .Lras_totals:
     copy_str sv_msg_buf, sv_sum_1

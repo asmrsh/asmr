@@ -2,6 +2,7 @@
 # Scans `.globl` exported functions, computes live-in arg regs, clobbers, and return value,
 # and emits a GAS-valid, `asff`-clean interface header to stdout.
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_cstr.inc"
 .include "gas-macros/stack.inc"
@@ -274,8 +275,7 @@ api_scan_regs_in_str:
     xorq  %r13, %r13
 .Lasr_loop:
     movzbl (%r12), %eax
-    testb %al, %al
-    jz    .Lasr_done
+    gas_test_jz b, %al, .Lasr_done
     cmpb  $'%', %al
     jne   .Lasr_next
     leaq  1(%r12), %rdi
@@ -302,8 +302,7 @@ api_is_direct_reg:
     movq  %rdi, %rcx
 .Laidr_chk:
     movzbl (%rcx), %eax
-    testb %al, %al
-    jz    .Laidr_parse
+    gas_test_jz b, %al, .Laidr_parse
     cmpb  $'(', %al
     je    .Laidr_no
     incq  %rcx
@@ -337,8 +336,7 @@ api_analyze_save_args:
     xorl  %r14d, %r14d
 .Lasa_next:
     movzbl (%r13), %eax
-    testl %eax, %eax
-    jz    .Lasa_apply
+    gas_test_jz l, %eax, .Lasa_apply
     gas_je_any b, %al, .Lasa_apply, $'#', $'\n', $'\r'
     gas_je_space_tab b, %al, .Lasa_advance
     cmpb  $',', %al
@@ -427,8 +425,7 @@ api_analyze_save_args:
 
 api_save_arg_end:
     movzbl (%rdi), %eax
-    testl %eax, %eax
-    jz    1f
+    gas_test_jz l, %eax, 1f
     gas_je_any b, %al, 1f, $' ', $'\t', $',', $'=', $'#', $'\n', $'\r'
     incq  %rdi
     jmp   api_save_arg_end
@@ -511,8 +508,7 @@ api_print_reg_list:
     jz    .Laprl_next
 
     gas_push r8, rcx
-    testq %rbx, %rbx
-    jz    .Laprl_no_comma
+    gas_test_jz q, %rbx, .Laprl_no_comma
     print_str api_str_comma
 .Laprl_no_comma:
     gas_pop rcx
@@ -635,8 +631,7 @@ api_analyze_insn:
     movl  %esi, %r14d
 1:
     movzbl (%r13), %eax
-    testl %eax, %eax
-    jz    .Laai_done
+    gas_test_jz l, %eax, .Laai_done
     gas_je_any b, %al, .Laai_done, $'#', $'\r'
     gas_je_any b, %al, 3f, $' ', $'\t', $','
     cmpb  $'r', %al
@@ -649,8 +644,7 @@ api_analyze_insn:
 2:
     incq  %r13
     movzbl (%r13), %eax
-    testl %eax, %eax
-    jz    .Laai_done
+    gas_test_jz l, %eax, .Laai_done
     gas_je_any b, %al, 1b, $' ', $'\t', $',', $'#', $'\r'
     jmp   2b
 3:
@@ -689,8 +683,7 @@ api_analyze_insn:
     xorl  %ecx, %ecx     # count
 .Laai_c1:
     movzbl (%r13), %eax
-    testb %al, %al
-    jz    .Laai_c1_end
+    gas_test_jz b, %al, .Laai_c1_end
     gas_je_any b, %al, .Laai_c1_end, $'#', $'\n', $'\r'
     cmpb  $'(', %al
     jne   .Laai_c1_rp
@@ -704,8 +697,7 @@ api_analyze_insn:
 .Laai_c1_com:
     cmpb  $',', %al
     jne   .Laai_c1_put
-    testl %edx, %edx
-    jz    .Laai_have_op2
+    gas_test_jz l, %edx, .Laai_have_op2
 .Laai_c1_put:
     cmpl  $120, %ecx
     jae   .Laai_c1_inc
@@ -733,8 +725,7 @@ api_analyze_insn:
     xorl  %ecx, %ecx
 .Laai_c2:
     movzbl (%r13), %eax
-    testb %al, %al
-    jz    .Laai_c2_end
+    gas_test_jz b, %al, .Laai_c2_end
     gas_je_any b, %al, .Laai_c2_end, $'#', $'\n', $'\r'
     cmpl  $120, %ecx
     jae   .Laai_c2_inc
@@ -810,8 +801,7 @@ api_analyze_insn:
     xorl  %r15d, %r15d
 .Laai_linux_byte:
     movzbl (%r13), %eax
-    testl %eax, %eax
-    jz    .Laai_linux_last
+    gas_test_jz l, %eax, .Laai_linux_last
     cmpb  $'(', %al
     jne   1f
     incl  %r15d
@@ -822,8 +812,7 @@ api_analyze_insn:
 2:
     cmpb  $',', %al
     jne   3f
-    testl %r15d, %r15d
-    jz    .Laai_linux_delimiter
+    gas_test_jz l, %r15d, .Laai_linux_delimiter
 3:
     incq  %r13
     jmp   .Laai_linux_byte
@@ -1002,8 +991,7 @@ api_scan_file:
     movq  %r12, %rbx
 .Lasf_eol:
     movzbl (%rbx), %eax
-    testb %al, %al
-    jz    .Lasf_have_eol
+    gas_test_jz b, %al, .Lasf_have_eol
     cmpb  $'\n', %al
     je    .Lasf_have_eol
     incq  %rbx
@@ -1027,8 +1015,7 @@ api_scan_file:
 
 .Lasf_after_lead:
     movzbl (%r13), %eax
-    testb %al, %al
-    jz    .Lasf_next
+    gas_test_jz b, %al, .Lasf_next
     gas_je_any b, %al, .Lasf_next, $'#', $'\r'
 
     # Extract first token into api_tok_buf
@@ -1036,8 +1023,7 @@ api_scan_file:
     xorl  %ecx, %ecx
 .Lasf_tok:
     movzbl (%r13), %eax
-    testb %al, %al
-    jz    .Lasf_tok_end
+    gas_test_jz b, %al, .Lasf_tok_end
     gas_je_any b, %al, .Lasf_tok_end, $' ', $'\t', $'\r', $'#'
     cmpl  $120, %ecx
     jae   .Lasf_tok_inc
@@ -1049,8 +1035,7 @@ api_scan_file:
     jmp   .Lasf_tok
 .Lasf_tok_end:
     movb  $0, (%rdi)
-    testl %ecx, %ecx
-    jz    .Lasf_next
+    gas_test_jz l, %ecx, .Lasf_next
     movl  %ecx, %r15d
 
     leaq  api_tok_buf(%rip), %r14
@@ -1097,8 +1082,7 @@ api_scan_file:
     je    .Lasf_next
     movq  %r14, %rdi
     call  api_is_globl
-    testl %eax, %eax
-    jz    .Lasf_next
+    gas_test_jz l, %eax, .Lasf_next
     # Start tracking this exported function!
     movq  $1, api_cur_active(%rip)
     api_reset_registers
@@ -1174,8 +1158,7 @@ api_scan_file:
     xorl  %ecx, %ecx
 .Lasf_ag_loop:
     movzbl (%r13), %eax
-    testb %al, %al
-    jz    .Lasf_ag_done
+    gas_test_jz b, %al, .Lasf_ag_done
     gas_je_any b, %al, .Lasf_ag_done, $' ', $'\t', $'\r', $'#'
     cmpl  $62, %ecx
     jae   .Lasf_ag_inc
@@ -1187,8 +1170,7 @@ api_scan_file:
     jmp   .Lasf_ag_loop
 .Lasf_ag_done:
     movb  $0, (%rdi)
-    testl %ecx, %ecx
-    jz    .Lasf_next
+    gas_test_jz l, %ecx, .Lasf_next
     incq  api_globl_cnt(%rip)
     jmp   .Lasf_next
 
@@ -1227,8 +1209,7 @@ api_scan_file:
 
 .Lasf_next:
     gas_pop rcx
-    testl %ecx, %ecx
-    jz    .Lasf_eof
+    gas_test_jz l, %ecx, .Lasf_eof
     movb  %cl, (%rbx)
     leaq  1(%rbx), %r12
     jmp   .Lasf_line

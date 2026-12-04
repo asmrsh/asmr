@@ -1,6 +1,7 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_cstr.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
@@ -445,16 +446,14 @@ asmr_cmd_search:
     # Extract name, latest, desc
     movq  %r13, %rdi
     read_json_str str_j_name, cmd_j_name, 128
-    testl %eax, %eax
-    jz    .Lsearch_adv
+    gas_test_jz l, %eax, .Lsearch_adv
 
     movq  %r15, %rsi
     subq  %r13, %rsi
     incq  %rsi
     movq  %r13, %rdi
     read_json_str str_j_latest, cmd_j_vers, 64
-    testl %eax, %eax
-    jz    .Lsearch_adv
+    gas_test_jz l, %eax, .Lsearch_adv
 
     movb  $0, cmd_j_desc(%rip)
     movq  %r15, %rsi
@@ -472,8 +471,7 @@ asmr_cmd_search:
     leaq  cmd_j_desc(%rip), %rdi
     movq  %r12, %rsi
     call  mem_contains_ci
-    testl %eax, %eax
-    jz    .Lsearch_adv
+    gas_test_jz l, %eax, .Lsearch_adv
 
 .Lsearch_print:
     print_str cmd_j_name, str_space, cmd_j_vers, str_two_sp, cmd_j_desc, str_nl2
@@ -532,8 +530,7 @@ asmr_cmd_add:
     xorq  %rcx, %rcx
 .Ladd_sp1:
     movzbl (%rsi), %eax
-    testb %al, %al
-    jz    .Ladd_sp_done
+    gas_test_jz b, %al, .Ladd_sp_done
     cmpb  $'@', %al
     je    .Ladd_sp_at
     cmpq  $62, %rcx
@@ -555,8 +552,7 @@ asmr_cmd_add:
     leaq  cmd_add_pkg(%rip), %r12
     movq  %r12, %rdi
     call  asmr_fetch_latest_meta
-    testl %eax, %eax
-    jz    .Ladd_nf
+    gas_test_jz l, %eax, .Ladd_nf
 
     # Enforce lib-only for `asmr add`: reject kind == "bin"
     leaq  asmr_pkg_kind(%rip), %rdi
@@ -610,8 +606,7 @@ asmr_cmd_add:
     movq  %r13, %rsi
 .Ladd_eol:
     movzbl (%rsi), %eax
-    testb %al, %al
-    jz    .Ladd_got_eol
+    gas_test_jz b, %al, .Ladd_got_eol
     incq  %rsi
     cmpb  $'\n', %al
     jne   .Ladd_eol
@@ -623,8 +618,7 @@ asmr_cmd_add:
     movq  %rdx, %rsi
     call  mem_starts_with
     gas_pop rsi
-    testl %eax, %eax
-    jz    .Ladd_copy_line
+    gas_test_jz l, %eax, .Ladd_copy_line
     movq  (%rsp), %rcx
     movzbl (%r13,%rcx,1), %eax
     cmpb  $' ', %al
@@ -797,8 +791,7 @@ cmd_append_objects:
     cmpb  (%rdi), %r8b
     jb    .Lobjects_insert
     ja    .Lobjects_shift
-    testb %r8b, %r8b
-    jz    .Lobjects_insert
+    gas_test_jz b, %r8b, .Lobjects_insert
     incq  %rsi
     incq  %rdi
     jmp   .Lobjects_compare
@@ -836,15 +829,13 @@ asmr_cmd_build:
     jnz   .Lbld_ret
 
     gas_call_addr str_reuse_lock, cmd_file_mtime
-    testq %rax, %rax
-    jz    .Lbld_reuse_ready
+    gas_test_jz q, %rax, .Lbld_reuse_ready
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Lbld_reuse_error
     pushq %rax
     gas_call_addr str_reuse_ready, cmd_file_mtime
     gas_pop rcx
-    testq %rax, %rax
-    jz    .Lbld_reuse_error
+    gas_test_jz q, %rax, .Lbld_reuse_error
     jmp   .Lbld_reuse_ready
 .Lbld_reuse_error:
     fail_status str_reuse_sync
@@ -930,8 +921,7 @@ asmr_cmd_build:
     leaq  19(%rax), %r15   # d_name
     movq  %r15, %rdi
     call  ends_with_dot_s
-    testl %eax, %eax
-    jz    .Lbld_entry
+    gas_test_jz l, %eax, .Lbld_entry
 
     # src_path = <src_dir> + "/" + d_name
     copy_str cmd_path_buf, asmr_target_src_dir
@@ -963,8 +953,7 @@ asmr_cmd_build:
     gas_pop rdx  # obj_mtime
     gas_pop rcx  # obj_path
 
-    testq %rdx, %rdx
-    jz    .Lbld_do_as
+    gas_test_jz q, %rdx, .Lbld_do_as
     cmpq  %rdx, %rax
     ja    .Lbld_do_as
     # Up to date: track max_obj_mt and skip assembler!
@@ -1003,8 +992,7 @@ asmr_cmd_build:
 .Lbld_dents_done:
     close_fd %r12
 
-    testq %r13, %r13
-    jz    .Lbld_no_objects
+    gas_test_jz q, %r13, .Lbld_no_objects
 
     # Check kind == "lib" or "bin"
     leaq  cmd_kind_buf(%rip), %rdi
@@ -1027,8 +1015,7 @@ asmr_cmd_build:
     cmpq  $0, cmd_need_link(%rip)
     jne   .Lbld_do_link
     gas_call_addr cmd_path_buf2, cmd_file_mtime
-    testq %rax, %rax
-    jz    .Lbld_do_link
+    gas_test_jz q, %rax, .Lbld_do_link
     cmpq  cmd_max_obj_mt(%rip), %rax
     jb    .Lbld_do_link
     # A dependency may supply an archive only. Its projection can change
@@ -1362,8 +1349,7 @@ cmd_fetch_bin_tool:
 
     movq  %r12, %rdi
     call  asmr_fetch_latest_meta
-    testl %eax, %eax
-    jz    .Lcfbt_nf
+    gas_test_jz l, %eax, .Lcfbt_nf
 
     leaq  asmr_pkg_kind(%rip), %rdi
     test_str val_bin
@@ -1532,8 +1518,7 @@ asmr_cmd_self_test:
 
     # 2. toml
     read_toml st_toml, sec_package, key_name, cmd_name_buf, 128
-    testl %eax, %eax
-    jz    .Lst_fail
+    gas_test_jz l, %eax, .Lst_fail
     leaq  cmd_name_buf(%rip), %rdi
     test_str str_pkg_asmr
     jz    .Lst_fail
@@ -1543,8 +1528,7 @@ asmr_cmd_self_test:
     movq  %rax, %rsi
     leaq  st_json(%rip), %rdi
     read_json_str st_jvers, cmd_j_vers, 64
-    testl %eax, %eax
-    jz    .Lst_fail
+    gas_test_jz l, %eax, .Lst_fail
     leaq  cmd_j_vers(%rip), %rdi
     test_str st_json_version
     jz    .Lst_fail

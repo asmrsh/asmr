@@ -1,6 +1,7 @@
 # src/target.s — Cross-platform & cross-architecture target resolution, toolchain discovery, and QEMU runner
 # Supports: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
 .include "mem/mem.inc"
@@ -140,24 +141,20 @@ tgt_pick_tool:
     movq  %rsi, %r13
     movq  %rdx, %r14
 
-    testq %r12, %r12
-    jz    1f
+    gas_test_jz q, %r12, 1f
     movq  %r12, %rdi
     call  std_file_exists
-    testl %eax, %eax
-    jz    1f
+    gas_test_jz l, %eax, 1f
     movq  %r14, %rdi
     movq  %r12, %rsi
     call  mem_strcpy
     movq  $1, %rax
     jmp   3f
 1:
-    testq %r13, %r13
-    jz    2f
+    gas_test_jz q, %r13, 2f
     movq  %r13, %rdi
     call  std_file_exists
-    testl %eax, %eax
-    jz    2f
+    gas_test_jz l, %eax, 2f
     movq  %r14, %rdi
     movq  %r13, %rsi
     call  mem_strcpy
@@ -212,8 +209,7 @@ asmr_target_resolve:
     movq  asmr_g_envp(%rip), %rdi
     leaq  tgt_env_target(%rip), %rsi
     call  clasm_getenv
-    testq %rax, %rax
-    jz    .Ltgt_x86_linux
+    gas_test_jz q, %rax, .Ltgt_x86_linux
     cmpb  $0, (%rax)
     je    .Ltgt_x86_linux
 
@@ -263,16 +259,14 @@ asmr_target_resolve:
 
     load_arg_ptrs tgt_path_a64_as, tgt_path_clang, asmr_target_as_bin
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_as
+    gas_test_jz q, %rax, .Ltgt_err_as
     cmpq  $2, %rax
     jne   1f
     movq  $1, asmr_target_use_clang_as(%rip)
 1:
     load_arg_ptrs tgt_path_a64_ld, tgt_path_lld, asmr_target_ld_bin
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_ld
+    gas_test_jz q, %rax, .Ltgt_err_ld
 
     load_arg_ptrs tgt_path_a64_ar, tgt_path_llvm_ar, asmr_target_ar_bin
     call  tgt_pick_tool
@@ -292,16 +286,14 @@ asmr_target_resolve:
 
     load_arg_ptrs tgt_path_rv64_as, tgt_path_clang, asmr_target_as_bin
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_as
+    gas_test_jz q, %rax, .Ltgt_err_as
     cmpq  $2, %rax
     jne   1f
     movq  $1, asmr_target_use_clang_as(%rip)
 1:
     load_arg_ptrs tgt_path_rv64_ld, tgt_path_lld, asmr_target_ld_bin
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_ld
+    gas_test_jz q, %rax, .Ltgt_err_ld
 
     load_arg_ptrs tgt_path_rv64_ar, tgt_path_llvm_ar, asmr_target_ar_bin
     call  tgt_pick_tool
@@ -332,8 +324,7 @@ asmr_target_resolve:
     xorq  %rsi, %rsi
     leaq  asmr_target_as_bin(%rip), %rdx
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_as
+    gas_test_jz q, %rax, .Ltgt_err_as
     copy_str asmr_target_ld_bin, tgt_path_clang
     load_arg_ptrs tgt_path_llvm_ar, tgt_path_ar, asmr_target_ar_bin
     call  tgt_pick_tool
@@ -358,14 +349,12 @@ asmr_target_resolve:
     xorq  %rsi, %rsi
     leaq  asmr_target_as_bin(%rip), %rdx
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_as
+    gas_test_jz q, %rax, .Ltgt_err_as
     leaq  tgt_path_lld_link(%rip), %rdi
     xorq  %rsi, %rsi
     leaq  asmr_target_ld_bin(%rip), %rdx
     call  tgt_pick_tool
-    testq %rax, %rax
-    jz    .Ltgt_err_ld
+    gas_test_jz q, %rax, .Ltgt_err_ld
     load_arg_ptrs tgt_path_llvm_ar, tgt_path_ar, asmr_target_ar_bin
     call  tgt_pick_tool
 
@@ -443,10 +432,8 @@ asmr_target_doctor:
     addq  $4, %r14
     movq  %r15, %rdi
     call  std_file_exists
-    testl %eax, %eax
-    jz    .Ltgt_doc_tool
-    testl %ebx, %ebx
-    jz    .Ltgt_doc_print
+    gas_test_jz l, %eax, .Ltgt_doc_tool
+    gas_test_jz l, %ebx, .Ltgt_doc_print
     print_str tgt_doc_comma
 .Ltgt_doc_print:
     movl  $1, %ebx

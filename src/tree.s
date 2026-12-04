@@ -3,6 +3,7 @@
 # an instant, low-token overview of package metadata, dependencies, include paths,
 # and live register contracts (`in / clobber / ret`).
 
+.include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
@@ -176,8 +177,7 @@ tr_print_inc_list:
     leaq  tr_ext_inc(%rip), %rsi
     call  tr_ends_with
     gas_pop rdi
-    testl %eax, %eax
-    jz    .Ltpil_ent
+    gas_test_jz l, %eax, .Ltpil_ent
 
     gas_push rdi
     testq %r15, %r15
@@ -199,8 +199,7 @@ tr_print_inc_list:
 
 .Ltpil_close:
     close_fd %r13
-    testq %r15, %r15
-    jz    .Ltpil_done
+    gas_test_jz q, %r15, .Ltpil_done
     print_str tr_s_rp
 
 .Ltpil_done:
@@ -228,8 +227,7 @@ tr_print_dep_api_inc:
     movq  %r12, %rbx
 .Ltpd_eol:
     movzbl (%rbx), %eax
-    testb %al, %al
-    jz    .Ltpd_check
+    gas_test_jz b, %al, .Ltpd_check
     cmpb  $'\n', %al
     je    .Ltpd_check
     incq  %rbx
@@ -244,8 +242,7 @@ tr_print_dep_api_inc:
     movq  %r12, %rdi
     leaq  tr_extern_pfx(%rip), %rsi
     call  mem_starts_with
-    testl %eax, %eax
-    jz    .Ltpd_next
+    gas_test_jz l, %eax, .Ltpd_next
 
     movq  %r13, %rdi
     call  std_print
@@ -256,8 +253,7 @@ tr_print_dep_api_inc:
 
 .Ltpd_next:
     gas_pop rcx
-    testl %ecx, %ecx
-    jz    .Ltpd_done
+    gas_test_jz l, %ecx, .Ltpd_done
     movb  %cl, (%rbx)
     leaq  1(%rbx), %r12
     jmp   .Ltpd_line
@@ -337,8 +333,7 @@ tr_print_dep_api:
     leaq  tr_ext_inc(%rip), %rsi
     call  tr_ends_with
     gas_pop rdi
-    testl %eax, %eax
-    jz    .Ltpda_ent_pop
+    gas_test_jz l, %eax, .Ltpda_ent_pop
 
     # Build ".asmr/include/<dep>/<file>"
     gas_push rdi
@@ -398,8 +393,7 @@ tr_dep_cb:
     append_cstr %r12
 
     read_toml tr_lock_buf, tr_sec_buf, tr_k_ver, tr_lver_buf, 64
-    testl %eax, %eax
-    jz    .Ltdc_unlocked
+    gas_test_jz l, %eax, .Ltdc_unlocked
 
     read_toml tr_lock_buf, tr_sec_buf, tr_k_cksum, tr_sha_buf, 96
 
