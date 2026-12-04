@@ -104,7 +104,7 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
 - Compare gzip ratios of similar-sized assembly modules after excluding comments and normalizing whitespace. Use low ratios to prioritize repeat-pattern discovery and judge each rewrite by measured source token savings.
 - Count tokens before and after with the agent's tokenizer. Include imports, calls and the shared macro definitions once in the measured context. Keep the extraction if it saves tokens and a reader can infer its purpose from the name and arguments.
 - For a mechanical rewrite, assemble both versions and compare code, data, relocations and public symbols. Run `asff check`, `asff format --check` and the project's build/tests. When changing a public header, compare its generated API as well.
-- When a header needs GAS definitions from its caller, verify it using `gas-macro scan include/shared.inc --verify --unit src/main.s`. Repeat `--unit` for each assembly source that reaches it through literal includes.
+- Verify staged headers with `asmr reuse scan --staged --callers --api-check` on compatible builds. For one header and an explicit caller, use `gas-macro scan include/shared.inc --verify --unit src/main.s`.
 - To find missing templates across projects, use `asmr reuse scan --workspace . --installed-only --discover 10 --cross-project --unmatched --encoding o200k_base` with a compatible client and scanner.
 
 ## Non-Negotiable Safety Rules (Verified by `asff`)

@@ -360,8 +360,9 @@ Use `--net-positive --encoding o200k_base` to keep only groups
 that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.
 Add `--stack` to group register saves and restores if using ASFF
-0.6.2 or later. For a single staged header, use `--unit src/main.s` with a
-`gas-macro` build that supports verifying headers through each assembly caller.
+0.6.2 or later. Use `--staged --callers` with a compatible `gas-macro`
+to verify staged headers through their tracked assembly callers. For one
+staged header, use `--unit src/main.s` to select the caller explicitly.
 Add `--strings` to group repeated labeled string declarations into GAS `.irp`
 lists with a compatible `gas-macro` build.
 Add `--tables` with a compatible `gas-macro` build to group `.quad` lists with a

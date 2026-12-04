@@ -2094,8 +2094,11 @@ def main():
     scan.add_argument("--vary-targets", action="store_true", help="group templates with renamed local branch targets")
     scan.add_argument("--unmatched", action="store_true", help="skip discovery sequences covered by known macro matches")
     scan.add_argument("--cross-project", action="store_true", help="discover templates shared across ASMR projects")
-    scan.add_argument("--unit", action="append", default=[],
-                      help="verify one staged header through a GAS source that includes it")
+    callers = scan.add_mutually_exclusive_group()
+    callers.add_argument("--unit", action="append", default=[],
+                         help="verify one staged header through a GAS source that includes it")
+    callers.add_argument("--callers", action="store_true",
+                         help="verify staged headers through their tracked assembly callers")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
     if opts.mode == "scan" and opts.workspace is not None and (opts.apply or opts.unit):
@@ -2194,7 +2197,7 @@ def main():
             flags = ["--verify"]
             switches = ("workspace", "json", "diff", "net_positive", "locked", "installed_only",
                         "local", "comments", "api_check", "stack", "args", "clear", "strings", "tables",
-                        "cases", "vary_registers", "vary_targets", "unmatched", "cross_project")
+                        "cases", "callers", "vary_registers", "vary_targets", "unmatched", "cross_project")
             flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
             for name in ("encoding", "discover", "min_instructions"):
                 value = getattr(opts, name)
