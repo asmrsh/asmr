@@ -259,6 +259,8 @@ from installed locked exports without querying the registry.
 Add `--args` to group sequential copies of SysV integer argument registers.
 This needs a `gas-macro` build with `gas_save_args` support and the corresponding
 macro in the project dependencies.
+Add `--clear` with a compatible `gas-macro` build and `gas_clear_qwords` in
+the project dependencies to group consecutive 64-bit zero stores to memory.
 Add `--apply` to write verified substitutions to the working tree. Review
 and stage the resulting changes before committing.
 

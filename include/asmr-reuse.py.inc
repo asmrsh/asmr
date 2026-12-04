@@ -1435,6 +1435,7 @@ def main():
     scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
+    scan.add_argument("--clear", action="store_true", help="group consecutive qword stores of zero")
     scan.add_argument("--unit", action="append", default=[],
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
@@ -1518,6 +1519,8 @@ def main():
                 flags.append("--stack")
             if opts.args:
                 flags.append("--args")
+            if opts.clear:
+                flags.append("--clear")
             for macro in opts.macro:
                 flags.extend(("--macro", macro))
             for path in opts.unit:
