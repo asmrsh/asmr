@@ -2259,6 +2259,7 @@ def main(asmr_executable=None):
     scan_scope.add_argument("--staged", action="store_true", help="scan staged assembly sources")
     scan_scope.add_argument("--workspace", type=Path, action="append", metavar="DIRECTORY",
                             help="scan ASMR projects under a directory (repeatable)")
+    scan.add_argument("--source-only", action="store_true", help="limit workspace rewrites to src/ and include/")
     scan.add_argument("--apply", action="store_true")
     scan.add_argument("--json", action="store_true", help="emit the scan report as JSON")
     scan.add_argument("--diff", action="store_true", help="include proposed source changes in the report")
@@ -2300,6 +2301,8 @@ def main(asmr_executable=None):
     opts = parser.parse_args()
     if opts.mode == "scan" and opts.workspace is not None and opts.unit:
         parser.error("scan --workspace cannot be combined with --unit")
+    if opts.mode == "scan" and opts.source_only and opts.workspace is None:
+        parser.error("scan --source-only requires --workspace")
     if opts.mode == "scan" and opts.skip_failed and not opts.apply:
         parser.error("scan --skip-failed requires --apply")
     if opts.mode == "scan" and opts.suggest_imports and (opts.apply or opts.installed_only):
@@ -2400,7 +2403,7 @@ def main(asmr_executable=None):
         if files:
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
-            switches = ("workspace", "json", "diff", "net_positive", "locked", "installed_only",
+            switches = ("workspace", "source_only", "json", "diff", "net_positive", "locked", "installed_only",
                         "local", "comments", "api_check", "asff_check", "skip_failed", "suggest_imports",
                         "stack", "args", "clear", "strings", "tables",
                         "cases", "callers", "vary_registers", "vary_targets", "unmatched", "cross_project")
