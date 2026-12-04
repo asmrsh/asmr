@@ -26,6 +26,10 @@ MACRO_EVENT = re.compile(
     r"|^[ \t]*\.purgem[ \t]+([\w.]+)", re.M | re.S
 )
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
+SOURCE_CONTRACT = re.compile(
+    r"^[ \t]*([.\w]+):[ \t]*# asmr-api: (in: [^\r\n|]+ \| clobber: [^\r\n|]+ \| ret: [^\r\n|]+)$",
+    re.M,
+)
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 MACRO_OPCODE = re.compile(r"^[ \t]*(?:(?:[.\w$@\\]|\\\(\))+:[ \t]*)*([.\w]+)(?=[ \t#;]|$)")
@@ -54,8 +58,10 @@ class Package:
         self.headers = sorted((root / "include").rglob("*.inc"))
         self.macros = {}
         self.header_guards = set()
+        self.declarations = {}
         for header in self.headers:
             source = header.read_text()
+            self.read_declarations(source)
             if guard := HEADER_GUARD.match(source):
                 self.header_guards.add(guard[1])
             for match in MACRO_EVENT.finditer(source):
@@ -69,6 +75,11 @@ class Package:
         self.path = f"{self.name}/{self.version}"
         self.sparse_objects = defaultdict(list)
         self.sparse_macros = defaultdict(list)
+
+    def read_declarations(self, source):
+        for symbol, contract in SOURCE_CONTRACT.findall(source):
+            if self.declarations.setdefault(symbol, contract) != contract:
+                raise reuse.Error(f"{self.name}::{symbol}: conflicting source API contracts")
 
     def load_sparse_dependencies(self):
         path = self.root / "asmr.reuse.lock"
@@ -145,6 +156,8 @@ class Package:
     def build(self):
         self.load_sparse_dependencies()
         sources = sorted((self.root / "src").glob("*.s"))
+        for source in sources:
+            self.read_declarations(source.read_text())
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             header_only = not sources and self.headers
@@ -204,7 +217,7 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
     elif symbol in pkg.exports:
         section = pkg.elf.sections[pkg.exports[symbol]]
         record["kind"] = "function" if section[2] & 4 else "data"
-        contract = pkg.contracts.get(symbol)
+        contract = pkg.declarations.get(symbol, pkg.contracts.get(symbol))
         if contract and contract.strip() != "in: none | clobber: none | ret: void":
             record["declared_contract"] = contract
         if (pkg.settings.get("code_fingerprints") and record["kind"] == "function"

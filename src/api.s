@@ -39,7 +39,11 @@ api_hdr:
     .asciz ".equ ASMR_API_INC, 1\n\n"
 api_ftr:           .asciz "\n.endif\n"
 api_str_extern:    .asciz ".extern "
+api_decl_start:    .asciz "# asmr-api: "
+.equ API_DECL_PREFIX_LEN, . - api_decl_start - 1
 api_str_in:        .asciz " # in: "
+api_decl_in:       .asciz "in: "
+api_decl_comment:  .asciz " # "
 api_str_clob:      .asciz " | clobber: "
 api_str_ret:       .asciz " | ret: "
 api_str_none:      .asciz "none"
@@ -129,6 +133,8 @@ api_cur_in:        .space 8
 api_cur_wr:        .space 8
 api_cur_saved:     .space 8
 api_cur_has_insn:  .space 8
+api_cur_declared:  .space 8
+api_cur_decl_len:  .space 8
 api_file_buf:      .space API_FILE_BUF_CAP
 api_tok_buf:       .space 128
 api_op1_buf:       .space 128
@@ -416,6 +422,16 @@ api_flush_func:
     decq  %r12
     jnz   .Laff_pad
 
+    cmpq  $0, api_cur_declared(%rip)
+    je    .Laff_infer
+    print_str api_decl_comment
+    movq  $1, %rdi       # stdout
+    movq  api_cur_declared(%rip), %rsi
+    movq  api_cur_decl_len(%rip), %rdx
+    call  std_write_all
+    jmp   .Laff_nl
+
+.Laff_infer:
     # in:
     print_str api_str_in
     movq  api_cur_in(%rip), %rdi
@@ -454,6 +470,7 @@ api_flush_func:
     movq  $0, api_cur_wr(%rip)
     movq  $0, api_cur_saved(%rip)
     movq  $0, api_cur_has_insn(%rip)
+    movq  $0, api_cur_declared(%rip)
 .Laff_ret:
     popq  %r12
     ret
@@ -760,6 +777,7 @@ api_scan_file:
     movq  $0, api_cur_wr(%rip)
     movq  $0, api_cur_saved(%rip)
     movq  $0, api_cur_has_insn(%rip)
+    movq  $0, api_cur_declared(%rip)
 
     leaq  api_file_buf(%rip), %r12
 
@@ -857,6 +875,47 @@ api_scan_file:
     leaq  api_cur_name(%rip), %rdi
     movq  %r14, %rsi
     call  std_strcpy
+
+    # An explicit contract belongs to the exported label on this line.
+.Lasf_decl_space:
+    movzbl (%r13), %eax
+    cmpb  $' ', %al
+    je    .Lasf_decl_advance
+    cmpb  $'\t', %al
+    jne   .Lasf_decl_prefix
+.Lasf_decl_advance:
+    incq  %r13
+    jmp   .Lasf_decl_space
+.Lasf_decl_prefix:
+    movq  %r13, %rdi
+    leaq  api_decl_start(%rip), %rsi
+    call  std_starts_with
+    testl %eax, %eax
+    jz    .Lasf_next
+    addq  $API_DECL_PREFIX_LEN, %r13
+    movq  %r13, %rdi
+    leaq  api_decl_in(%rip), %rsi
+    call  std_starts_with
+    testl %eax, %eax
+    jz    .Lasf_next
+    movq  %r13, %rdi
+    leaq  api_str_clob(%rip), %rsi
+    call  std_contains_ci
+    testl %eax, %eax
+    jz    .Lasf_next
+    movq  %r13, %rdi
+    leaq  api_str_ret(%rip), %rsi
+    call  std_contains_ci
+    testl %eax, %eax
+    jz    .Lasf_next
+    movq  %rbx, %rax
+    subq  %r13, %rax
+    cmpb  $'\r', -1(%rbx)
+    jne   .Lasf_decl_store
+    decq  %rax
+.Lasf_decl_store:
+    movq  %r13, api_cur_declared(%rip)
+    movq  %rax, api_cur_decl_len(%rip)
     jmp   .Lasf_next
 
 .Lasf_chk_dir:

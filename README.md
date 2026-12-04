@@ -366,10 +366,14 @@ Use `#!` for an overview in the package entry file or another assembly module. P
 ```asm
 ## Return the input byte in `rax`.
 .globl example_byte
-example_byte:
+example_byte: # asmr-api: in: rdi | clobber: rax | ret: rax
     movzbl %dil, %eax
     ret
 ```
+
+When inference from the instruction stream is incomplete, a verified
+`# asmr-api:` comment on the exported label supplies the contract for
+`asmr api`, `asmr tree` and sparse publication.
 
 To publish on GitHub Pages, add the [reusable docs workflow](https://github.com/asmrsh/docs-workflow).
 

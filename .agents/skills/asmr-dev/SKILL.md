@@ -29,6 +29,9 @@ asff format               # Format assembly files to canonical 4-space style
 - **Incremental build**: rebuilds `src/<f>.s` when an object is missing or newer inputs are found. ASMR uses nanosecond timestamps and tracks projected dependencies as well as local source and headers.
 - **Flat single-version SemVer**: Caret ranges (`^0.1` = `[0.1.0, 0.2.0)`, `^1.2` = `[1.2.0, 2.0.0)`). Empty range intersection fails hard — never link two versions of the same library into a flat symbol table.
 - **API contracts**: Keep `api.inc` fresh via `asmr api > api.inc` so agents can read register contracts without reading full implementations.
+  When macros or indirect control flow obscure inference, put the verified
+  contract on the exported label, for example
+  `foo: # asmr-api: in: rdi | clobber: rax | ret: rax`.
 
 ## Reuse a single function, macro or constant
 

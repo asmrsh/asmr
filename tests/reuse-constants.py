@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as temporary:
         '[reuse]\nconstant_prefixes=["DEMO_"]\n[reuse.aliases]\ndemo_alias="demo_func"\n'
     )
     (package / "api.inc").write_text(
-        ".extern demo_func # in: rdi | clobber: rax | ret: rax\n"
+        ".extern demo_func # in: none | clobber: none | ret: void\n"
     )
     (include / "values.inc").write_text("""# Demo constants
 
@@ -49,7 +49,7 @@ DEMO_LABEL:
     (package / "src/main.s").write_text(""".equ DEMO_PRIVATE, 51
 .equ DEMO_FD, -1
 .globl demo_func
-demo_func:
+demo_func: # asmr-api: in: rdi | clobber: rax | ret: rax
     movq %rdi, %rax
     ret
 """)
