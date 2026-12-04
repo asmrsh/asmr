@@ -278,8 +278,10 @@ A legacy release with no sparse index entry produces an explicit error for
 that export. Use the existing package-level `asmr add` when you want the whole package.
 
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
-on PATH. Add `--encoding o200k_base` to measure source and macro definition
-costs in tokens. Add `--stack` to group register saves and restores if using ASFF
+on PATH. Use `--net-positive --encoding o200k_base` to keep only groups
+that save tokens after accounting for the macro definitions shared across
+the staged files. This option requires a compatible `gas-macro` build.
+Add `--stack` to group register saves and restores if using ASFF
 0.6.2 or later. For a single staged header, use `--unit src/main.s` with a
 `gas-macro` build that supports verifying headers through each direct caller.
 Add `--strings` to group repeated labeled string declarations into GAS `.irp`

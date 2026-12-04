@@ -1698,6 +1698,7 @@ def main():
     scan.add_argument("--staged", action="store_true", required=True)
     scan.add_argument("--apply", action="store_true")
     scan.add_argument("--encoding", help="measure with a tiktoken encoding instead of UTF-8 bytes")
+    scan.add_argument("--net-positive", action="store_true", help="keep only edits that pay for their macro definitions")
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
                       help="verify rewrites using a locked linear macro")
     scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
@@ -1797,6 +1798,8 @@ def main():
             flags = ["--verify"]
             if opts.encoding is not None:
                 flags.extend(("--encoding", opts.encoding))
+            if opts.net_positive:
+                flags.append("--net-positive")
             if opts.locked:
                 flags.append("--locked")
             if opts.stack:
