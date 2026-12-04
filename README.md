@@ -312,7 +312,9 @@ A function can add its first register contract automatically when its
 implementation hashes and requirements are unchanged.
 Use `--allow-api-change` after reviewing those items. Exact pins stay exact.
 When the registry publishes package release heads, an upgrade also reports
-direct imports missing from a newer release within the requested version range.
+direct and indirect imports missing from a newer release within the requested
+version range. It checks requirements of the proposed dependency closure.
+Indirect misses list their callers and versions under `required_by`.
 To update all direct imports from one package to a new exact pin, use
 `asmr reuse upgrade mem --to 0.3.2`. The same compatibility checks apply.
 To bring in an additional export during an exact upgrade, append `--add SYMBOL`

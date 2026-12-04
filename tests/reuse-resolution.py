@@ -250,6 +250,7 @@ with tempfile.TemporaryDirectory() as temp:
     head = digest(b"withdraw@1")
     head_file = schema / "release-heads" / head[:2] / f"{head}.json"
     head_file.parent.mkdir(parents=True)
+    (schema / "release-heads/index.json").write_text('{"schema":1}')
     head_file.write_text('{"version":"1.1.0"}')
     cli("upgrade", "withdraw", error="Newer releases are missing requested APIs")
     report = subprocess.run([asmr, "reuse", "upgrade", "withdraw", "--dry-run", "--json", "--allow-api-change"],
@@ -378,6 +379,45 @@ with tempfile.TemporaryDirectory() as temp:
     assert {package: selected[package] for package in ("service", "adapter", "leaf", "unrelated")} == {
         "service": "1.1.0", "adapter": "1.1.0", "leaf": "1.1.0", "unrelated": "1.0.0",
     }
+
+    # A newer release can disappear from a symbol's history because it dropped
+    # the export altogether. Check the release head for indirect callers too.
+    publish("sparse-leaf", "read", "1.0.0", content="# installed old leaf\n", **macro_contract, signature="read")
+    publish("sparse-bridge", "read", "1.0.0", [("sparse-leaf::read", "^1")], **contract)
+    publish("sparse-app", "read", "1.0.0", [("sparse-bridge::read", "^1")], **contract)
+    cli("add", "sparse-app::read")
+    original = lock.read_bytes()
+    header = project / ".asmr/include/asmr-reuse/sparse-leaf/read.inc"
+    publish("sparse-leaf", "only_new", "1.1.0", **contract)
+    head = digest(b"sparse-leaf@1")
+    head_file = schema / "release-heads" / head[:2] / f"{head}.json"
+    head_file.parent.mkdir(parents=True, exist_ok=True)
+    head_file.write_text('{"version":"1.1.0"}')
+    missing = [{"package": "sparse-leaf", "version": "1.1.0", "exports": ["sparse-leaf::read"],
+                "required_by": {"sparse-leaf::read": ["sparse-bridge::read@1.0.0"]}}]
+    scoped = json.loads(cli("upgrade", "sparse-app", "--dry-run", "--brief"))
+    assert not scoped["missing_exports"], scoped
+    for command in (("upgrade", "sparse-leaf"), ("upgrade", "sparse-app", "--with-deps")):
+        cli(*command, "--allow-api-change", error="sparse-leaf::read is required by sparse-bridge::read@1.0.0")
+        preview = subprocess.run([asmr, "reuse", *command, "--dry-run", "--brief", "--allow-api-change"],
+                                 cwd=project, env=env, text=True, capture_output=True)
+        assert preview.returncode == 1, preview
+        report = json.loads(preview.stdout)
+        assert report["missing_exports"] == missing, report
+        assert lock.read_bytes() == original and header.read_text() == "# installed old leaf\n"
+    cli("add", "sparse-leaf::read@=1.0.0")
+    pinned = json.loads(cli("upgrade", "sparse-app", "--with-deps", "--dry-run", "--brief"))
+    assert not pinned["missing_exports"], pinned
+    cli("remove", "sparse-leaf::read")
+    assert lock.read_bytes() == original
+    # Once a coordinated upgrade moves callers away from the removed export,
+    # the old dependency is no longer required.
+    publish("sparse-bridge", "read", "1.1.0", [("sparse-leaf::only_new", "^1")], **contract)
+    cli("upgrade", "sparse-app", "--with-deps")
+    resolver_lock = json.loads(lock.read_bytes())
+    assert resolver_lock["versions"]["sparse-leaf"] == "1.1.0"
+    assert "sparse-leaf::read" not in resolver_lock["records"]
+    cli("remove", "sparse-app::read")
 
     # Even later exports of the package being upgraded are revalidated.
     publish("scoped", "first", "1.0.0", content="# first\n")

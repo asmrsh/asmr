@@ -1769,14 +1769,27 @@ def upgrade_scope(index, lock, target):
 
 
 def removed_exports(index, new, pinned):
-    direct = {}
-    for root in new["roots"]:
-        entry, rule = parse_spec(root)
+    requested = {}
+    callers = {}
+
+    def require(entry, rule, caller=None):
         package, symbol = entry.split("::")
         if package not in pinned:
-            direct.setdefault(package, []).append((symbol, rule))
+            requested.setdefault(package, set()).add((symbol, rule))
+            if caller is not None:
+                callers.setdefault(entry, set()).add(caller)
+
+    for root in new["roots"]:
+        require(*parse_spec(root))
+    for entry, pointer in new["records"].items():
+        package = entry.split("::", 1)[0]
+        selected = new["versions"][package]
+        record = index.object(package, selected, pointer)
+        for dependency, rule in record["requires"]:
+            require(dependency, rule, f"{entry}@{selected}")
+
     missing = []
-    for package, exports in sorted(direct.items()):
+    for package, exports in sorted(requested.items()):
         rules = [rule for _, rule in exports]
         if any(exact_release(rule) is not None for rule in rules):
             continue
@@ -1786,10 +1799,13 @@ def removed_exports(index, new, pinned):
         if (head is None or version(head) <= version(new["versions"][package])
                 or not all(allows(head, rule) for rule in rules)):
             continue
-        lost = [f"{package}::{symbol}" for symbol, _ in exports
+        lost = [f"{package}::{symbol}" for symbol in sorted({symbol for symbol, _ in exports})
                 if index.pinned_versions(package, symbol, head) == {}]
         if lost:
-            missing.append({"package": package, "version": head, "exports": lost})
+            row = {"package": package, "version": head, "exports": lost}
+            if required_by := {entry: sorted(callers[entry]) for entry in lost if entry in callers}:
+                row["required_by"] = required_by
+            missing.append(row)
     return missing
 
 
@@ -1807,8 +1823,13 @@ def upgrade_preview(updates, changes, missing, allow_api_change, *, brief=False,
 
 
 def missing_exports_report(missing):
-    return "\n  ".join(f"{row['package']}@{row['version']} has no published sparse exports for "
-                       + ", ".join(row["exports"]) for row in missing)
+    lines = []
+    for row in missing:
+        lines.append(f"{row['package']}@{row['version']} has no published sparse exports for "
+                     + ", ".join(row["exports"]))
+        for entry, callers in row.get("required_by", {}).items():
+            lines.append(f"  {entry} is required by " + ", ".join(callers))
+    return "\n  ".join(lines)
 
 
 def check_versions(lock, full):
