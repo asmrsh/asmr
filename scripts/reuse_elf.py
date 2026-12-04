@@ -42,16 +42,24 @@ class Object:
         strings = self.data[self.sections[symtab][6]]
         self.symbol_names = [string(strings, s[0]) for s in self.symbols]
         self.alloc = {i for i, s in enumerate(self.sections) if s[2] & 2 and s[5]}
+        # Extraction reads the selected sections without walking the full object.
         self.groups = {}
+        self.section_groups = collections.defaultdict(list)
         self.relocations = collections.defaultdict(list)
         for i, section in enumerate(self.sections):
             if section[1] == 17:
-                self.groups[i] = [n for n, in struct.iter_unpack("<I", self.data[i])]
+                members = self.groups[i] = [n for n, in struct.iter_unpack("<I", self.data[i])]
+                for member in members[1:]:
+                    self.section_groups[member].append(i)
             if section[1] == 4 and section[7] in self.alloc:
                 self.relocations[section[7]].append(i)
             if section[1] == 9 and section[7] in self.alloc:
                 raise ValueError("unsupported ELF REL relocation")
         self.group_signatures = {self.sections[group][7] for group in self.groups}
+        self.section_symbols = collections.defaultdict(list)
+        for i, symbol in enumerate(self.symbols):
+            if symbol[3] in self.alloc:
+                self.section_symbols[symbol[3]].append(i)
         self.exports = {
             self.symbol_names[i].decode(): s[3] for i, s in enumerate(self.symbols)
             if s[1] >> 4 in (1, 2) and s[3] in self.alloc and s[2] & 3 != 1
@@ -82,9 +90,11 @@ class Object:
                     elif symbol[2] & 3 in (1, 2):
                         tie((i, symbol[3]))
         pending = set(self.alloc)
-        while pending:
+        for start in sorted(self.alloc):
+            if start not in pending:
+                continue
             component = set()
-            todo = [min(pending)]
+            todo = [start]
             while todo:
                 i = todo.pop()
                 if i in pending:
@@ -126,13 +136,14 @@ class Object:
     def extract(self, alloc, promoted=None):
         promoted = promoted or {}
         relocs = {reloc for i in alloc for reloc in self.relocations[i]}
-        groups = {i for i, members in self.groups.items() if alloc.intersection(members[1:])}
+        groups = {group for i in alloc for group in self.section_groups[i]}
         selected = sorted(alloc | relocs | groups)
         section_map = {old: new for new, old in enumerate(selected, 1)}
         used = {info >> 32 for i in relocs for _, info, _ in records(RELA, self.data[i])}
         used.update(self.sections[i][7] for i in groups)
-        used.update(i for i, s in enumerate(self.symbols) if s[1] >> 4 and s[3] in alloc)
-        used.update(i for i in promoted if self.symbols[i][3] in alloc)
+        used.update(i for section in alloc for i in self.section_symbols[section]
+                    if self.symbols[i][1] >> 4)
+        used.update(i for section in alloc for i in self.section_symbols[section] if i in promoted)
         used.discard(0)
         ids = sorted(used, key=lambda i: (i in promoted or self.symbols[i][1] >> 4 != 0,
                                           self.symbol_names[i], self.symbols[i][3]))

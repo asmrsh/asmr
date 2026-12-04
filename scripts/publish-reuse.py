@@ -401,7 +401,10 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             namespace = reuse.digest(pkg.path.encode())[:24]
             edges, promoted = (pkg.elf.local_units(units, namespace) if split_locals else
                                ([set() for _ in units], {}))
-            exports_by_unit = [sorted(name for name, section in pkg.exports.items() if section in alloc)
+            exports_by_section = defaultdict(list)
+            for name, section in pkg.exports.items():
+                exports_by_section[section].append(name)
+            exports_by_unit = [sorted(name for section in alloc for name in exports_by_section[section])
                                for alloc in units]
             for alloc, exports in zip(units, exports_by_unit):
                 initializes = any(pkg.elf.names[s].startswith((b".init_array", b".fini_array",
