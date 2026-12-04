@@ -188,8 +188,10 @@ an older lock reads dependencies from the verified archives and updates the lock
 Run `python3 scripts/publish-reuse.py --out build/reuse /path/to/lib /path/to/providers`
 after syncing the library and its build dependencies. Pass a URL template with
 `--url` for downloaded assets. ELF relocations and GAS macro references generate
-dependency edges. Use `[reuse.requires]` in `asmr.toml` for requirements invisible
-to those references, and `[reuse.aliases]` for explicit alternate names.
+dependency edges. Newly generated macro headers include their detected macro
+dependencies automatically. Use `[reuse.requires]` in `asmr.toml` for
+requirements invisible to those references, and `[reuse.aliases]` for explicit
+alternate names.
 Section groups and shared local data travel as linkable units. Inspect reported
 group sizes during review.
 
