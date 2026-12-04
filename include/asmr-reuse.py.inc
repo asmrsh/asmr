@@ -56,6 +56,9 @@ class Error(Exception):
 class Missing(Error):
     pass
 
+class MissingExport(Error):
+    pass
+
 class Conflict(Error):
     pass
 
@@ -1018,7 +1021,7 @@ class Index:
         if lock is None:
             chosen = next(self.candidates(package, symbol, rule, None), None)
             if chosen is None:
-                raise Error(f"no published API for {spec}")
+                raise MissingExport(f"no published API for {spec}")
             selected, pointer = chosen
         else:
             selected = lock["versions"].get(package)
@@ -1069,10 +1072,21 @@ class Index:
         return self.metadata_job((package, selected, key)).result()
 
 
-def api_records(specs, lock):
+def api_records(specs, lock, *, allow_missing=False):
     distinct = list(dict.fromkeys(specs))
+    if not distinct:
+        return []
+
+    def lookup(index, spec):
+        try:
+            return index.api(spec, lock)
+        except MissingExport:
+            if not allow_missing:
+                raise
+            return None
+
     if len(distinct) == 1:
-        return [Index().api(distinct[0], lock)] * len(specs)
+        return [lookup(Index(), distinct[0])] * len(specs)
 
     # Each query resolves independently. Share responses, including misses,
     # so overlapping queries make at most one request for each metadata URL.
@@ -1093,11 +1107,11 @@ def api_records(specs, lock):
                 response.set_exception(error)
         return response.result()
 
-    def lookup(spec):
-        return Index(read=read).api(spec, lock)
+    def one(spec):
+        return lookup(Index(read=read), spec)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        records = dict(zip(distinct, pool.map(lookup, distinct), strict=True))
+        records = dict(zip(distinct, pool.map(one, distinct), strict=True))
     return [records[spec] for spec in specs]
 
 
@@ -2131,6 +2145,52 @@ def compare_plans(index, old, full, approved, roots, exports):
     return results
 
 
+def check_suggested_imports(report, roots):
+    requested = {}
+    results = {}
+    base = registry()
+    roots = [path.resolve() for path in roots]
+    for project, exports in report["suggested_imports"].items():
+        directory = Path(project).resolve()
+        if not any(directory.is_relative_to(root) for root in roots):
+            raise Error(f"scanner reported imports outside the selected directories: {project}")
+        path = directory / LOCK
+        lock = json.loads(path.read_bytes()) if path.is_file() else {}
+        if lock.get("registry", base) != base:
+            results[project] = [{"export": entry, "status": "different_registry"} for entry in exports]
+            continue
+        pinned = lock.get("versions", {}).copy()
+        pinned.update((name, pkg["version"]) for name, pkg in read_toml(directory / FULL_LOCK).get("pkg", {}).items())
+        specs = {}
+        for entry in exports:
+            qualified, rule = parse_spec(entry)
+            if rule:
+                raise Error(f"scanner reported a version selector for {entry}")
+            package = qualified.split("::", 1)[0]
+            version_pin = pinned.get(package)
+            specs[qualified] = f"{qualified}@={version_pin}" if version_pin else qualified
+        requested[project] = specs
+
+    distinct = list(dict.fromkeys(spec for specs in requested.values() for spec in specs.values()))
+    records = dict(zip(distinct, api_records(distinct, None, allow_missing=True), strict=True))
+    for record in records.values():
+        if record is not None and record["kind"] == "macro":
+            package = record["export"].split("::", 1)[0]
+            validate_sources({"versions": {package: record["version"]}, "files": record["files"]})
+    for project, specs in requested.items():
+        rows = []
+        for entry, spec in specs.items():
+            record = records[spec]
+            if record is None:
+                rows.append({"export": entry, "request": spec, "status": "unavailable"})
+            elif record["kind"] != "macro":
+                rows.append({"export": entry, "request": spec, "status": "different_kind", "kind": record["kind"]})
+            else:
+                rows.append({"request": spec, "status": "available", **api_brief(record)})
+        results[project] = rows
+    return results
+
+
 def main(asmr_executable=None):
     parser = argparse.ArgumentParser(prog="asmr reuse", description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
@@ -2211,6 +2271,8 @@ def main(asmr_executable=None):
     scan.add_argument("--locked", action="store_true", help="discover macro templates in installed locked exports")
     scan.add_argument("--installed-only", action="store_true", help="skip suggestions for headers outside the include paths and lock")
     scan.add_argument("--suggest-imports", action="store_true", help="suggest missing sparse macro imports without installing them")
+    scan.add_argument("--check-registry", action="store_true",
+                      help="check suggested imports against project pins and emit a JSON report")
     scan.add_argument("--local", action="store_true", help="use project macro templates already visible to the source")
     scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
@@ -2242,7 +2304,10 @@ def main(asmr_executable=None):
         parser.error("scan --skip-failed requires --apply")
     if opts.mode == "scan" and opts.suggest_imports and (opts.apply or opts.installed_only):
         parser.error("scan --suggest-imports previews macros outside the installed set")
+    if opts.mode == "scan" and opts.check_registry and not opts.suggest_imports:
+        parser.error("scan --check-registry requires --suggest-imports")
     if opts.mode == "scan":
+        opts.json |= opts.check_registry
         if opts.discover is not None and (opts.discover < 1 or opts.apply):
             parser.error("scan --discover requires a positive count and is read-only")
         if opts.discover is None and any((opts.min_instructions, opts.vary_registers, opts.vary_targets,
@@ -2355,7 +2420,16 @@ def main(asmr_executable=None):
             env = os.environ
             if opts.api_check and asmr_executable and "ASMR_API" not in env:
                 env = dict(env, ASMR_API=asmr_executable)
-            raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan", *flags, "--", *files], env=env))
+            command = [tool, "apply" if opts.apply else "scan", *flags, "--", *files]
+            if opts.check_registry:
+                scan = subprocess.run(command, env=env, stdout=subprocess.PIPE, check=False)
+                if scan.returncode:
+                    raise SystemExit(scan.returncode)
+                report = json.loads(scan.stdout)
+                report["registry_imports"] = check_suggested_imports(report, opts.workspace or [Path.cwd()])
+                sys.stdout.buffer.write(encode(report))
+                return
+            raise SystemExit(subprocess.call(command, env=env))
         return
     require_target()
     with project_lock():

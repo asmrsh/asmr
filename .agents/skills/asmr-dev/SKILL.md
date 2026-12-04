@@ -115,7 +115,7 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
 - Use `--only-rule NAME` to batch-apply selected rules from the scan report. Keep the feature flags needed for optional rules.
 - Add `--asff-check` to check proposed units with the project's ASFF before any source writes.
 - Add `--skip-failed` with `--apply` to keep independently verified rewrites when a candidate is rejected. Check the reported rejections.
-- Use `--suggest-imports --json` to find missing sparse macro exports. Check availability and download cost with `asmr reuse plan --brief`, then verify against the installed headers before applying.
+- Use `--suggest-imports --check-registry` to find missing sparse macro exports and check availability against project pins. Use `asmr reuse plan --brief` for transitive download cost, then verify against installed headers before applying.
 
 ## Non-Negotiable Safety Rules (Verified by `asff`)
 

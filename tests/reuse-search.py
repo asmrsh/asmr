@@ -909,6 +909,57 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                                              cwd=locked, env=batch_env)
             assert json.loads(result) == rows and not Handler.requests, Handler.requests
 
+            # Two consumers pinned to the same release share one registry
+            # lookup. A third consumer pinned to an older release reports a miss.
+            entry = "scancheck::present"
+            asset_hash = "e" * 64
+            payload = json.dumps({"kind": "macro", "requires": [], "files": [{
+                "kind": "inc", "name": "scancheck/present", "size": 100, "sha256": asset_hash,
+                "url": env["ASMR_INDEX"] + f"/assets/reuse-{asset_hash}.inc",
+            }]}).encode()
+            pointer = hashlib.sha256(payload).hexdigest()
+            record_path = f"/reuse/v1/packages/scancheck/0.2.0/{pointer}.json"
+            pin_key = hashlib.sha256(f"{entry}@0.2.0".encode()).hexdigest()
+            pin_path_scan = f"/reuse/v1/pins/{pin_key[:2]}/{pin_key}.json"
+            for relative, contents in ((record_path, payload),
+                                       (pin_path_scan, json.dumps({"0.2.0": pointer}).encode())):
+                destination = root / relative[1:]
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(contents)
+            projects = {}
+            for name, version in (("first", "0.2.0"), ("second", "0.2.0"), ("older", "0.1.0"),
+                                  ("foreign", "0.2.0")):
+                project = root / "scancheck" / name
+                project.mkdir(parents=True)
+                (project / "asmr.reuse.lock").write_text(json.dumps({
+                    "versions": {"scancheck": version},
+                    "registry": "https://different.invalid" if name == "foreign" else env["ASMR_INDEX"],
+                }))
+                projects[str(project)] = [entry]
+            scanner = root / "macro-scanner"
+            scanner.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"suggested_imports": projects}) + "\nEOF\n")
+            scanner.chmod(0o755)
+            Handler.requests.clear()
+            result = subprocess.check_output([asmr, "reuse", "scan", "--workspace", root / "scancheck",
+                                               "--suggest-imports", "--check-registry"],
+                                             cwd=root, env=env | {"GAS_MACRO": str(scanner)})
+            checked = json.loads(result)["registry_imports"]
+            for project in projects:
+                row, = checked[project]
+                if Path(project).name == "older":
+                    assert row == {"export": entry, "request": entry + "@=0.1.0", "status": "unavailable"}, row
+                elif Path(project).name == "foreign":
+                    assert row == {"export": entry, "status": "different_registry"}, row
+                else:
+                    assert row == {"export": entry, "request": entry + "@=0.2.0", "status": "available",
+                                   "kind": "macro", "version": "0.2.0", "download_bytes": 100,
+                                   "includes": ["asmr-reuse/scancheck/present.inc"]}, row
+            assert Handler.requests.count(pin_path_scan) == Handler.requests.count(record_path) == 1, Handler.requests
+            missing_key = hashlib.sha256(f"{entry}@0.1.0".encode()).hexdigest()
+            assert set(Handler.requests) == {pin_path_scan, record_path,
+                                             f"/reuse/v1/pins/{missing_key[:2]}/{missing_key}.json",
+                                             "/reuse/v1/pins/index.json"}, Handler.requests
+
             Handler.requests.clear()
             result = subprocess.check_output(
                 [asmr, "reuse", "search", "--brief", "--package", "p", "--page", "2"],
