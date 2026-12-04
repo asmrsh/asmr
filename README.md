@@ -348,8 +348,12 @@ that export. Use the existing package-level `asmr add` when you want the whole p
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
 on PATH. With a compatible `gas-macro`, `asmr reuse scan --workspace . --json`
 scans the ASMR projects below the given directory in one read-only pass.
-With a compatible scanner, headers with direct same-project assembly callers
-are verified through those source files.
+With a compatible scanner, headers are verified through same-project assembly
+callers reached by direct or nested literal includes.
+Use `--discover 10 --cross-project --unmatched` to find recurring instruction
+sequences across projects that the current macro matches do not cover. Add
+`--min-instructions 2 --vary-registers --vary-targets` when searching for short
+templates with renamed registers or local labels.
 Add `--diff` to include proposed source changes. Use `--staged --apply` in
 the project when applying a reviewed rewrite.
 Use `--net-positive --encoding o200k_base` to keep only groups
@@ -357,7 +361,7 @@ that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.
 Add `--stack` to group register saves and restores if using ASFF
 0.6.2 or later. For a single staged header, use `--unit src/main.s` with a
-`gas-macro` build that supports verifying headers through each direct caller.
+`gas-macro` build that supports verifying headers through each assembly caller.
 Add `--strings` to group repeated labeled string declarations into GAS `.irp`
 lists with a compatible `gas-macro` build.
 Add `--tables` with a compatible `gas-macro` build to group `.quad` lists with a

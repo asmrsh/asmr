@@ -2087,12 +2087,25 @@ def main():
     scan.add_argument("--strings", action="store_true", help="group labeled strings with a GAS .irp")
     scan.add_argument("--tables", action="store_true", help="group symbol tables with a GAS .irp")
     scan.add_argument("--cases", action="store_true", help="group equality branches that jump to different targets")
+    scan.add_argument("--discover", type=int, metavar="N", help="report up to N recurring instruction templates")
+    scan.add_argument("--min-instructions", type=int, choices=(2, 3, 4, 5),
+                      help="set the minimum size of discovered templates")
+    scan.add_argument("--vary-registers", action="store_true", help="group templates with renamed registers")
+    scan.add_argument("--vary-targets", action="store_true", help="group templates with renamed local branch targets")
+    scan.add_argument("--unmatched", action="store_true", help="skip discovery sequences covered by known macro matches")
+    scan.add_argument("--cross-project", action="store_true", help="discover templates shared across ASMR projects")
     scan.add_argument("--unit", action="append", default=[],
-                      help="verify one staged header through a GAS source that directly includes it")
+                      help="verify one staged header through a GAS source that includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
     if opts.mode == "scan" and opts.workspace is not None and (opts.apply or opts.unit):
         parser.error("scan --workspace is read-only and does not take --unit")
+    if opts.mode == "scan":
+        if opts.discover is not None and (opts.discover < 1 or opts.apply):
+            parser.error("scan --discover requires a positive count and is read-only")
+        if opts.discover is None and any((opts.min_instructions, opts.vary_registers, opts.vary_targets,
+                                          opts.unmatched, opts.cross_project)):
+            parser.error("scan discovery filters require --discover N")
     if opts.mode == "upgrade" and opts.add_exports and (opts.to is None or opts.package is None):
         parser.error("upgrade --add requires a package and --to VERSION")
     if opts.mode == "upgrade" and (opts.json or opts.brief) and not opts.dry_run:
@@ -2179,38 +2192,14 @@ def main():
         if files:
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
-            if opts.workspace is not None:
-                flags.append("--workspace")
-            if opts.json:
-                flags.append("--json")
-            if opts.diff:
-                flags.append("--diff")
-            if opts.encoding is not None:
-                flags.extend(("--encoding", opts.encoding))
-            if opts.net_positive:
-                flags.append("--net-positive")
-            if opts.locked:
-                flags.append("--locked")
-            if opts.installed_only:
-                flags.append("--installed-only")
-            if opts.local:
-                flags.append("--local")
-            if opts.comments:
-                flags.append("--comments")
-            if opts.api_check:
-                flags.append("--api-check")
-            if opts.stack:
-                flags.append("--stack")
-            if opts.args:
-                flags.append("--args")
-            if opts.clear:
-                flags.append("--clear")
-            if opts.strings:
-                flags.append("--strings")
-            if opts.tables:
-                flags.append("--tables")
-            if opts.cases:
-                flags.append("--cases")
+            switches = ("workspace", "json", "diff", "net_positive", "locked", "installed_only",
+                        "local", "comments", "api_check", "stack", "args", "clear", "strings", "tables",
+                        "cases", "vary_registers", "vary_targets", "unmatched", "cross_project")
+            flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
+            for name in ("encoding", "discover", "min_instructions"):
+                value = getattr(opts, name)
+                if value is not None:
+                    flags.extend(("--" + name.replace("_", "-"), str(value)))
             for macro in opts.macro:
                 flags.extend(("--macro", macro))
             for path in opts.unit:
