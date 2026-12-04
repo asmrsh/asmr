@@ -63,6 +63,9 @@ api_sym_start:     .asciz "_start"
 .irp name, call, syscall, pushq, gas_push, gas_pop
 api_mn_\name: .asciz "\name"
 .endr
+.irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
+api_mn_\name: .asciz "\name"
+.endr
 .irp name, push, popq, pop, ret, rep, divq, idivq, divl, idivl, cqto, xorq, xorl, cmpq, cmpl, cmpw, cmpb
 api_mn_\name: .asciz "\name"
 .endr
@@ -600,6 +603,10 @@ api_analyze_insn:
     movb  $0, (%rbx)
 
 .Laai_classify:
+    cmpb  $'g', (%r12)
+    jne   .Laai_chk_call
+    mnemonic_jnz .Laai_op2_ro, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
+.Laai_chk_call:
     # Special case: call -> clobbers caller-saved regs
     movq  %r12, %rdi
     test_str api_mn_call

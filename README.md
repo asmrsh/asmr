@@ -288,6 +288,8 @@ Add `--strings` to group repeated labeled string declarations into GAS `.irp`
 lists with a compatible `gas-macro` build.
 Add `--tables` with a compatible `gas-macro` build to group `.quad` lists with a
 shared symbol prefix and optional fixed values into native GAS `.irp` lists.
+Add `--cases` with a compatible `gas-macro` build and an available
+`gas_je_cases` macro to group ordered equality tests with different targets.
 Add `--macro PACKAGE::MACRO` to use a linear macro already pinned in
 `asmr.reuse.lock`, such as `--macro linux::linux_syscall3`. This flag needs a
 `gas-macro` build with support for locked templates.
@@ -449,6 +451,7 @@ example_byte: # asmr-api: in: rdi | clobber: rax | ret: rax
 
 The native API scanner counts register-list stack operations from
 `gas_push` and `gas_pop` just like the corresponding instructions.
+It treats the operands of the built-in equality branch macros as reads.
 When inference from the instruction stream is incomplete, a verified
 `# asmr-api:` comment on the exported label supplies the contract for
 `asmr api`, `asmr tree` and sparse publication.

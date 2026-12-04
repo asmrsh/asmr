@@ -1709,6 +1709,7 @@ def main():
     scan.add_argument("--clear", action="store_true", help="group consecutive qword stores of zero")
     scan.add_argument("--strings", action="store_true", help="group labeled strings with a GAS .irp")
     scan.add_argument("--tables", action="store_true", help="group symbol tables with a GAS .irp")
+    scan.add_argument("--cases", action="store_true", help="group equality branches that jump to different targets")
     scan.add_argument("--unit", action="append", default=[],
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
@@ -1818,6 +1819,8 @@ def main():
                 flags.append("--strings")
             if opts.tables:
                 flags.append("--tables")
+            if opts.cases:
+                flags.append("--cases")
             for macro in opts.macro:
                 flags.extend(("--macro", macro))
             for path in opts.unit:
