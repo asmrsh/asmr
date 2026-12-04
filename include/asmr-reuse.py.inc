@@ -43,7 +43,7 @@ ARCHIVE_SYMBOL = re.compile(
     rb"libasmr-reuse\.a\[([0-9a-f]{64})\.o\]: (.+) [A-Za-z?] [0-9a-fA-F]+ [0-9a-fA-F]*"
 )
 ARCHIVE_OFFSET = re.compile(rb"([a-f0-9]{64})\.o 0x([a-fA-F0-9]+)\n")
-INSTALL_SCHEMA = "2"
+INSTALL_SCHEMA = "3"
 BUNDLE_LIMIT = 4 << 20
 EXACT_BUNDLE_LIMIT = 12
 METADATA_LIMIT = 1 << 20
@@ -2402,9 +2402,11 @@ def verify_archive_symbols(archive, artifacts):
 
 
 def installed_archive_digest():
-    if not LIB.is_file():
+    try:
+        archive, _ = open_cache_entry(LIB)
+    except OSError:
         return ""
-    with LIB.open("rb") as archive:
+    with archive:
         return hashlib.file_digest(archive, "sha256").hexdigest()
 
 
@@ -2431,10 +2433,14 @@ def install(lock, full):
     marker = STATE / "reuse-installed.json"
     current_archive = installed_archive_digest()
     install_id = f"{INSTALL_SCHEMA} {digest(encode(lock))}"
-    expected = f"{install_id} {current_archive}"
-    if marker.exists() and marker.read_text() == expected and all(
+    members_id = digest(encode(sorted(archive_inputs)))
+    expected = f"{install_id} {members_id} {current_archive}"
+    previous = marker.read_text() if marker.is_file() else ""
+    archive_valid = bool(current_archive and previous.startswith(f"{INSTALL_SCHEMA} ")
+                         and previous.split(" ", 2)[2:] == [f"{members_id} {current_archive}"])
+    if previous == expected and all(
         checked_copy(dest, file["sha256"], file["size"]) for dest, file in includes.items()
-    ) and (not archive_inputs or LIB.is_file()):
+    ) and (not archive_inputs or archive_valid):
         verify_include_externs(lock, externs)
         unproject_legacy(obsolete)
         if project_include_aliases(aliases):
@@ -2447,7 +2453,9 @@ def install(lock, full):
             header = temp / "include" / dest.relative_to(INC)
             stage_artifact(file, header)
             headers[dest] = header
-        if archive_inputs:
+        if archive_valid:
+            verify_include_externs(lock, externs)
+        elif archive_inputs:
             inputs = {}
             for key, file in sorted(archive_inputs.items()):
                 obj = temp / (key + ".o")
@@ -2455,12 +2463,16 @@ def install(lock, full):
                 inputs[key] = obj
             verify_include_externs(lock, externs, inputs)
             archive = temp / LIB.name
-            subprocess.run(["ar", "rcsD", archive, *inputs.values()], check=True)
+            arguments = temp / "members.args"
+            arguments.write_text("\n".join(obj.name for obj in inputs.values()))
+            subprocess.run(["ar", "rcsD", archive.name, f"@{arguments.name}"], cwd=temp, check=True)
             verify_archive_symbols(archive, artifacts)
             LIB.parent.mkdir(exist_ok=True)
             archive.replace(LIB)
+            current_archive = installed_archive_digest()
         else:
             LIB.unlink(missing_ok=True)
+            current_archive = ""
         for dest, source in headers.items():
             atomic(dest, source.read_bytes())
         for old in INC.glob("*/*.inc"):
@@ -2468,8 +2480,7 @@ def install(lock, full):
                 old.unlink()
         unproject_legacy(obsolete)
         project_include_aliases(aliases)
-        archive_hash = installed_archive_digest()
-        atomic(marker, f"{install_id} {archive_hash}".encode())
+        atomic(marker, f"{install_id} {members_id} {current_archive}".encode())
 
 def require_target():
     if os.environ.get("ASMR_TARGET", "x86_64-linux") != "x86_64-linux":

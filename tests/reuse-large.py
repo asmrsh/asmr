@@ -25,7 +25,9 @@ with tempfile.TemporaryDirectory() as directory:
     index = root / "index"
     source = root / "provider"
     (source / "src").mkdir(parents=True)
-    consumer = root / "consumer"
+    (source / "include/huge").mkdir(parents=True)
+    (source / "include/huge/ops.inc").write_text(".macro huge_nop\n    nop\n.endm\n")
+    consumer = root / "consumer space"
     consumer.mkdir()
     (consumer / "asmr.toml").write_text('[package]\nname="consumer"\nversion="0.1.0"\n')
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root))
@@ -69,6 +71,24 @@ huge_payload:
     assert len(requests) == 1 and requests[0].endswith(".o.gz"), requests
     assert lock["files"][0]["gzip"]["size"] < lock["files"][0]["size"]
     assert any(p.stat().st_size >= 10 * 1024 * 1024 for p in (root / "assets").rglob("*.o"))
+
+    archive = consumer / ".asmr/lib/libasmr-reuse.a"
+    installed = archive.stat()
+    original_archive = archive.read_bytes()
+    Handler.requests.clear()
+    command("add", "huge::huge_nop")
+    assert archive.stat().st_ino == installed.st_ino and archive.stat().st_mtime_ns == installed.st_mtime_ns
+    assert archive.read_bytes() == original_archive
+    header = consumer / ".asmr/include/asmr-reuse/huge/huge_nop.inc"
+    assert header.is_file()
+    requests = [p for p in Handler.requests if p.startswith("/assets/")]
+    assert len(requests) == 1 and requests[0].endswith(".inc"), requests
+
+    archive.write_bytes(b"damaged archive")
+    Handler.requests.clear()
+    command("remove", "huge::huge_nop")
+    assert not header.exists() and archive.read_bytes() == original_archive
+    assert all(not p.startswith("/assets/") for p in Handler.requests), Handler.requests
 
     peer = root / "peer"
     (peer / "src").mkdir(parents=True)
@@ -114,6 +134,7 @@ huge_payload:
     key = lock_records["peer::peer_value0"]
     record_path = root / "cache/asmr/reuse/metadata" / key[:2] / key
     record_path.write_bytes(b"bad local metadata")
+    before_upgrade = archive.stat()
     Handler.requests.clear()
     assert "0 implementation bytes" in command("upgrade", "huge", "--prefer-locked")
     assert all(not p.startswith("/assets/") for p in Handler.requests), Handler.requests
@@ -122,9 +143,12 @@ huge_payload:
     }
     updated = json.loads(path.read_text())
     assert updated["versions"] == {"huge": "1.1.0", "peer": "1.0.0"}
+    assert archive.stat().st_ino == before_upgrade.st_ino
+    assert archive.stat().st_mtime_ns == before_upgrade.st_mtime_ns
     (updated_huge,) = [f for f in updated["files"] if f["name"] == "huge::huge_leaf"]
     assert updated_huge["sha256"] == lock["files"][0]["sha256"]
     server.shutdown()
     server.server_close()
 print(f"cold install fetched {lock['files'][0]['size']} object bytes; upgrade fetched 0")
 print(f"scoped metadata requests: {ordinary_count} → {cached_count} with --prefer-locked")
+print("Macro-only changes and byte-identical upgrades keep the linked archive; damage rebuilds from cache.")
