@@ -35,6 +35,10 @@ INC = STATE / "include/asmr-reuse"
 INCLUDE_ALIASES = INC / ".aliases"
 IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 HASH = re.compile(r"[0-9a-f]{64}")
+ARCHIVE_SYMBOL = re.compile(
+    rb"libasmr-reuse\.a\[([0-9a-f]{64})\.o\]: (.+) [A-Za-z?] [0-9a-fA-F]+ [0-9a-fA-F]*"
+)
+INSTALL_SCHEMA = "2"
 BUNDLE_LIMIT = 4 << 20
 METADATA_LIMIT = 1 << 20
 GROUP_BUNDLES = (
@@ -1220,6 +1224,25 @@ def project_include_aliases(aliases):
     return changed
 
 
+def verify_archive_symbols(archive, artifacts):
+    output = subprocess.check_output(
+        ["nm", "-P", "-A", "--extern-only", "--defined-only", "--target=elf64-x86-64", "--", archive.name],
+        cwd=archive.parent,
+    )
+    definitions = {}
+    for line in output.splitlines():
+        match = ARCHIVE_SYMBOL.fullmatch(line)
+        if match is None:
+            raise Error("cannot read a symbol record from the sparse archive")
+        key, name = match.groups()
+        key = key.decode()
+        previous = definitions.setdefault(name, key)
+        if previous != key:
+            symbol = name.decode(errors="backslashreplace")
+            raise Error(f"conflicting sparse symbol {symbol}: "
+                        f"{artifacts[previous]['name']} and {artifacts[key]['name']}")
+
+
 def install(lock, full):
     validate_sources(lock)
     aliases, externs, obsolete = include_aliases(lock, full)
@@ -1245,7 +1268,8 @@ def install(lock, full):
     STATE.mkdir(exist_ok=True)
     marker = STATE / "reuse-installed.json"
     current_archive = digest(LIB.read_bytes()) if LIB.is_file() else ""
-    expected = digest(encode(lock)) + " " + current_archive
+    install_id = f"{INSTALL_SCHEMA} {digest(encode(lock))}"
+    expected = f"{install_id} {current_archive}"
     if marker.exists() and marker.read_text() == expected and all(
         dest.exists() and dest.read_bytes() == source.read_bytes() for dest, source in includes.items()
     ) and (not archive_inputs or LIB.is_file()):
@@ -1263,6 +1287,7 @@ def install(lock, full):
                 inputs.append(obj)
             archive = temp / LIB.name
             subprocess.run(["ar", "rcsD", archive, *inputs], check=True)
+            verify_archive_symbols(archive, artifacts)
             LIB.parent.mkdir(exist_ok=True)
             archive.replace(LIB)
         else:
@@ -1275,7 +1300,7 @@ def install(lock, full):
         unproject_legacy(obsolete, aliases)
         project_include_aliases(aliases)
         archive_hash = digest(LIB.read_bytes()) if LIB.is_file() else ""
-        atomic(marker, (digest(encode(lock)) + " " + archive_hash).encode())
+        atomic(marker, f"{install_id} {archive_hash}".encode())
 
 def require_target():
     if os.environ.get("ASMR_TARGET", "x86_64-linux") != "x86_64-linux":

@@ -257,6 +257,11 @@ The two native rebuilds must match byte for byte before replacing the output bin
 
 ### Dependency trust
 
+During sparse installation ASMR checks the assembled archive's external
+definitions. If distinct object files define the same symbol, ASMR reports
+both artifacts and preserves the current archive and lockfile. Multiple
+exports backed by the same verified object share one archive member.
+
 For the public index, the package and version must match the GitHub release
 path for whole archives and sparse artifacts. Native index
 requests reject redirects. Sparse metadata and objects use the configured
