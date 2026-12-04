@@ -408,6 +408,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     shared_callee = assemble_fixture("shared_callee", module_source.replace(
         "code_original:\n", ".globl second_entry\nsecond_entry:\ncode_original:\n"))
     renamed = assemble_fixture("renamed", ".text\n.globl renamed\nrenamed:\n" + body)
+    extra_functions = "".join(
+        f'.section .text.unknown_{i},"ax"\n.globl unknown_{i}\nunknown_{i}:\n    movl ${4791+i}, %eax\n    ret\n'
+        for i in range(32)
+    )
+    filter_batch = assemble_fixture("filter_batch", ".text\n.globl known\nknown:\n" + body + extra_functions)
+    filter_misses = assemble_fixture("filter_misses", extra_functions)
     table_fixture = ('.section .rodata.renamed,"a"\n.p2align 3\nlocal_table: .quad 7, 11\n'
                      '.text\n.globl local_lookup\nlocal_lookup:\n'
                      '    leaq local_table+8(%rip), %rax\n    movq (%rax), %rax\n    ret\n')
@@ -556,6 +562,26 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 "next_page": None,
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            presence_path = "/reuse/v1/code/presence-v1.bin"
+            known_path = Handler.requests[0]
+            expected_batch = {"checked": 33, "matches": [{
+                "symbols": ["known"],
+                "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                "next_page": None,
+            }]}
+            assert match("--functions", filter_batch) == expected_batch
+            assert Handler.requests == [presence_path, known_path], Handler.requests
+            assert match("--functions", filter_misses) == {"checked": 32, "matches": []}
+            assert Handler.requests == [presence_path], Handler.requests
+
+            # A bad checksum must fall back to the exact result pages, even
+            # when the damaged bitmap would have hidden a valid match.
+            Handler.compressed[presence_path] = gzip.compress(bytes(288))
+            assert match("--functions", filter_batch) == expected_batch
+            assert Handler.requests[0] == presence_path and len(Handler.requests) == 34
+            assert known_path in Handler.requests
+            del Handler.compressed[presence_path]
+
             for name, key, value in zip(section_names, section_hashes, (401, 402), strict=True):
                 leaf = assemble_fixture(f"{name}-leaf", f".text\n.globl leaf\nleaf:\n    movl ${value}, %eax\n    ret\n")
                 assert match("--code", leaf)["results"] == [

@@ -168,8 +168,11 @@ ASMR skips functions with
 relocations by default and queries each distinct eligible code hash once.
 Results list the symbols for each match and omit ambiguous names.
 Repeat `--functions` or `--macros` to search multiple files in one command.
-The batch queries each distinct fingerprint once and groups matching symbols
-by input path. A batch accepts up to 64 files, 256 distinct fingerprints and
+The batch deduplicates fingerprints and groups matching symbols by input path.
+For eight or more fingerprints, ASMR tries one small registry filter to skip
+definite misses. Possible matches still read their exact result pages.
+When the filter is unavailable, the batch uses the result pages directly.
+A batch accepts up to 64 files, 256 distinct fingerprints and
 4096 eligible definitions. When passing `--support`, use one primary object.
 For header-only libraries, run `asmr reuse match --headers PROJECT --extern-relocs`.
 The command assembles the project's `include/` headers in a temporary

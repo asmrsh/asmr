@@ -46,6 +46,7 @@ BUNDLE_LIMIT = 4 << 20
 EXACT_BUNDLE_LIMIT = 12
 METADATA_LIMIT = 1 << 20
 PIN_PREFETCH_WORKERS = 7
+MATCH_FILTER_LIMIT = 8 << 10
 GROUP_BUNDLES = (
     ("header_bundle", "header_bundles", "inc"),
     ("object_bundle", "object_bundles", "o"),
@@ -1041,6 +1042,26 @@ class Index:
         directory = f"{SCHEMA}/{index_name}"
         kind = "function" if index_name == "code" else "macro" if index_name.startswith("macro") else None
         dependent = index_name.startswith("macro-deps")
+        candidates = tuple(dict.fromkeys(shas))
+        filtered = False
+        if len(candidates) >= 8:
+            try:
+                payload = self.fetch(f"{directory}/presence-v1.bin", MATCH_FILTER_LIMIT + 32)
+            except (Error, OSError):
+                pass  # Older registries and unavailable filters use direct lookup.
+            else:
+                checksum, bits = payload[:32], payload[32:]
+                size = len(bits)
+                if (256 <= size <= MATCH_FILTER_LIMIT and not size & (size - 1)
+                        and hashlib.sha256(bits).digest() == checksum):
+                    mask = size * 8 - 1
+
+                    def possibly_present(sha):
+                        positions = (int(sha[offset:offset + 4], 16) & mask for offset in range(0, 16, 4))
+                        return all(bits[bit >> 3] & (1 << (bit & 7)) for bit in positions)
+
+                    candidates = tuple(sha for sha in candidates if possibly_present(sha))
+                    filtered = True
 
         def lookup(sha):
             path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
@@ -1058,12 +1079,12 @@ class Index:
                 results.append(entry)
             return {"results": results, "next_page": following}
 
-        if len(shas) > 1:
+        if len(candidates) > 1:
             with ThreadPoolExecutor(max_workers=8) as pool:
-                results = dict(zip(shas, pool.map(lookup, shas), strict=True))
+                results = dict(zip(candidates, pool.map(lookup, candidates), strict=True))
         else:
-            results = {sha: lookup(sha) for sha in shas}
-        if results and all(result is None for result in results.values()):
+            results = {sha: lookup(sha) for sha in candidates}
+        if not filtered and results and all(result is None for result in results.values()):
             try:
                 schema = json.loads(self.fetch(f"{directory}/index.json", 256))
             except Missing as error:
@@ -1074,8 +1095,7 @@ class Index:
                 raise Error(f"this registry does not provide {feature} matching") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported artifact match index schema")
-        return {sha: {"results": [], "next_page": None} if found is None else found
-                for sha, found in results.items()}
+        return {sha: results.get(sha) or {"results": [], "next_page": None} for sha in shas}
 
     def match_artifact(self, sha, page, index_name="artifacts", *, contracts=False):
         return self.match_artifacts((sha,), page, index_name, contracts=contracts)[sha]
