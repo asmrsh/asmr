@@ -130,8 +130,11 @@ Packages can publish groups of GAS macros or constants that are commonly used
 together. Under `[reuse]`, set `bundle_headers = [["macro_a", "macro_b"]]`
 before publishing a new release. Each export still has its own artifact. ASMR
 uses the gzip bundle only when every member is requested and the bundle is
-smaller than the remaining individual downloads. Clients without header bundle
-support fetch the individual files from the same lock.
+smaller than the remaining individual downloads. Use
+`bundle_objects = [["read_config", "write_config"]]` to offer the same
+optimization for related function or data exports, including their local
+support objects. Clients without grouped bundle support fetch the individual
+files from the same lock.
 
 `asmr sync` restores both dependency sets. Use `--prefer-locked` with
 `asmr reuse add`, `plan` or `remove` to reuse unchanged export pins. ASMR verifies

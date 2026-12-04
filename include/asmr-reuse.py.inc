@@ -36,6 +36,10 @@ IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 HASH = re.compile(r"[0-9a-f]{64}")
 BUNDLE_LIMIT = 4 << 20
 METADATA_LIMIT = 1 << 20
+GROUP_BUNDLES = (
+    ("header_bundle", "header_bundles", "inc"),
+    ("object_bundle", "object_bundles", "o"),
+)
 
 class Error(Exception):
     pass
@@ -495,7 +499,7 @@ class Resolver:
 
     def visit(self, pending):
         versions, files, seen = {}, {}, {}
-        bundle_indices, header_indices = {}, {}
+        bundle_indices, grouped = {}, {}
         alternatives, undo = [], []
         problem = None
 
@@ -556,12 +560,14 @@ class Resolver:
                 if bundle_indices.get(key, bundle_pointer) != bundle_pointer:
                     raise Error(f"conflicting bundle indexes for {package}@{selected}")
                 remember(bundle_indices, key, bundle_pointer)
-            if "header_bundle" in meta:
-                pointer_to_bundle = meta["header_bundle"]
+            for field, _, kind in GROUP_BUNDLES:
+                if field not in meta:
+                    continue
+                pointer_to_bundle = meta[field]
                 if not isinstance(pointer_to_bundle, str) or not HASH.fullmatch(pointer_to_bundle):
-                    raise Error(f"invalid header bundle hash for {entry}@{selected}")
-                key = (package, selected, pointer_to_bundle)
-                remember(header_indices, key, header_indices.get(key, 0) + 1)
+                    raise Error(f"invalid {field} hash for {entry}@{selected}")
+                key = (kind, package, selected, pointer_to_bundle)
+                remember(grouped, key, grouped.get(key, 0) + 1)
             try:
                 for file in meta["files"]:
                     key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
@@ -576,11 +582,11 @@ class Resolver:
             remember(seen, entry, pointer)
             required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
             pending = prepend(required, pending)
-        return versions, files, bundle_indices, header_indices, seen
+        return versions, files, bundle_indices, grouped, seen
 
     def plan(self, roots):
         pending = prepend([(*parse_spec(s), "project") for s in roots])
-        versions, files, bundle_indices, header_indices, records = self.visit(pending)
+        versions, files, bundle_indices, grouped, records = self.visit(pending)
         lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
                 "versions": versions, "records": dict(sorted(records.items())),
                 "files": [files[k] for k in sorted(files)]}
@@ -589,11 +595,10 @@ class Resolver:
             kind = file["kind"]
             package = file["name"].split("::" if kind == "o" else "/", 1)[0]
             groups.setdefault((kind, package), set()).add(file["sha256"])
-        indices = {
-            "bundles": ("o", [(package, selected, pointer)
-                              for (package, selected), pointer in bundle_indices.items()]),
-            "header_bundles": ("inc", [key for key, count in header_indices.items() if count > 1]),
-        }
+        indices = {"bundles": ("o", [(package, selected, pointer)
+                                     for (package, selected), pointer in bundle_indices.items()])}
+        for _, field, kind in GROUP_BUNDLES:
+            indices[field] = kind, [key[1:] for key, count in grouped.items() if key[0] == kind and count > 1]
         for field, (kind, candidates) in indices.items():
             bundles = []
             for package, selected, pointer in sorted(candidates):
@@ -784,21 +789,25 @@ def validate_sources(lock):
         for artifact, extension in variants:
             validate_transfer(base, package, selected, artifact, f"reuse-{file['sha256']}.{kind}{extension}")
         sizes[kind, package, file["sha256"]] = file["size"]
-    for field, kind in (("bundles", "o"), ("header_bundles", "inc")):
-        packages, used = set(), set()
+    fields = [("bundles", "o")] + [(field, kind) for _, field, kind in GROUP_BUNDLES]
+    for field, kind in fields:
+        packages, used, transfers = set(), set(), set()
         for bundle in lock.get(field, []):
             package = identity(bundle["package"])
             selected = identity(lock["versions"][package])
             members = bundle_members(bundle)
             keys = {(kind, package, key) for key in members}
-            if (not keys <= sizes.keys() or not keys.isdisjoint(used)
-                    or (kind == "o" and package in packages)):
+            transfer_key = package, bundle["sha256"]
+            if (not keys <= sizes.keys() or transfer_key in transfers
+                    or (field == "header_bundles" and not keys.isdisjoint(used))
+                    or (field == "bundles" and package in packages)):
                 raise Error(f"invalid bundle membership for {package}@{selected}")
             validate_transfer(base, package, selected, bundle, f"reuse-{bundle['sha256']}.pack.gz")
             if bundle["size"] > BUNDLE_LIMIT or sum(sizes[key] for key in keys) > BUNDLE_LIMIT:
                 raise Error(f"bundle exceeds the size limit for {package}@{selected}")
             used.update(keys)
             packages.add(package)
+            transfers.add(transfer_key)
 
 def transfer(file):
     return file.get("gzip", file)
@@ -807,9 +816,16 @@ def choose_transfers(lock, artifacts):
     missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
     individual = set(missing)
     bundles = []
-    for bundle in (*lock.get("bundles", []), *lock.get("header_bundles", [])):
+    candidates = list(lock.get("bundles", []))
+    for _, field, _ in GROUP_BUNDLES:
+        candidates.extend(lock.get(field, []))
+
+    def saved(bundle, covered):
+        return sum(transfer(artifacts[key])["size"] for key in covered) - bundle["size"]
+
+    for bundle in sorted(candidates, key=lambda b: -saved(b, missing.intersection(b["members"]))):
         covered = individual.intersection(bundle["members"])
-        if bundle["size"] < sum(transfer(artifacts[key])["size"] for key in covered):
+        if saved(bundle, covered) > 0:
             bundles.append(bundle)
             individual.difference_update(covered)
     return missing, individual, bundles

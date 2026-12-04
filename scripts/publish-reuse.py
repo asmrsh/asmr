@@ -193,13 +193,9 @@ class Package:
                                   "sha256": reuse.digest(payload)}
         return record
 
-def write_export(out, pkg, symbol, files, required, bundle_index=None, constant=None, header_bundle=None):
+def write_export(out, pkg, symbol, files, required, constant, bundles):
     required = sorted(set(required))
-    record = {"files": files, "requires": required}
-    if bundle_index is not None:
-        record["bundle_index"] = bundle_index
-    if header_bundle is not None:
-        record["header_bundle"] = header_bundle
+    record = {"files": files, "requires": required, **bundles}
     if constant is not None:
         record.update(kind="constant", value=str(constant))
     elif symbol in pkg.macros:
@@ -274,23 +270,26 @@ def write_bundle(out, pkg, exports, url):
     return store_bundle(out, pkg, asset, payload, metadata), symbols
 
 
-def write_header_bundles(out, pkg, exports, url):
-    groups = pkg.settings.get("bundle_headers", [])
+def write_group_bundles(out, pkg, exports, url, setting, kind):
+    groups = pkg.settings.get(setting, [])
     if not isinstance(groups, list):
-        raise reuse.Error(f"{pkg.name}: bundle_headers must list groups of exported headers")
+        raise reuse.Error(f"{pkg.name}: {setting} must list groups of exports")
     if not groups:
         return {}
-    headers = {symbol: files[0] for symbol, files, _ in exports if len(files) == 1 and files[0]["kind"] == "inc"}
+    eligible = {symbol: files for symbol, files, _ in exports
+                if files and all(file["kind"] == kind for file in files)}
     used, pointers = set(), {}
     for group in groups:
         if (not isinstance(group, list) or len(group) < 2
-                or any(not isinstance(name, str) or name not in headers for name in group)
+                or any(not isinstance(name, str) or name not in eligible for name in group)
                 or len(set(group)) != len(group) or not used.isdisjoint(group)):
-            raise reuse.Error(f"{pkg.name}: bundle_headers requires disjoint groups of at least two exported headers")
+            raise reuse.Error(f"{pkg.name}: {setting} requires disjoint groups of at least two {kind} exports")
         used.update(group)
-        files = {headers[name]["sha256"]: headers[name] for name in group}
-        if len(files) != len(group) or sum(f["size"] for f in files.values()) > reuse.BUNDLE_LIMIT:
-            raise reuse.Error(f"{pkg.name}: duplicate or oversized artifacts in bundle_headers")
+        files = {file["sha256"]: file for name in group for file in eligible[name]}
+        if len(files) < 2:
+            continue
+        if sum(f["size"] for f in files.values()) > reuse.BUNDLE_LIMIT:
+            raise reuse.Error(f"{pkg.name}: oversized artifacts in {setting}")
         asset, payload, metadata = bundle_payload(out, pkg, files, url)
         if (len(metadata) <= reuse.METADATA_LIMIT
                 and len(payload) < sum(reuse.transfer(f)["size"] for f in files.values())):
@@ -407,10 +406,15 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             records.append((alias, [], [(f"{pkg.name}::{target}", "")]))
         key, symbols = (write_bundle(out, pkg, records, url) if bundle or pkg.settings.get("bundle") else
                         (None, set()))
-        headers = write_header_bundles(out, pkg, records, url)
+        groups = {
+            "header_bundle": write_group_bundles(out, pkg, records, url, "bundle_headers", "inc"),
+            "object_bundle": write_group_bundles(out, pkg, records, url, "bundle_objects", "o"),
+        }
         for name, files, requires in records:
-            write_export(out, pkg, name, files, requires, key if name in symbols else None,
-                         constants.get(name), headers.get(name))
+            pointers = {field: groups[field][name] for field in groups if name in groups[field]}
+            if name in symbols:
+                pointers["bundle_index"] = key
+            write_export(out, pkg, name, files, requires, constants.get(name), pointers)
         print(f"{pkg.name}@{pkg.version}: {len(records)} exports")
 
 def main():

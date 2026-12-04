@@ -147,6 +147,41 @@ with tempfile.TemporaryDirectory() as temp:
                 path = Path(header_dir) / f"{name}.inc"
                 assert (two_groups / path).read_bytes() == (individual_headers / path).read_bytes()
 
+            features = root / "features"
+            (features / "src").mkdir(parents=True)
+            groups = [["features_a", "features_b"], ["features_x", "features_y"]]
+            names = [*groups[0], *groups[1], "features_unused"]
+            (features / "asmr.toml").write_text(
+                '[package]\nname = "features"\nversion = "1.0.0"\n'
+                + f'[reuse]\nsplit_local_sections = true\nbundle_objects = {json.dumps(groups)}\n'
+            )
+            (features / "src/features.s").write_text(
+                '.section .text.shared,"ax",@progbits\nshared_value:\n    movl $7, %eax\n    ret\n'
+                + "".join(f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n'
+                          f'    call shared_value\n    addl ${i}, %eax\n    ret\n'
+                          for i, name in enumerate(names))
+            )
+            subprocess.run([sys.executable, publisher, "--compress", "--out", root,
+                            "--url", base + "/assets/{package}/{version}/{asset}", features], check=True)
+            partial_objects = new_project("partial-objects")
+            urls = call(partial_objects, "add", *[f"features::{name}" for name in groups[0]])
+            assert len(urls) == 1 and urls[0].endswith(".pack.gz"), urls
+            partial_lock = json.loads((partial_objects / "asmr.reuse.lock").read_bytes())
+            assert len(partial_lock["object_bundles"]) == 1 and len(partial_lock["files"]) == 3
+            assert {f["name"] for f in partial_lock["files"] if ".support." not in f["name"]} == {
+                f"features::{name}" for name in groups[0]
+            }
+            assert not call(partial_objects, "sync")
+
+            both_groups = new_project("both-object-groups")
+            call(both_groups, "add", *[f"features::{name}" for name in names[:-1]])
+            group_lock = json.loads((both_groups / "asmr.reuse.lock").read_bytes())
+            assert len(group_lock["object_bundles"]) == 2
+            first, second = group_lock["object_bundles"]
+            assert len(set(first["members"]) & set(second["members"])) == 1
+            assert len(group_lock["files"]) == 5
+            assert not any(f["name"] == "features::features_unused" for f in group_lock["files"])
+
             bad_member = new_project("bad-member")
             unpacked = bytearray(gzip.decompress(artifact.read_bytes()))
             unpacked[0] ^= 1
