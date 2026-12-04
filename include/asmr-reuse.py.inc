@@ -762,6 +762,8 @@ def main():
     scan.add_argument("--staged", action="store_true", required=True)
     scan.add_argument("--apply", action="store_true")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
+    scan.add_argument("--unit", action="append", default=[],
+                      help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
     if opts.mode == "find":
@@ -784,6 +786,8 @@ def main():
             flags = ["--verify"]
             if opts.stack:
                 flags.append("--stack")
+            for path in opts.unit:
+                flags.extend(("--unit", path))
             for path in opts.includes:
                 flags.extend(("-I", path))
             raise SystemExit(subprocess.call([tool, "apply" if opts.apply else "scan", *flags, "--", *files]))

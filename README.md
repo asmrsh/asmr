@@ -154,7 +154,9 @@ that export. Use the existing package-level `asmr add` when you want the whole p
 
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
 on PATH. Add `--stack` to group register saves and restores if using ASFF
-0.6.2 or later. Add `--apply` to write verified substitutions to the working tree. Review
+0.6.2 or later. For a single staged header, use `--unit src/main.s` with a
+`gas-macro` build that supports verifying headers through each direct caller.
+Add `--apply` to write verified substitutions to the working tree. Review
 and stage the resulting changes before committing.
 
 ### Bootstrap trust
