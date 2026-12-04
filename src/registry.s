@@ -239,8 +239,7 @@ asmr_release_source_allowed:
     jne   .Lsource_denied
     cmpb  $':', 4(%r14)
     je    .Lsource_allowed
-    cmpw  $0x3a73, 4(%r14)    # s:
-    je    .Lsource_allowed
+    gas_je_any w, 4(%r14), .Lsource_allowed, $0x3a73  # s:
 .Lsource_denied:
     print_error str_source_err
     xorl  %eax, %eax

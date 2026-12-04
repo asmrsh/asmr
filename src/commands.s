@@ -359,18 +359,16 @@ asmr_cmd_init:
     copy_cstr cmd_path_buf, %r12
     append_str str_wf_ci_p
 
-    movq  %r13, %rdi
-    test_str val_lib
-    jnz   .Linit_wf_lib
+    branch_str_any %r13, .Linit_wf_lib, val_lib
     leaq  str_wf_ci_bin(%rip), %rsi
     jmp   .Linit_wf_write
 .Linit_wf_lib:
     leaq  str_wf_ci_lib(%rip), %rsi
 .Linit_wf_write:
-    pushq %rsi
+    gas_push rsi
     movq  %rsi, %rdi
     call  mem_strlen
-    popq  %rsi
+    gas_pop rsi
     movq  %rax, %rdx
     leaq  cmd_path_buf(%rip), %rdi
     call  std_write_file
@@ -610,7 +608,7 @@ asmr_cmd_add:
     movq  %r12, %rdi
     call  mem_strlen
     movq  %rax, %rcx                 # pkg_len
-    pushq %rcx
+    gas_push rcx
 
 .Ladd_line:
     cmpb  $0, (%r13)
@@ -628,10 +626,10 @@ asmr_cmd_add:
     # Check if line starts with `<pkg>` followed by ' ' or '='
     movq  %r13, %rdi
     movq  %r12, %rdx
-    pushq %rsi
+    gas_push rsi
     movq  %rdx, %rsi
     call  mem_starts_with
-    popq  %rsi
+    gas_pop rsi
     testl %eax, %eax
     jz    .Ladd_copy_line
     movq  (%rsp), %rcx
@@ -642,10 +640,10 @@ asmr_cmd_add:
     jne   .Ladd_copy_line
 .Ladd_replace_line:
     movq  %r14, %rdi
-    pushq %rsi
+    gas_push rsi
     leaq  cmd_msg_buf(%rip), %rsi
     call  mem_strcpy
-    popq  %rsi
+    gas_pop rsi
     movq  %rax, %r14
     movq  $1, %rbx
     movq  %rsi, %r13
@@ -661,7 +659,7 @@ asmr_cmd_add:
     jmp   .Ladd_copy_line
 
 .Ladd_lines_done:
-    popq  %rcx
+    gas_pop rcx
     testq %rbx, %rbx
     jnz   .Ladd_write_out
     movq  %r14, %rdi
@@ -820,7 +818,7 @@ asmr_cmd_build:
     pushq %rax
     leaq  str_reuse_ready(%rip), %rdi
     call  cmd_file_mtime
-    popq  %rcx
+    gas_pop rcx
     testq %rax, %rax
     jz    .Lbld_reuse_error
     jmp   .Lbld_reuse_ready
@@ -926,16 +924,16 @@ asmr_cmd_build:
     shlq  $8, %rax
     leaq  cmd_obj_paths(%rip), %rdi
     addq  %rax, %rdi
-    pushq %rdi
+    gas_push rdi
     leaq  asmr_target_obj_dir(%rip), %rsi
     call  mem_strcpy
     append_str str_slash2
     append_cstr %r15
     append_str str_ext_o
-    popq  %rcx             # obj_path
+    gas_pop rcx  # obj_path
 
     # Incremental check: rebuild iff obj_mtime == 0 OR max(src_mtime, max_inc_mtime) > obj_mtime
-    pushq %rcx
+    gas_push rcx
     movq  %rcx, %rdi
     call  cmd_file_mtime
     pushq %rax             # obj_mtime
@@ -944,8 +942,8 @@ asmr_cmd_build:
     movq  cmd_max_inc_mt(%rip), %rdx
     cmpq  %rdx, %rax
     cmovb %rdx, %rax       # max(src_mtime, max_inc_mtime)
-    popq  %rdx             # obj_mtime
-    popq  %rcx             # obj_path
+    gas_pop rdx  # obj_mtime
+    gas_pop rcx  # obj_path
 
     testq %rdx, %rdx
     jz    .Lbld_do_as
@@ -1083,18 +1081,18 @@ asmr_cmd_build:
     # Append any .a / .o files from .asmr/lib/ (native Linux only)
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Lbld_ld_go
-    pushq %rcx
+    gas_push rcx
     open_path str_asmr_lib, $(STD_O_RDONLY | STD_O_DIRECTORY)
-    popq  %rcx
+    gas_pop rcx
     testq %rax, %rax
     jl    .Lbld_ld_go
     movq  %rax, %r12       # lib dir fd
     argv_append %r14, %rcx, arg_begin_group
     xorq  %r15, %r15       # lib slot count
 .Lbld_lib_rd:
-    pushq %rcx
+    gas_push rcx
     read_dirents %r12, cmd_dent_buf
-    popq  %rcx
+    gas_pop rcx
     testq %rax, %rax
     jle   .Lbld_lib_cl
     movq  %rax, %r8
@@ -1124,12 +1122,12 @@ asmr_cmd_build:
     shlq  $8, %rax
     leaq  cmd_lib_paths(%rip), %rdi
     addq  %rax, %rdi
-    pushq %rdi
+    gas_push rdi
     leaq  str_asmr_lib(%rip), %rsi
     call  mem_strcpy
     append_str str_slash2
     append_cstr 8(%rsp)
-    popq  %rdx             # full lib path
+    gas_pop rdx  # full lib path
     gas_pop rdi, r8, rcx
     movq  %rdx, (%r14,%rcx,8)
     incq  %rcx
@@ -1139,9 +1137,9 @@ asmr_cmd_build:
     gas_pop rdi, r8, rcx
     jmp   .Lbld_lib_ent
 .Lbld_lib_cl:
-    pushq %rcx
+    gas_push rcx
     close_fd %r12
-    popq  %rcx
+    gas_pop rcx
 
     argv_append %r14, %rcx, arg_end_group
 .Lbld_ld_go:
@@ -1338,15 +1336,8 @@ asmr_cmd_run:
     jge   2f
     movq  (%r9,%rbx,8), %rax
     gas_push rcx, r8, r9, rax
-    movq  %rax, %rdi
-    test_str flag_target
-    jnz   .Lrun_skip_opt
-    movq  (%rsp), %rdi
-    test_str flag_release
-    jnz   .Lrun_skip_one
-    movq  (%rsp), %rdi
-    test_str flag_no_check
-    jnz   .Lrun_skip_one
+    branch_str_any %rax, .Lrun_skip_opt, flag_target
+    branch_str_any (%rsp), .Lrun_skip_one, flag_release, flag_no_check
     gas_pop rax, r9, r8, rcx
     movq  %rax, (%r12,%rcx,8)
     incq  %rcx
@@ -1384,7 +1375,7 @@ asmr_cmd_run:
 # Shared helper: fetch & extract kind="bin" registry tool (rdi=tool_name)
 # Populates cmd_path_buf with <asmr_pkg_extdir>/<tool_name>. Returns 0 on success, 1 on error.
 cmd_fetch_bin_tool:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
 
     movq  %r12, %rdi
@@ -1408,7 +1399,7 @@ cmd_fetch_bin_tool:
     jz    .Lcfbt_bin_miss
 
     xorq  %rax, %rax
-    popq  %r12
+    gas_pop r12
     ret
 .Lcfbt_nf:
     print_error str_err_pkg_nf
@@ -1420,7 +1411,7 @@ cmd_fetch_bin_tool:
     print_error str_err_bin_miss
 .Lcfbt_fail:
     movq  $1, %rax
-    popq  %r12
+    gas_pop r12
     ret
 
 .globl asmr_cmd_x

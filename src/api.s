@@ -338,7 +338,7 @@ api_analyze_save_args:
     testl %eax, %eax
     jz    .Lasa_apply
     gas_je_any b, %al, .Lasa_apply, $'#', $'\n', $'\r'
-    gas_je_any b, %al, .Lasa_advance, $' ', $'\t'
+    gas_je_space_tab b, %al, .Lasa_advance
     cmpb  $',', %al
     je    .Lasa_empty
 
