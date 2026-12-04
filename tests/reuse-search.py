@@ -120,6 +120,25 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             dest = schema / "symbols/01" / f"{name}.json"
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(json.dumps({"typed": {"1.0.0": pointer}}))
+    raw = b".equ TEST_CONSTANT, 1\n"
+    artifact = root / "local-export.inc"
+    artifact.write_bytes(raw)
+    artifact_hash = hashlib.sha256(raw).hexdigest()
+    support_hash = hashlib.sha256(b"support").hexdigest()
+    payload = json.dumps({
+        "kind": "constant", "requires": [],
+        "files": [{"sha256": artifact_hash, "kind": "inc"},
+                  {"sha256": support_hash, "kind": "inc"}],
+    }).encode()
+    meta_hash = hashlib.sha256(payload).hexdigest()
+    meta = schema / "packages/byhash/1.0.0" / f"{meta_hash}.json"
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_bytes(payload)
+    for i in range(35):
+        symbol_name = f"artifact_fixture_{i:02}"
+        dest = schema / "symbols/77" / (symbol_name + ".json")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps({"byhash": {"1.0.0": meta_hash}}))
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -127,6 +146,27 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         worker.start()
         try:
             env = os.environ | {"ASMR_INDEX": f"http://127.0.0.1:{server.server_port}"}
+            def match(*args):
+                Handler.requests.clear()
+                answer = subprocess.check_output([asmr, "reuse", "match", *args], cwd=root, env=env)
+                return json.loads(answer)
+
+            def shard(sha, page=1):
+                return f"/reuse/v1/artifacts/{sha[:2]}/{sha}/{page}.json"
+
+            first = match(artifact_hash)
+            assert len(first["results"]) == 32 and first["next_page"] == 2
+            assert first["results"][0] == {
+                "export": "byhash::artifact_fixture_00", "version": "1.0.0", "kind": "constant",
+            }
+            assert Handler.requests == [shard(artifact_hash)]
+            second = match("--file", artifact, "--page", "2")
+            assert len(second["results"]) == 3 and second["next_page"] is None
+            assert Handler.requests == [shard(artifact_hash, 2)]
+            assert match(support_hash) == {"results": [], "next_page": None}
+            assert Handler.requests == [shard(support_hash), "/reuse/v1/artifacts/index.json"]
+
+            Handler.requests.clear()
             hits = subprocess.check_output([asmr, "reuse", "search", "REA"], cwd=root, env=env)
             first = json.loads(hits)
             assert len(first["results"]) == 32 and first["next_page"] == 2

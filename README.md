@@ -122,6 +122,13 @@ asmr sync
 asmr build
 ```
 
+Use `asmr reuse match SHA256` or `asmr reuse match --file path/to/artifact`
+to find the exports of an identical published sparse artifact. The command reads
+one page of up to 32 matches. It uses the SHA-256 of the decoded artifact, so
+pass the ELF object or include file itself, before gzip compression. Use
+`--page` for additional matches and `asmr reuse api --brief` to inspect their
+calling contracts.
+
 Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, assemble
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.
 Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested

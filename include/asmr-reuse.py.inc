@@ -413,6 +413,24 @@ class Index:
                 raise Error("unsupported API search kind index schema")
             return {"results": [], "next_page": None}
 
+    def match_artifact(self, sha, page):
+        if not HASH.fullmatch(sha):
+            raise Error("expected a lowercase SHA-256 artifact digest")
+        if page < 1:
+            raise Error("artifact match page must be positive")
+        directory = f"{SCHEMA}/artifacts"
+        path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
+        try:
+            return json.loads(get(urljoin(self.base, path), 32 << 10))
+        except Missing:
+            try:
+                schema = json.loads(get(urljoin(self.base, f"{directory}/index.json"), 256))
+            except Missing as error:
+                raise Error("this registry does not provide artifact matching") from error
+            if schema != {"schema": 1}:
+                raise Error("unsupported artifact match index schema")
+            return {"results": [], "next_page": None}
+
     def api(self, spec, lock=None):
         entry, rule = parse_spec(spec)
         package, symbol = entry.split("::")
@@ -1120,6 +1138,11 @@ def main():
                         help="return only one type of API")
     search.add_argument("--page", type=int, default=1)
     search.add_argument("--brief", action="store_true", help="print the result page as compact JSON")
+    match = commands.add_parser("match", help="find exports by the SHA-256 of their published artifact")
+    source = match.add_mutually_exclusive_group(required=True)
+    source.add_argument("sha256", nargs="?")
+    source.add_argument("--file", type=Path, help="hash a local sparse artifact")
+    match.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
         action.add_argument("exports", nargs="+")
@@ -1147,6 +1170,15 @@ def main():
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
+    if opts.mode == "match":
+        sha = opts.sha256
+        if opts.file is not None:
+            if not opts.file.is_file():
+                raise Error(f"expected a regular file: {opts.file}")
+            with opts.file.open("rb") as stream:
+                sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page)))
+        return
     if opts.mode == "find":
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")

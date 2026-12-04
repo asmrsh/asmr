@@ -108,6 +108,9 @@ with tempfile.TemporaryDirectory() as work:
     assert found["results"] == [{"export": "widget::widget_macro", "version": "1.0.0"}]
     assert cli(fresh, "reuse", "find", "widget_macro").strip() == "widget::widget_macro  1.0.0"
     assert cli(fresh, "reuse", "find", "gone_macro") == ""
+    assert json.loads(cli(fresh, "reuse", "match", sha(b"# Sparse release 1.1.0\n")))["results"] == []
+    matches = json.loads(cli(fresh, "reuse", "match", sha(b"# Sparse release 1.0.0\n")))
+    assert matches["results"] == [{"export": "widget::widget_macro", "version": "1.0.0", "kind": "inc"}]
     assert not (public / "go/ne/gone").read_text()
     cli(fresh, "reuse", "api", "widget::widget_macro@=1.1.0", error="no published API")
     cli(fresh, "reuse", "add", "widget::widget_macro@=1.1.0", error="no independently published")
