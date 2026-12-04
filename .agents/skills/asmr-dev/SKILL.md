@@ -65,6 +65,8 @@ and download size, then `asmr reuse add` to install the chosen export. Use norma
 GAS calls and include macros or constants from
 `asmr-reuse/<package>/<symbol>.inc`. Commit `asmr.reuse.lock` and restore it with
 `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
+When available, use `asmr reuse plan --compare pkg_a::symbol pkg_b::symbol`
+to preview each candidate's full download cost and API changes independently.
 With a compatible `gas-macro` build, add `--locked` to discover templates from
 installed sparse dependencies without querying the registry. Current source
 also matches a single GAS `.irp` over a final `:vararg` parameter.

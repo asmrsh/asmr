@@ -302,6 +302,11 @@ Add `--contracts --brief` to see available register contracts, macro
 signatures and constant values in the same page. Add `--costs` to see
 own artifact bytes and direct dependency counts when the page supplies them.
 Use `reuse plan --brief` for the full closure with bundling and cache hits.
+To compare candidates, run `asmr reuse plan --compare package_a::export package_b::export`.
+Each row previews adding one export to the current project. Rows include the
+expected implementation download bytes after cache hits and bundling, or a
+dependency conflict if resolution fails. They also report API changes that
+need review. Candidates share metadata lookups and results follow input order.
 Use `reuse api` when the
 registry omits a contract or you need the exact version and dependency details.
 Pass several terms to search them in parallel with the same filters, for

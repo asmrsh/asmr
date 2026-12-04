@@ -95,6 +95,27 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        initial_responses = responses.copy()
+        first = "table::rows@=1.0.0"
+        second = "table::other@=1.0.0"
+        export("table", "other", requires)
+        missing = "table::missing@=1.0.0"
+        comparison = json.loads(subprocess.check_output(
+            [asmr, "reuse", "plan", "--compare", first, missing, second, first],
+            cwd=root, env=env | {"XDG_CACHE_HOME": str(root / "comparison-cache")},
+        ))
+        assert [row["export"] for row in comparison] == [first, missing, second], comparison
+        assert "no independently published object" in comparison[1]["conflict"], comparison
+        assert comparison[0]["versions"] == comparison[2]["versions"]
+        assert len(comparison[0]["versions"]) == 13 and comparison[0]["download_bytes"] == 0
+        assert all(Handler.requests.count(path) == 1 for path in leaf_pins | leaf_records), Handler.requests
+        assert not any(path.startswith("/assets/") for path in Handler.requests)
+        assert not (root / "asmr.reuse.lock").exists()
+
+        Handler.requests.clear()
+        Handler.peak = Handler.peak_records = 0
+        responses.clear()
+        responses.update(initial_responses)
         raw = subprocess.check_output([asmr, "reuse", "plan", "--json", "table::rows@=1.0.0"],
                                       cwd=root, env=env)
         plan = json.loads(raw)
@@ -150,5 +171,10 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
             assert result.returncode and message in result.stderr, result
             assert "no independently published object" not in result.stderr, result
             assert (root / "asmr.reuse.lock").read_bytes() == raw
+            result = subprocess.run(
+                [asmr, "reuse", "plan", "--compare", "--prefer-locked", first, "table::broken@=1.0.0"],
+                cwd=root, env=env, text=True, capture_output=True,
+            )
+            assert result.returncode and message in result.stderr and not result.stdout, result
     finally:
         server.shutdown()

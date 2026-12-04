@@ -96,6 +96,13 @@ with tempfile.TemporaryDirectory() as temp:
             single = new_project("single")
             urls = call(single, "add", terms[0])
             assert len(urls) == 1 and urls[0].endswith(".o.gz"), urls
+            single_lock = (single / "asmr.reuse.lock").read_bytes()
+            compared = json.loads(run(single, "plan", "--compare", *terms[:2]))
+            assert all(not url.startswith("/assets/") for url in Handler.requests)
+            assert compared[0]["download_bytes"] == 0, compared
+            assert compared[1]["download_bytes"] > 0, compared
+            assert compared[1] == {"export": terms[1], **preview(single, terms[1])}, compared
+            assert (single / "asmr.reuse.lock").read_bytes() == single_lock
 
             cold = new_project("cold")
             assert not call(cold, "plan", *terms)

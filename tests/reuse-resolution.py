@@ -74,6 +74,11 @@ with tempfile.TemporaryDirectory() as temp:
     cli("add", "peer::stable")
     original = lock.read_bytes()
     cli("add", "sample::probe@=2.0.0", error="already selected")
+    conflicting = "sample::probe@=2.0.0"
+    cached = "sample::probe@=1.0.0"
+    compared = json.loads(cli("plan", "--compare", conflicting, cached))
+    assert compared[0]["export"] == conflicting and "already selected" in compared[0]["conflict"], compared
+    assert compared[1]["export"] == cached and compared[1]["download_bytes"] == 0, compared
     assert lock.read_bytes() == original and installed.read_text() == "# old\n"
     cli("remove", "client::check")
     original = lock.read_bytes()
@@ -132,6 +137,15 @@ with tempfile.TemporaryDirectory() as temp:
     assert json.loads(original)["versions"]["abi"] == "1.1.0"
     changed_contract = "in: rdi, rsi | clobber: rax | ret: rax, rdx"
     publish("abi", "invoke", "1.2.0", kind="function", declared_contract=changed_contract)
+    newer = "abi::invoke@=1.2.0"
+    current = "abi::invoke@=1.1.0"
+    compared = json.loads(cli("plan", "--compare", newer, current))
+    assert compared[0]["versions"]["abi"] == "1.2.0", compared
+    assert compared[0]["api_changes"] == [{
+        "export": "abi::invoke", "field": "declared_contract", "reason": "changed",
+        "register_changes": {"in": ["rdi", "rdi, rsi"], "ret": ["rax", "rax, rdx"]},
+    }], compared
+    assert compared[1] == {"export": current, **json.loads(cli("plan", "--brief", current))}, compared
     cli("upgrade", "abi", error="declared_contract changed")
     assert lock.read_bytes() == original
     report = subprocess.run([asmr, "reuse", "upgrade", "abi", "--dry-run", "--json"], cwd=project, env=env,

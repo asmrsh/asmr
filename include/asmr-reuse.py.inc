@@ -1784,7 +1784,7 @@ def describe(lock, *, brief=False):
     missing, individual, bundles = choose_transfers(lock, artifacts)
     size = sum(transfer(artifacts[key])["size"] for key in individual) + sum(b["size"] for b in bundles)
     if brief:
-        sys.stdout.buffer.write(encode({
+        return {
             "versions": lock["versions"],
             "objects": {
                 "cached": len(artifacts) - len(missing),
@@ -1794,8 +1794,7 @@ def describe(lock, *, brief=False):
             "downloads": len(individual) + len(bundles),
             "bundles": len(bundles),
             "download_bytes": size,
-        }))
-        return
+        }
     for file in lock["files"]:
         key = file["sha256"]
         status = "fetch" if key in individual else ("bundled" if key in missing else "cached")
@@ -2101,6 +2100,37 @@ def project_lock():
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
+
+def add_roots(roots, pinned, exports):
+    requested = {parse_spec(spec)[0]: spec for spec in exports}
+    roots.update(requested)
+    for spec in requested.values():
+        entry, rule = parse_spec(spec)
+        package = entry.split("::", 1)[0]
+        if package in pinned and not allows(pinned[package], rule):
+            del pinned[package]
+
+
+def compare_plans(index, old, full, approved, roots, exports):
+    results = []
+    for spec in dict.fromkeys(exports):
+        candidate_roots = roots.copy()
+        pinned = old["versions"].copy()
+        add_roots(candidate_roots, pinned, [spec])
+        pinned.update((package, record["version"]) for package, record in full.items())
+        try:
+            plan = Resolver(index, pinned, old, approved).plan(candidate_roots.values())
+        except Conflict as exc:
+            results.append({"export": spec, "conflict": str(exc)})
+            continue
+        check_unchanged_releases(old, plan)
+        result = {"export": spec, **describe(plan, brief=True)}
+        if changes := api_upgrade_changes(index, old, plan):
+            result["api_changes"] = [change.brief() for change in changes]
+        results.append(result)
+    return results
+
+
 def main(asmr_executable=None):
     parser = argparse.ArgumentParser(prog="asmr reuse", description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
@@ -2146,6 +2176,8 @@ def main(asmr_executable=None):
             output = action.add_mutually_exclusive_group()
             output.add_argument("--json", action="store_true", help="show the lock without downloading artifacts")
             output.add_argument("--brief", action="store_true", help="show versions, cache hits and download cost as compact JSON")
+            output.add_argument("--compare", action="store_true",
+                                help="compare each requested export independently against the current project")
         if command == "add":
             action.add_argument("--allow-api-change", action="store_true",
                                 help="accept reviewed API changes when replacing an existing pin")
@@ -2333,14 +2365,11 @@ def main(asmr_executable=None):
         roots = {parse_spec(s)[0]: s for s in old["roots"]}
         pinned = dict(old["versions"])
         index = Index(prefer_locked=getattr(opts, "prefer_locked", False))
+        if opts.mode == "plan" and opts.compare:
+            sys.stdout.buffer.write(encode(compare_plans(index, old, full, approved, roots, opts.exports)))
+            return
         if opts.mode in ("add", "plan"):
-            requested = {parse_spec(s)[0]: s for s in opts.exports}
-            roots.update(requested)
-            for spec in requested.values():
-                entry, rule = parse_spec(spec)
-                package = entry.split("::")[0]
-                if package in pinned and not allows(pinned[package], rule):
-                    del pinned[package]
+            add_roots(roots, pinned, opts.exports)
         if opts.mode == "remove":
             for spec in opts.exports:
                 roots.pop(parse_spec(spec)[0], None)
@@ -2411,8 +2440,10 @@ def main(asmr_executable=None):
                 print(f"{'Would add' if opts.dry_run else 'Adding'} {entry}@={opts.to}")
         if opts.mode == "plan" and opts.json:
             sys.stdout.buffer.write(encode(new))
+        elif opts.mode == "plan" and opts.brief:
+            sys.stdout.buffer.write(encode(describe(new, brief=True)))
         else:
-            describe(new, brief=opts.mode == "plan" and opts.brief)
+            describe(new)
         if opts.mode != "plan" and not getattr(opts, "dry_run", False):
             install(new, full)
             atomic(LOCK, encode(new))
