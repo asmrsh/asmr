@@ -2410,6 +2410,7 @@ def main(asmr_executable=None):
                       help="set the minimum size of discovered templates")
     scan.add_argument("--vary-registers", action="store_true", help="group templates with renamed registers")
     scan.add_argument("--vary-targets", action="store_true", help="group templates with renamed local branch targets")
+    scan.add_argument("--vary-immediates", action="store_true", help="group templates with varying literal immediates")
     scan.add_argument("--unmatched", action="store_true", help="skip discovery sequences covered by known macro matches")
     scan.add_argument("--cross-project", action="store_true", help="discover templates shared across ASMR projects")
     callers = scan.add_mutually_exclusive_group()
@@ -2434,6 +2435,7 @@ def main(asmr_executable=None):
         if opts.discover is not None and (opts.discover < 1 or opts.apply):
             parser.error("scan --discover requires a positive count and is read-only")
         if opts.discover is None and any((opts.min_instructions, opts.vary_registers, opts.vary_targets,
+                                          opts.vary_immediates,
                                           opts.unmatched, opts.cross_project)):
             parser.error("scan discovery filters require --discover N")
     if opts.mode == "upgrade" and opts.add_exports and (opts.to is None or opts.package is None):
@@ -2535,7 +2537,8 @@ def main(asmr_executable=None):
             switches = ("workspace", "source_only", "json", "diff", "net_positive", "locked", "installed_only",
                         "local", "comments", "api_check", "asff_check", "skip_failed", "suggest_imports",
                         "stack", "args", "clear", "strings", "tables", "globals",
-                        "cases", "callers", "vary_registers", "vary_targets", "unmatched", "cross_project")
+                        "cases", "callers", "vary_registers", "vary_targets", "vary_immediates",
+                        "unmatched", "cross_project")
             flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
             for name in ("encoding", "discover", "min_instructions"):
                 value = getattr(opts, name)

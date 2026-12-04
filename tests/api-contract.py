@@ -251,4 +251,9 @@ sample_close_macro:
         cwd=project, env=env, text=True,
     )
     assert output.splitlines() == ["scan", "--verify", "--workspace", "--suggest-imports", "--", "first"], output
+    output = subprocess.check_output(
+        [asmr, "reuse", "scan", "--staged", "--discover", "3", "--vary-immediates"],
+        cwd=project, env=env, text=True,
+    )
+    assert "--vary-immediates" in output.splitlines(), output
 print("Declared contracts and ordinary source inference verified.")

@@ -382,6 +382,8 @@ Use `--discover 10 --cross-project --unmatched` to find recurring instruction
 sequences across projects that the current macro matches do not cover. Add
 `--min-instructions 2 --vary-registers --vary-targets` when searching for short
 templates with renamed registers or local labels.
+Add `--vary-immediates` to group sequences that use different literal
+immediates while keeping repeated values linked within each candidate.
 Add `--diff` to include proposed source changes. Use `--staged --apply` in
 the project when applying a reviewed rewrite.
 With a compatible scanner, use
