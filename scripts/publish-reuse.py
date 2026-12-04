@@ -231,10 +231,15 @@ class Package:
                   "url": url.format(package=quote(self.name), version=self.version, asset=asset)}
         if compress:
             payload = gzip_bytes(data)
-            if len(payload) < len(data):
+            compressed = {"url": record["url"] + ".gz", "size": len(payload), "sha256": reuse.digest(payload)}
+            # A cold sparse header import also reads the descriptor. Keep the
+            # explicit variant only when it saves bytes without HTTP compression.
+            overhead = 0
+            if kind == "inc":
+                overhead = len(reuse.encode({**record, "gzip": compressed})) - len(reuse.encode(record))
+            if len(payload) + overhead < len(data):
                 file.with_name(asset + ".gz").write_bytes(payload)
-                record["gzip"] = {"url": record["url"] + ".gz", "size": len(payload),
-                                  "sha256": reuse.digest(payload)}
+                record["gzip"] = compressed
         return record
 
 def code_search_fields(out, pkg, symbol, files, requires):

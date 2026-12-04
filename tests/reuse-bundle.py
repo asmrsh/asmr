@@ -21,9 +21,20 @@ publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
 
 class Handler(SimpleHTTPRequestHandler):
     requests = []
+    compressed = {}
+    gzip_requests = []
 
     def do_GET(self):
         self.requests.append(self.path)
+        if self.path in self.compressed and self.headers.get("Accept-Encoding") == "gzip":
+            payload = self.compressed[self.path]
+            self.gzip_requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         super().do_GET()
 
     def log_message(self, *_):
@@ -216,15 +227,36 @@ with tempfile.TemporaryDirectory() as temp:
             )
             (headers / "include/headers/macros.inc").write_text("".join(
                 f".macro {name}\n    .byte 0x90\n.endm\n" for name in names
-            ))
+            ) + ".macro header_large\n" + "    .byte 0x90\n" * 128 + ".endm\n")
             subprocess.run([sys.executable, publisher, "--compress", "--out", root,
                             "--url", base + "/assets/{package}/{version}/{asset}", headers], check=True)
             terms_for_headers = [f"headers::{name}" for name in names]
             single_header = new_project("single-header")
             urls = call(single_header, "add", terms_for_headers[0])
-            assert len(urls) == 1 and urls[0].endswith((".inc", ".inc.gz")), urls
+            assert len(urls) == 1 and urls[0].endswith(".inc"), urls
             records = [path for path in Handler.requests if "/packages/headers/" in path]
             assert len(records) == 1, Handler.requests
+
+            url = urls[0]
+            original_header = (root / url.lstrip("/")).read_bytes()
+            Handler.compressed[url] = gzip.compress(original_header, mtime=0)
+            negotiated = new_project("negotiated-header")
+            assert call(negotiated, "add", terms_for_headers[0]) == [url]
+            assert Handler.gzip_requests == [url]
+            installed_header = f".asmr/include/asmr-reuse/headers/{names[0]}.inc"
+            assert (negotiated / installed_header).read_bytes() == original_header
+
+            rejected = new_project("untrusted-header")
+            Handler.compressed[url] = gzip.compress(b"x" * len(original_header), mtime=0)
+            run(rejected, "add", terms_for_headers[0], error="SHA-256 mismatch")
+            Handler.compressed[url] = gzip.compress(original_header + b"x", mtime=0)
+            run(rejected, "add", terms_for_headers[0], error="response exceeds")
+            assert not (rejected / "asmr.reuse.lock").exists()
+            assert not (rejected / installed_header).exists()
+            del Handler.compressed[url]
+
+            urls = call(new_project("large-header"), "add", "headers::header_large")
+            assert len(urls) == 1 and urls[0].endswith(".inc.gz"), urls
 
             incomplete_headers = new_project("incomplete-headers")
             partial_terms = terms_for_headers[-3:-1]

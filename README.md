@@ -211,6 +211,11 @@ Use normal GAS calls such as `call mem_strlen`. To use the downloaded macro, ass
 `.include "asmr-reuse/gas-macros/gas_nop5.inc"`, then `gas_nop5`.
 Commit `asmr.reuse.lock` alongside any existing `asmr.lock`. It records the requested
 exports, resolved package versions, and the hashes of the required objects.
+For new releases, `publish-reuse.py --compress` offers an explicit gzip
+variant of a header only if its savings cover the added registry metadata.
+For a header with no gzip variant, ASMR accepts HTTP gzip when the server
+offers it, then checks the size and digest of the decoded header. Download
+estimates for these headers use their uncompressed size.
 Packages can publish groups of GAS macros or constants that are commonly used
 together. Under `[reuse]`, set `bundle_headers = [["macro_a", "macro_b"]]`
 before publishing a new release. Each export still has its own artifact. ASMR

@@ -545,19 +545,20 @@ class RegistryRedirect(HTTPRedirectHandler):
 
 OPENER = build_opener(RegistryRedirect())
 
-def get(url, limit, *, metadata=False):
+def get(url, limit, *, metadata=False, allow_http_gzip=False):
     scheme = urlsplit(url).scheme
     if scheme not in ("https", "http", "file"):
         raise Error(f"unsupported URL {url}")
     if scheme == "file" and urlsplit(registry()).scheme != "file":
         raise Error("registry cannot reference a local file")
-    negotiate = metadata and scheme != "file"
+    negotiate = (metadata or allow_http_gzip) and scheme != "file"
+    response_kind = "metadata" if metadata else "implementation"
     request = Request(url, headers={"Accept-Encoding": "gzip"}) if negotiate else url
     try:
         with OPENER.open(request, timeout=25) as response:
             encoding = response.headers.get("Content-Encoding", "identity").strip().lower() if negotiate else "identity"
             if encoding == "gzip":
-                # Bound the wire body too, allowing gzip overhead for incompressible metadata.
+                # Bound the wire body too, allowing gzip overhead for incompressible input.
                 wire_limit = limit + (limit >> 8) + 1024
                 packed = response.read(wire_limit + 1)
                 if len(packed) > wire_limit:
@@ -566,11 +567,11 @@ def get(url, limit, *, metadata=False):
                     with gzip.GzipFile(fileobj=BytesIO(packed)) as stream:
                         data = stream.read(limit + 1)
                 except (OSError, EOFError, zlib.error) as exc:
-                    raise Error(f"invalid gzip metadata response: {url}") from exc
+                    raise Error(f"invalid gzip {response_kind} response: {url}") from exc
             elif encoding == "identity":
                 data = response.read(limit + 1)
             else:
-                raise Error(f"unsupported metadata content encoding: {encoding}")
+                raise Error(f"unsupported {response_kind} content encoding: {encoding}")
     except HTTPError as exc:
         if exc.code == 404:
             raise Missing(f"missing {url}") from exc
@@ -1715,8 +1716,8 @@ def describe(lock, *, brief=False):
     print(f"{len(missing)} objects, {size} implementation bytes to download")
 
 
-def download(wire, name):
-    data = get(wire["url"], wire["size"])
+def download(wire, name, *, allow_http_gzip=False):
+    data = get(wire["url"], wire["size"], allow_http_gzip=allow_http_gzip)
     if len(data) != wire["size"] or digest(data) != wire["sha256"]:
         raise Error(f"transfer size or SHA-256 mismatch for {name}")
     return data
@@ -1726,7 +1727,7 @@ def fetch(file):
     key, size = file["sha256"], file["size"]
     path = cache_path(key)
     if not cached(key, size):
-        data = download(transfer(file), file["name"])
+        data = download(transfer(file), file["name"], allow_http_gzip=file["kind"] == "inc" and "gzip" not in file)
         if "gzip" in file:
             with gzip.GzipFile(fileobj=BytesIO(data)) as packed:
                 data = packed.read(size + 1)
