@@ -645,6 +645,40 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert match("--workspace", header_project, "--cross-project") == {"checked": 2, "matches": []}
             assert not Handler.requests
+            # Workspace discovery must exceed both the explicit batch limit and
+            # the old source-unit limit without splitting local duplicate groups.
+            large_workspace = root / "large-match-workspace"
+            for project_index in range(2):
+                source_dir = large_workspace / f"large-{project_index}" / "src"
+                source_dir.mkdir(parents=True)
+                (source_dir.parent / "asmr.toml").write_text(f'[package]\nname="large-{project_index}"\n')
+                for unit in range(65):
+                    index = project_index * 65 + unit
+                    unique = "".join(
+                        f'.section .text.unique_{word},"ax",@progbits\n'
+                        f".globl unique_{word}\nunique_{word}:\n    movl ${word+10000}, %eax\n    ret\n"
+                        for word in range(index * 32, index * 32 + 32)
+                    )
+                    (source_dir / f"unit-{unit:02d}.s").write_text(
+                        f'.text\n.globl shared_{index}\nshared_{index}:\n{body}{unique}')
+            wide = match("--workspace", large_workspace, "--cross-project")
+            assert wide["checked"] == 4290 and len(wide["matches"]) == 1, wide
+            wide_hit, = wide["matches"]
+            assert len(wide_hit["files"]) == 130 and wide_hit["results"] == mixed_workspace["matches"][0]["results"]
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"], Handler.requests
+
+            # Force exact-page fallback using a file registry, so thousands of
+            # non-overlapping hashes exercise the queue without network traffic.
+            presence = schema / "code/presence-v1.bin"
+            bitmap = presence.read_bytes()
+            presence.unlink()
+            try:
+                exact_wide = subprocess.check_output(
+                    [asmr, "reuse", "match", "--workspace", large_workspace], cwd=root,
+                    env=env | {"ASMR_INDEX": root.as_uri()})
+                assert json.loads(exact_wide) == wide
+            finally:
+                presence.write_bytes(bitmap)
             binary_project = source_projects[0]
             (binary_project / "asmr.toml").write_text('[package]\nname="local-0"\nkind="bin"\n')
             (binary_project / "include").mkdir()

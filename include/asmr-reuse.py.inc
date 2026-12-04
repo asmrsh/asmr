@@ -11,6 +11,7 @@ import fcntl
 import gzip
 import hashlib
 from io import BytesIO
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -49,6 +50,7 @@ PIN_PREFETCH_WORKERS = 7
 MATCH_FILTER_LIMIT = 8 << 10
 MATCH_FILTER_SHARDED = b"ASMRSHARD1"
 MATCH_FILTER_MIN_BATCH = 8
+MATCH_LOOKUP_BATCH = 256
 GROUP_BUNDLES = (
     ("header_bundle", "header_bundles", "inc"),
     ("object_bundle", "object_bundles", "o"),
@@ -1117,8 +1119,11 @@ class Index:
             return {"results": results, "next_page": following}
 
         if len(candidates) > 1:
+            results = {}
             with ThreadPoolExecutor(max_workers=8) as pool:
-                results = dict(zip(candidates, pool.map(lookup, candidates), strict=True))
+                pending = iter(candidates)
+                while batch := tuple(islice(pending, MATCH_LOOKUP_BATCH)):
+                    results.update(zip(batch, pool.map(lookup, batch), strict=True))
         else:
             results = {sha: lookup(sha) for sha in candidates}
         if not filtered and results and all(result is None for result in results.values()):
@@ -1237,7 +1242,7 @@ def api_records(specs, lock, *, allow_missing=False):
     return [records[spec] for spec in specs]
 
 
-def named_matches(inputs, page, index_name, *, contracts=False, projects=None):
+def named_matches(inputs, page, index_name, *, contracts=False, projects=None, workspace=False):
     by_hash = {}
     checked = 0
     for path, fingerprints in inputs:
@@ -1247,7 +1252,7 @@ def named_matches(inputs, page, index_name, *, contracts=False, projects=None):
     if projects is not None:
         by_hash = {key: locations for key, locations in by_hash.items()
                    if len({projects[path] for path in locations}) > 1}
-    if len(inputs) > 1 and (len(by_hash) > 256 or checked > 4096):
+    if not workspace and len(inputs) > 1 and (len(by_hash) > MATCH_LOOKUP_BATCH or checked > 4096):
         raise Error("batch matching accepts up to 256 fingerprints and 4096 definitions")
     matches = Index().match_artifacts(tuple(by_hash), page, index_name, contracts=contracts)
     hits = []
@@ -1355,13 +1360,9 @@ def match_workspace(path, opts, skipped):
         if package.get("kind") != "bin" and any(
                 header.is_file() for header in (project / "include").rglob("*.inc")):
             header_projects.append(project)
-        if len(source_projects) + len(header_projects) > 128:
-            raise Error("workspace matching accepts up to 128 source units and header sets")
     units = source_project_units(source_projects)
     if not units and not header_projects:
         raise Error(f"{path}: no ASMR sources or headers found")
-    if len(units) + len(header_projects) > 128:
-        raise Error("workspace matching accepts up to 128 source units and header sets")
     inputs = match_source_units(units, opts, skipped)
     inputs.extend((project, found) for project in header_projects
                   if (found := match_header_project(project, opts, skipped)) is not None)
@@ -2695,7 +2696,8 @@ def main(asmr_executable=None):
             projects = None
             if opts.cross_project:
                 projects = {str(path): path.resolve() if path.is_dir() else path.parent.parent for path, _ in inputs}
-            matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts, projects=projects)
+            matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts, projects=projects,
+                                    workspace=opts.workspace is not None)
             if skipped is not None:
                 matches["skipped"] = skipped
             sys.stdout.buffer.write(encode(matches))

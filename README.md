@@ -174,8 +174,9 @@ definite misses. Possible matches still read their exact result pages.
 Large indexes split the filter by hash prefix. Clients fetch only shards
 with at least eight requested hashes and query the other hashes directly.
 When the filter is unavailable, the batch uses the result pages directly.
-A batch accepts up to 64 files, 256 distinct fingerprints and
-4096 eligible definitions. When passing `--support`, use one primary object.
+An explicit file or project list accepts up to 64 input units, 256 distinct
+fingerprints and 4096 eligible definitions. When passing `--support`, use
+one primary object.
 For header-only libraries, run `asmr reuse match --headers PROJECT --extern-relocs`.
 The command assembles the project's `include/` headers in a temporary
 translation unit and uses the package's export prefix and explicit export list.
@@ -193,8 +194,9 @@ no published match have an empty `results` list. This mode checks exact
 eligible code fingerprints and reads only the corresponding index pages.
 Use `asmr reuse match --workspace . --cross-project --skip-unassemblable` to
 discover ASMR projects and compare source-defined functions and functions
-from library headers in the same batch. Workspace matching accepts up to 128
-source units and header sets combined.
+from library headers together. Workspace scans deduplicate and filter across
+the full workspace, then queue exact result pages in batches of up to 256
+with at most eight concurrent requests.
 Add `--skip-unassemblable` to continue when a source unit or a project's
 header set fails to assemble. The JSON `skipped` array includes each failed
 input and its assembler diagnostics.
