@@ -166,6 +166,8 @@ Add `--rodata` to include functions that take a RIP-relative `leaq` address
 of local read-only data. The fingerprint includes the exact referenced
 section bytes, its alignment, and the target offset. Combine it with
 `--extern-relocs` for functions that also call named external symbols.
+This mode recognizes an x86-64 PLT32 call to the function's own entry,
+including when the local function has a different name.
 
 Use `asmr reuse match --macros local.inc` to find published macros with the
 same parameter declaration and source body under other names. It queries

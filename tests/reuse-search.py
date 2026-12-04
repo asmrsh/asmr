@@ -217,6 +217,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '    leaq .Ltable+8(%rip), %rax\n    movq (%rax), %rax\n    ret\n'
         '.size code_lookup,.-code_lookup\n'
     )
+    recursive_source = (
+        '.section .text.code_recursive,"ax",@progbits\n'
+        '.globl code_recursive\n.type code_recursive,@function\ncode_recursive:\n'
+        '    testq %rdi, %rdi\n    jz 1f\n    decq %rdi\n'
+        '    call code_recursive@PLT\n1:  ret\n'
+        '.size code_recursive,.-code_recursive\n'
+    )
+    (code_package / "src/recursive.s").write_text(recursive_source)
     publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
     legacy_published = root / "literal-legacy"
     subprocess.run([sys.executable, publisher, "--out", legacy_published, code_package], check=True)
@@ -233,6 +241,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     assert wrapper["requires"] == [["code::code_original", ""]]
     wrapper_hash = wrapper["code_sha256"]
     lookup_hash = code_records["code::code_lookup"]["code_sha256"]
+    recursive_hash = code_records["code::code_recursive"]["code_sha256"]
     macros_by_name = {record["files"][0]["name"]: record for record in records if record.get("kind") == "macro"}
     assert {name for name, record in macros_by_name.items() if "macro_sha256" in record} == {
         "code/code_add", "code/code_step",
@@ -291,6 +300,9 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         return output
 
     module_source = (code_package / "src/code.s").read_text()
+    recursive = assemble_fixture("recursive", recursive_source.replace("code_recursive", "local_recursive"))
+    other_recursive = assemble_fixture("other_recursive",
+                                       recursive_source.replace("call code_recursive", "call other_callee"))
     full_module = assemble_fixture("full_module", module_source)
     hidden_callee = assemble_fixture("hidden_callee", module_source.replace(
         ".globl code_original\n", ".globl code_original\n.hidden code_original\n"))
@@ -379,6 +391,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 "next_page": None,
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert match("--functions", recursive, "--extern-relocs") == {
+                "checked": 1,
+                "matches": [{"symbols": ["local_recursive"],
+                             "results": [{"export": "code::code_recursive", "version": "1.0.0", "kind": "function"}],
+                             "next_page": None}],
+            }
+            assert Handler.requests == [f"/reuse/v1/code/{recursive_hash[:2]}/{recursive_hash}/1.json"]
+            assert match("--functions", other_recursive, "--extern-relocs") == {"checked": 1, "matches": []}
             assert match("--functions", table) == {"checked": 0, "matches": []}
             assert not Handler.requests
             assert match("--functions", table, "--rodata") == {

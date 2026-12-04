@@ -181,8 +181,15 @@ def code_relocations(data, sections, relocations, symtab, symbols, strings, code
             if section:
                 # A full module may define this named dependency in another
                 # independent function section. Sparse extraction makes it undefined.
-                if section == caller or entry_points.get(section) != (name, kind, visibility, value, extent):
+                if entry_points.get(section) != (name, kind, visibility, value, extent):
                     return None
+                if section == caller:
+                    # Keep a symbolic self-call distinct from a call to another export.
+                    if (operation != 4 or addend != -4 or not at
+                            or code[at - 1] != 0xe8 or code[at:at + 4] != bytes(4)):
+                        return None
+                    entries.append((at, operation, addend, "self-call"))
+                    continue
             elif value or extent:
                 return None
             end = strings.find(b"\0", name)
