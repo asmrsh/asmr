@@ -246,6 +246,9 @@ contract blocks the upgrade before the lock or installed files are changed.
 Add `--dry-run --json` to read the proposed versions and each API change's old
 and new value. A preview requiring API review returns exit status 1 and still
 writes the JSON report, with `review_required` set to true.
+Use `--dry-run --brief` to emit compact JSON. It reports changed `in`,
+`clobber` and `ret` values separately when both contracts use those fields.
+Version changes are listed once per package in `updates`.
 If a newer release lacks a requested export, the preview lists it under
 `missing_exports` and returns exit status 1 even with `--allow-api-change`.
 If an exact target supplied with `--to` cannot resolve because direct exports

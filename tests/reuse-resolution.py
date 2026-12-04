@@ -125,6 +125,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert preview == {"updates": {"abi": {"from": "1.0.0", "to": "1.1.0"}},
                        "api_changes": [], "missing_exports": [], "review_required": False}, preview
     cli("upgrade", "abi", "--json", error="upgrade --json requires --dry-run")
+    cli("upgrade", "abi", "--brief", error="upgrade --brief requires --dry-run")
     assert lock.read_bytes() == original
     cli("upgrade", "abi")
     original = lock.read_bytes()
@@ -147,6 +148,15 @@ with tempfile.TemporaryDirectory() as temp:
         "missing_exports": [],
         "review_required": True,
     }, preview
+    compact = subprocess.run([asmr, "reuse", "upgrade", "abi", "--dry-run", "--brief"], cwd=project, env=env,
+                             text=True, capture_output=True)
+    assert compact.returncode == 1
+    brief = json.loads(compact.stdout)
+    assert brief == {**preview, "api_changes": [{
+        "export": "abi::invoke", "field": "declared_contract", "reason": "changed",
+        "register_changes": {"in": ["rdi", "rdi, rsi"], "ret": ["rax", "rax, rdx"]},
+    }]}, brief
+    assert len(compact.stdout) < len(report.stdout)
     approved_preview = json.loads(cli("upgrade", "abi", "--dry-run", "--json", "--allow-api-change"))
     assert approved_preview == {**preview, "review_required": False}, approved_preview
     assert lock.read_bytes() == original
@@ -200,6 +210,13 @@ with tempfile.TemporaryDirectory() as temp:
     old_macro_lock = lock.read_bytes()
     publish("macro-api", "load", "1.3.0", content="# no contract\n", **macro)
     cli("upgrade", "macro-api", error="after:  (missing)")
+    compact = subprocess.run([asmr, "reuse", "upgrade", "macro-api", "--dry-run", "--brief"],
+                             cwd=project, env=env, text=True, capture_output=True)
+    assert compact.returncode == 1
+    assert json.loads(compact.stdout)["api_changes"] == [{
+        "export": "macro-api::load", "field": "declared_contract", "reason": "changed",
+        "before": "in: rdi | clobber: rax, rdx | ret: rax", "after": None,
+    }]
     assert lock.read_bytes() == old_macro_lock
     cli("remove", "macro-api::load")
 
@@ -290,6 +307,17 @@ with tempfile.TemporaryDirectory() as temp:
     assert lock.read_bytes() == original
     review = "leaf::read (1.0.0 → 1.1.0): declared_contract changed"
     cli("upgrade", "service", "--with-deps", "--dry-run", error=review)
+    compact = subprocess.run([asmr, "reuse", "upgrade", "service", "--with-deps", "--dry-run", "--brief"],
+                             cwd=project, env=env, text=True, capture_output=True)
+    assert compact.returncode == 1, compact
+    brief = json.loads(compact.stdout)
+    assert brief == {
+        "updates": {name: {"from": "1.0.0", "to": "1.1.0"} for name in ("service", "adapter", "leaf")},
+        "api_changes": [{"export": "leaf::read", "field": "declared_contract", "reason": "changed",
+                         "register_changes": {"in": ["rdi", "rdi, rsi"], "clobber": ["rax", "rax, rdx"],
+                                              "ret": ["rax", "rax, rdx"]}}],
+        "missing_exports": [], "review_required": True,
+    }, brief
     assert lock.read_bytes() == original
     # A verified cached copy provides the old contract even if its URL was retired.
     leaf_pointer = json.loads(original)["records"]["leaf::read"]

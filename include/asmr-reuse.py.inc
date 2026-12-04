@@ -1366,12 +1366,37 @@ class ApiChange:
     before: str | tuple | None = None
     after: str | tuple | None = None
 
+    def register_changes(self):
+        if self.field != "declared_contract" or not isinstance(self.before, str) or not isinstance(self.after, str):
+            return {}
+        layout = r"in: ([^|\r\n]+) \| clobber: ([^|\r\n]+) \| ret: ([^|\r\n]+)"
+        before, after = re.fullmatch(layout, self.before), re.fullmatch(layout, self.after)
+        if before is None or after is None:
+            return {}
+        return {field: (old, new) for field, old, new in zip(("in", "clobber", "ret"), before.groups(), after.groups())
+                if old != new}
+
+    def brief(self):
+        summary = {"export": self.export, "reason": self.reason}
+        if self.field is None:
+            return summary
+        summary["field"] = self.field
+        if register_changes := self.register_changes():
+            summary["register_changes"] = register_changes
+        else:
+            summary.update(before=self.before, after=self.after)
+        return summary
+
     def describe(self):
         label = f"{self.export} ({self.from_version} → {self.to_version})"
         if self.field == "kind":
             return f"{label}: kind {self.before} → {self.after}"
         if self.field is None:
             return f"{label}: {self.reason}"
+        if register_changes := self.register_changes():
+            details = "\n".join(f"    {field}: {before} → {after}"
+                                for field, (before, after) in register_changes.items())
+            return f"{label}: {self.field} {self.reason}\n{details}"
         before = "(missing)" if self.before is None else self.before
         after = "(missing)" if self.after is None else self.after
         return f"{label}: {self.field} {self.reason}\n    before: {before}\n    after:  {after}"
@@ -1476,10 +1501,10 @@ def removed_exports(index, new, pinned):
     return missing
 
 
-def upgrade_preview(updates, changes, missing, allow_api_change):
+def upgrade_preview(updates, changes, missing, allow_api_change, *, brief=False):
     review_required = bool(changes) and not allow_api_change
     sys.stdout.buffer.write(encode({
-        "updates": updates, "api_changes": [asdict(change) for change in changes],
+        "updates": updates, "api_changes": [change.brief() if brief else asdict(change) for change in changes],
         "missing_exports": missing, "review_required": review_required,
     }))
     if review_required or missing:
@@ -2022,7 +2047,9 @@ def main():
     upgrade.add_argument("--with-deps", action="store_true", help="also update the named package's locked dependency closure")
     upgrade.add_argument("--prefer-locked", action="store_true", help="reuse export pins outside the upgrade scope")
     upgrade.add_argument("--dry-run", action="store_true", help="check API compatibility without installing")
-    upgrade.add_argument("--json", action="store_true", help="show proposed versions and API changes with --dry-run")
+    upgrade_output = upgrade.add_mutually_exclusive_group()
+    upgrade_output.add_argument("--json", action="store_true", help="show proposed versions and API changes with --dry-run")
+    upgrade_output.add_argument("--brief", action="store_true", help="show a compact API report with --dry-run")
     upgrade.add_argument("--allow-api-change", action="store_true", help="accept reviewed changes or missing API contracts")
     scan = commands.add_parser("scan")
     scan.add_argument("--staged", action="store_true", required=True)
@@ -2044,8 +2071,8 @@ def main():
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
-    if opts.mode == "upgrade" and opts.json and not opts.dry_run:
-        parser.error("upgrade --json requires --dry-run")
+    if opts.mode == "upgrade" and (opts.json or opts.brief) and not opts.dry_run:
+        parser.error(f"upgrade {'--brief' if opts.brief else '--json'} requires --dry-run")
     if opts.mode == "match":
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
@@ -2204,7 +2231,8 @@ def main():
                 for entry in target_exports:
                     roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
-        json_preview = opts.mode == "upgrade" and getattr(opts, "json", False)
+        brief_preview = opts.mode == "upgrade" and getattr(opts, "brief", False)
+        json_preview = opts.mode == "upgrade" and (brief_preview or getattr(opts, "json", False))
         resolver = Resolver(index, pinned, old, approved, locked_pins_only=opts.mode == "upgrade")
         try:
             new = resolver.plan(roots.values())
@@ -2219,7 +2247,7 @@ def main():
                 raise
             missing = [{"package": target, "version": opts.to, "exports": lost}]
             if json_preview:
-                return upgrade_preview({}, [], missing, opts.allow_api_change)
+                return upgrade_preview({}, [], missing, opts.allow_api_change, brief=brief_preview)
             raise Error("Target release is missing requested APIs:\n  " + missing_exports_report(missing)) from None
         check_unchanged_releases(old, new)
         missing = removed_exports(index, new, pinned) if opts.mode == "upgrade" and approved is None else []
@@ -2231,7 +2259,7 @@ def main():
                        for package, after in new["versions"].items()
                        if package in old["versions"] and old["versions"][package] != after}
             if json_preview:
-                upgrade_preview(updates, changes, missing, opts.allow_api_change)
+                upgrade_preview(updates, changes, missing, opts.allow_api_change, brief=brief_preview)
                 return
         if changes:
             report = "\n  ".join(change.describe() for change in changes)
