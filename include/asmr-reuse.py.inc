@@ -811,29 +811,54 @@ def include_aliases(lock, full):
             if directory.is_symlink():
                 raise Error(f"cannot project includes through a symlink: {directory}")
     available = {f["name"] for f in lock["files"] if f["kind"] == "inc"}
+    object_packages = {f["name"].split("::", 1)[0] for f in lock["files"] if f["kind"] == "o"}
     aliases = {}
-    for path, macros in specs.items():
+    externs = {}
+    for path, exports in specs.items():
         parts = path.split("/")
         if len(parts) != 2 or not parts[1].endswith(".inc"):
             raise Error(f"expected package/header.inc in [reuse.includes]: {path}")
         package = identity(parts[0])
         identity(parts[1].removesuffix(".inc"))
-        if not isinstance(macros, list) or not macros or any(not isinstance(m, str) for m in macros):
+        if not isinstance(exports, list) or not exports or any(not isinstance(e, str) for e in exports):
             raise Error(f"{path}: expected a list of sparse exports from {package}")
-        names = [f"{package}/{identity(m)}" for m in macros]
+        symbols = dict.fromkeys(identity(e) for e in exports)
         if package in full:
             continue
-        missing = set(names) - available
-        if missing:
-            raise Error(f"{path}: missing locked includes: {', '.join(sorted(missing))}")
+        lines = []
+        for symbol in symbols:
+            if f"{package}/{symbol}" in available:
+                lines.append(f'.include "asmr-reuse/{package}/{symbol}.inc"\n')
+            elif (package in object_packages and f"{package}::{symbol}" in lock.get("records", {})
+                  and re.fullmatch(r"[.A-Za-z_][.A-Za-z_0-9]*", symbol)):
+                externs.setdefault(package, set()).add(symbol)
+                lines.append(f".extern {symbol}\n")
+            else:
+                raise Error(f"{path}: missing locked export: {package}::{symbol}")
         destination = STATE / "include" / path
         target = os.path.relpath(INCLUDE_ALIASES / path, destination.parent)
         if (destination.parent.is_symlink() or (INCLUDE_ALIASES / package).is_symlink()
                 or (destination.is_symlink() and os.readlink(destination) != target)
                 or (destination.exists() and not destination.is_symlink())):
             raise Error(f"cannot replace unmanaged include: {destination}")
-        aliases[path] = "".join(f'.include "asmr-reuse/{name}.inc"\n' for name in dict.fromkeys(names)).encode()
-    return aliases
+        aliases[path] = "".join(lines).encode()
+    return aliases, externs
+
+
+def verify_include_externs(lock, externs):
+    for package, symbols in externs.items():
+        objects = [cache_path(f["sha256"]) for f in lock["files"]
+                   if f["kind"] == "o" and f["name"].split("::", 1)[0] == package]
+        missing = set(symbols)
+        for start in range(0, len(objects), 128):
+            defined = subprocess.check_output(
+                ["nm", "-j", "--extern-only", "--defined-only", "--", *objects[start:start + 128]], text=True
+            ).splitlines()
+            missing.difference_update(defined)
+            if not missing:
+                break
+        if missing:
+            raise Error(f"locked objects from {package} do not define {', '.join(sorted(missing))}")
 
 
 def project_include_aliases(aliases):
@@ -864,7 +889,7 @@ def project_include_aliases(aliases):
 
 def install(lock, full):
     validate_sources(lock)
-    aliases = include_aliases(lock, full)
+    aliases, externs = include_aliases(lock, full)
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
@@ -874,6 +899,7 @@ def install(lock, full):
         jobs.extend(pool.submit(fetch, artifacts[key]) for key in sorted(individual))
         for job in jobs:
             job.result()
+    verify_include_externs(lock, externs)
     for file in lock["files"]:
         source = cache_path(file["sha256"])
         if file["kind"] == "o":

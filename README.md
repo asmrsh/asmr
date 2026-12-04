@@ -236,6 +236,9 @@ exports with `asmr reuse add`:
 
 `asmr sync` projects the listed headers into that include path. A whole
 package in `asmr.lock` supplies its own include files.
+For a locked function or data export, the projection emits an `.extern`
+declaration after verifying the symbol in the locked object. ASMR links that
+object through its sparse archive.
 
 ### Publish sparse artifacts
 

@@ -48,6 +48,7 @@ provider_value:
 """)
     publish(provider)
     middle = package("middle", "lib", """
+.include "provider/legacy.inc"
 .globl middle_value
 middle_value:
     jmp provider_value
@@ -58,11 +59,25 @@ middle_value:
 .endm
 """)
     manifest = middle / "asmr.toml"
-    manifest.write_text(manifest.read_text() + '[reuse.includes]\n"provider/legacy.inc" = ["provider_add"]\n')
+    manifest.write_text(manifest.read_text()
+                        + '[reuse.includes]\n"provider/legacy.inc" = ["provider_add", "provider_value"]\n')
     run(middle, "reuse", "add", "provider::provider_value", "provider::provider_add")
     alias = middle / ".asmr/include/provider/legacy.inc"
     assert alias.is_symlink()
-    assert alias.read_text() == '.include "asmr-reuse/provider/provider_add.inc"\n'
+    assert alias.read_text() == '.include "asmr-reuse/provider/provider_add.inc"\n.extern provider_value\n'
+    lockfile = middle / "asmr.reuse.lock"
+    original_lock = lockfile.read_bytes()
+    forged = json.loads(original_lock)
+    forged["records"]["provider::missing_symbol"] = forged["records"]["provider::provider_value"]
+    lockfile.write_text(json.dumps(forged))
+    original_manifest = manifest.read_text()
+    manifest.write_text(original_manifest.replace('"provider_value"', '"missing_symbol"'))
+    missing_export = subprocess.run([asmr, "reuse", "sync"], cwd=middle, env=env,
+                                    capture_output=True, text=True)
+    assert missing_export.returncode and "do not define missing_symbol" in missing_export.stderr
+    assert ".extern provider_value" in alias.read_text()
+    lockfile.write_bytes(original_lock)
+    manifest.write_text(original_manifest)
     publish(middle)
 
     consumer = package("consumer", "bin", """
