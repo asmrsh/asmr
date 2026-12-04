@@ -45,6 +45,8 @@ Use `--kind macro`, `--kind function` or `--kind constant` when the client and r
 When available, use `--contracts --brief` to read contracts directly in the results.
 Use `asmr reuse match --macros local.inc` to check existing GAS macro definitions
 against registry fingerprints before publishing another copy.
+Add `--ignore-param-names` for positional calls when only GAS formal parameter
+names differ. Check keyword arguments before changing the macro provider.
 Use `asmr reuse match --functions local.o --extern-relocs` for function
 sections that call named external symbols. Review each matched provider.
 

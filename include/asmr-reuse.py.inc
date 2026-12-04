@@ -85,29 +85,61 @@ MACRO_EVENT = re.compile(
     r"^[ \t]*\.macro[ \t]+([\w.]+)(?=[ \t\n])[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*"
     r"|^[ \t]*\.purgem[ \t]+([\w.]+)", re.M | re.S
 )
+MACRO_PARAM = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(:req|:vararg|=[.$%A-Za-z0-9_+-]*)?")
+MACRO_PARAM_REF = re.compile(r"\\([A-Za-z_][A-Za-z0-9_]*)")
 
 
-def macro_template(match):
+def positional_macro_template(parameters, body):
+    # Repeated expansion and alternate syntax can rebind or reinterpret names.
+    if (";" in body or "\\\\" in body
+            or re.search(r"^[ \t]*\.(?:irp|irpc|rept|purgem)\b", body, re.M)):
+        return None
+    slots = {}
+    modifiers = []
+    declarations = re.split(r"[ \t,]+", parameters) if parameters else ()
+    for declaration in declarations:
+        match = MACRO_PARAM.fullmatch(declaration)
+        if match is None or match[1] in slots:
+            return None
+        slots[match[1]] = len(slots)
+        modifiers.append(match[2] or "")
+    parts = []
+    start = 0
+    for match in MACRO_PARAM_REF.finditer(body):
+        if match[1] in slots:
+            parts.extend((body[start:match.start()], slots[match[1]]))
+            start = match.end()
+    parts.append(body[start:])
+    return digest(b"asmr/gas-macro-positional/v1\0" + encode([modifiers, parts]))
+
+
+def macro_template(match, ignore_param_names=False):
     declaration = match[0]
     signature = declaration[match.end(1) - match.start():]
     parameters, _, body = signature.partition("\n")
     if re.search(r"^[ \t]*\.macro\b", body, re.M):
         return None
-    return digest(b"asmr/gas-macro/v1\0" + (parameters.strip() + "\n" + body).encode())
+    parameters = parameters.strip()
+    if ignore_param_names:
+        return positional_macro_template(parameters, body)
+    return digest(b"asmr/gas-macro/v1\0" + (parameters + "\n" + body).encode())
 
 
-def macro_fingerprints(data):
+def macro_fingerprints(data, ignore_param_names=False):
     if len(data) > METADATA_LIMIT or b"\0" in data:
         raise Error("expected a GAS source file within the macro size limit")
     found = {}
     ambiguous = set()
-    for match in MACRO_EVENT.finditer(data.decode().replace("\r\n", "\n")):
+    source = data.decode().replace("\r\n", "\n")
+    if ignore_param_names and re.search(r"(?:^|;)[ \t]*\.(?:altmacro|noaltmacro)\b", source, re.M):
+        return {}
+    for match in MACRO_EVENT.finditer(source):
         name = match[1]
         if name is None:
             continue
         if name in found:
             ambiguous.add(name)
-        found[name] = macro_template(match)
+        found[name] = macro_template(match, ignore_param_names)
         if len(found) > 256:
             raise Error("macro matching scans at most 256 definitions per file")
     return {name: sha for name, sha in found.items() if sha is not None and name not in ambiguous}
@@ -591,7 +623,8 @@ class Index:
             try:
                 schema = json.loads(get(urljoin(self.base, f"{directory}/index.json"), 256))
             except Missing as error:
-                feature = {"code": "machine-code", "macros": "macro-template"}.get(index_name, "artifact")
+                feature = {"code": "machine-code", "macros": "macro-template",
+                           "macro-params": "positional macro-template"}.get(index_name, "artifact")
                 raise Error(f"this registry does not provide {feature} matching") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported artifact match index schema")
@@ -1373,6 +1406,7 @@ def main():
     source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
     source.add_argument("--functions", type=Path, help="match independent function sections in one object")
     source.add_argument("--macros", type=Path, help="match GAS macro definitions by parameters and body")
+    match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
     match.add_argument("--page", type=int, default=1)
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     for command in ("plan", "add", "remove"):
@@ -1406,6 +1440,8 @@ def main():
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
     if opts.mode == "match":
+        if opts.ignore_param_names and opts.macros is None:
+            raise Error("--ignore-param-names requires --macros")
         if opts.extern_relocs and opts.functions is None:
             raise Error("--extern-relocs requires --functions")
         sha = opts.sha256
@@ -1421,7 +1457,9 @@ def main():
                 else:
                     data = stream.read(CODE_OBJECT_LIMIT + 1)
             if opts.macros is not None:
-                sys.stdout.buffer.write(encode(named_matches(macro_fingerprints(data), opts.page, "macros")))
+                fingerprints = macro_fingerprints(data, opts.ignore_param_names)
+                index_name = "macro-params" if opts.ignore_param_names else "macros"
+                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, index_name)))
                 return
             if opts.code is not None:
                 sha = code_fingerprint(data)

@@ -153,6 +153,10 @@ selected providers and their calling contracts before adopting a match.
 Use `asmr reuse match --macros local.inc` to find published macros with the
 same parameter declaration and source body under other names. It queries
 one index page per distinct definition and skips ambiguous local names.
+Add `--ignore-param-names` to compare supported parameters by position. Use
+this mode for positional calls. Parameter order, `:req`, `:vararg` and simple
+defaults still matter. Use exact matching for macros invoked with keyword
+arguments or defined with alternate syntax or repeated expansion.
 Publishers opt new versions into this index with `macro_fingerprints = true`
 under `[reuse]`. Macros with sparse dependencies or injected constants are
 excluded from the index.

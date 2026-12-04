@@ -220,6 +220,9 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
                 sha = reuse.macro_fingerprints(macro.encode()).get(symbol)
                 if sha is not None:
                     record["macro_sha256"] = sha
+                positional = reuse.macro_fingerprints(macro.encode(), ignore_param_names=True).get(symbol)
+                if positional is not None:
+                    record["macro_params_sha256"] = positional
     elif symbol in pkg.exports:
         section = pkg.elf.sections[pkg.exports[symbol]]
         record["kind"] = "function" if section[2] & 4 else "data"

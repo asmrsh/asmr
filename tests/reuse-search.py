@@ -184,10 +184,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     assert wrapper["requires"] == [["code::code_original", ""]]
     wrapper_hash = wrapper["code_sha256"]
     (macro_hash,) = [record["macro_sha256"] for record in records if "macro_sha256" in record]
+    (macro_params_hash,) = [record["macro_params_sha256"] for record in records
+                            if "macro_params_sha256" in record]
     macros = root / "local-macros.inc"
     macros.write_text("".join(f".macro {name} source\n{text}.endm\n"
                                for name, text in (("alpha", macro_body), ("beta", macro_body),
                                                   ("gamma", macro_body.replace("$7", "$8")))))
+    renamed_macros = root / "renamed-macros.inc"
+    renamed_macros.write_text(
+        ".macro positional value\n" + macro_body.replace("\\source", "\\value") + ".endm\n"
+        ".macro another arg\n" + macro_body.replace("\\source", "\\arg") + ".endm\n"
+        ".macro required arg:req\n" + macro_body.replace("\\source", "\\arg") + ".endm\n"
+        ".macro loop arg\n    .irp arg, 1, 2\n    .byte \\arg\n    .endr\n.endm\n"
+    )
+    alternate_macros = root / "alternate-macros.inc"
+    alternate_macros.write_text(".altmacro\n" + renamed_macros.read_text())
 
     def assemble_fixture(name, source):
         assembly = root / f"{name}.s"
@@ -284,6 +295,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert len(Handler.requests) == 2 and all("/reuse/v1/macros/" in path for path in Handler.requests)
             assert f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json" in Handler.requests
+            assert match("--macros", renamed_macros) == {"checked": 4, "matches": []}
+            assert match("--macros", renamed_macros, "--ignore-param-names") == {
+                "checked": 3,
+                "matches": [{
+                    "symbols": ["another", "positional"],
+                    "results": [{"export": "code::code_add", "version": "1.0.0", "kind": "macro"}],
+                    "next_page": None,
+                }],
+            }
+            assert len(Handler.requests) == 2 and all("/reuse/v1/macro-params/" in path for path in Handler.requests)
+            assert f"/reuse/v1/macro-params/{macro_params_hash[:2]}/{macro_params_hash}/1.json" in Handler.requests
+            assert match("--macros", alternate_macros, "--ignore-param-names") == {"checked": 0, "matches": []}
+            assert not Handler.requests
             for path in (relocated, multiple, sections, artifact):
                 Handler.requests.clear()
                 proc = subprocess.run([asmr, "reuse", "match", "--code", path],
