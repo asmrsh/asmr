@@ -2066,8 +2066,12 @@ def main():
     upgrade_output.add_argument("--brief", action="store_true", help="show a compact API report with --dry-run")
     upgrade.add_argument("--allow-api-change", action="store_true", help="accept reviewed changes or missing API contracts")
     scan = commands.add_parser("scan")
-    scan.add_argument("--staged", action="store_true", required=True)
+    scan_scope = scan.add_mutually_exclusive_group(required=True)
+    scan_scope.add_argument("--staged", action="store_true", help="scan staged assembly sources")
+    scan_scope.add_argument("--workspace", type=Path, metavar="DIRECTORY", help="scan ASMR projects under a directory")
     scan.add_argument("--apply", action="store_true")
+    scan.add_argument("--json", action="store_true", help="emit the scan report as JSON")
+    scan.add_argument("--diff", action="store_true", help="include proposed source changes in the report")
     scan.add_argument("--encoding", help="measure with a tiktoken encoding instead of UTF-8 bytes")
     scan.add_argument("--net-positive", action="store_true", help="keep only edits that pay for their macro definitions")
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
@@ -2087,6 +2091,8 @@ def main():
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
+    if opts.mode == "scan" and opts.workspace is not None and (opts.apply or opts.unit):
+        parser.error("scan --workspace is read-only and does not take --unit")
     if opts.mode == "upgrade" and opts.add_exports and (opts.to is None or opts.package is None):
         parser.error("upgrade --add requires a package and --to VERSION")
     if opts.mode == "upgrade" and (opts.json or opts.brief) and not opts.dry_run:
@@ -2163,13 +2169,22 @@ def main():
             print(json.dumps(result, indent=2))
         return
     if opts.mode == "scan":
-        paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])
-        files = [os.fsdecode(p) for p in paths.split(b"\0") if p.endswith((b".s", b".inc"))]
-        if files:
-            if subprocess.run(["git", "diff", "--quiet", "--", *files]).returncode != 0:
+        if opts.workspace is not None:
+            files = [opts.workspace]
+        else:
+            paths = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])
+            files = [os.fsdecode(p) for p in paths.split(b"\0") if p.endswith((b".s", b".inc"))]
+            if files and subprocess.run(["git", "diff", "--quiet", "--", *files]).returncode != 0:
                 raise Error("stage or revert unstaged edits to the selected assembly files first")
+        if files:
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
+            if opts.workspace is not None:
+                flags.append("--workspace")
+            if opts.json:
+                flags.append("--json")
+            if opts.diff:
+                flags.append("--diff")
             if opts.encoding is not None:
                 flags.extend(("--encoding", opts.encoding))
             if opts.net_positive:

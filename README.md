@@ -346,7 +346,11 @@ A legacy release with no sparse index entry produces an explicit error for
 that export. Use the existing package-level `asmr add` when you want the whole package.
 
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
-on PATH. Use `--net-positive --encoding o200k_base` to keep only groups
+on PATH. With a compatible `gas-macro`, `asmr reuse scan --workspace . --json`
+scans the ASMR projects below the given directory in one read-only pass.
+Add `--diff` to include proposed source changes. Use `--staged --apply` in
+the project when applying a reviewed rewrite.
+Use `--net-positive --encoding o200k_base` to keep only groups
 that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.
 Add `--stack` to group register saves and restores if using ASFF
