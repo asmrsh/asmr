@@ -147,7 +147,8 @@ def macro_fingerprints(data, ignore_param_names=False):
     return {name: sha for name, sha in found.items() if sha is not None and name not in ambiguous}
 
 
-def code_relocations(data, sections, relocations, symtab, symbols, strings, code, external, read_only):
+def code_relocations(data, sections, relocations, symtab, symbols, strings, code, external, read_only,
+                     caller, entry_points):
     entries = []
     for section_id in relocations:
         _, kind, _, _, offset, size, link, _, _, stride = sections[section_id]
@@ -172,7 +173,14 @@ def code_relocations(data, sections, relocations, symtab, symbols, strings, code
                     return None
                 entries.append((at, operation, target, section, alignment, checksum))
                 continue
-            if not external or kind not in (0x10, 0x12) or visibility or section or value or extent:
+            if not external or kind not in (0x10, 0x12) or visibility:
+                return None
+            if section:
+                # A full module may define this named dependency in another
+                # independent function section. Sparse extraction makes it undefined.
+                if section == caller or entry_points.get(section) != (name, kind, visibility, value, extent):
+                    return None
+            elif value or extent:
                 return None
             end = strings.find(b"\0", name)
             if end <= name:
@@ -257,14 +265,18 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
     for name, info, visibility, section_id, value, extent in symbols:
         if section_id in candidates and info >> 4:
             exports.setdefault(section_id, []).append((name, info, visibility, value, extent))
-    result = {}
-    for index, (offset, size) in candidates.items():
-        public = exports.get(index, [])
-        if (index in relocated) != (external or read_only) or len(public) != 1:
+    entry_points = {}
+    for index, public in exports.items():
+        if len(public) != 1:
             continue
         name, info, visibility, value, extent = public[0]
-        if info not in (0x10, 0x12) or visibility != 0 or value != 0 or extent not in (0, size):
+        if info in (0x10, 0x12) and visibility == 0 and value == 0 and extent in (0, candidates[index][1]):
+            entry_points[index] = public[0]
+    result = {}
+    for index, (name, _, _, _, _) in entry_points.items():
+        if (index in relocated) != (external or read_only):
             continue
+        offset, size = candidates[index]
         end = strings.find(b"\0", name)
         if end <= name:
             return None
@@ -272,7 +284,8 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
         payload = data[offset:offset + size]
         if external or read_only:
             relocation_data = code_relocations(data, sections, relocated[index], symtab_index,
-                                               symbols, strings, payload, external, constant_sections)
+                                               symbols, strings, payload, external, constant_sections,
+                                               index, entry_points)
             if relocation_data is None:
                 continue
             relocs, uses_constants = relocation_data

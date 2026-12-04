@@ -242,6 +242,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         subprocess.run(["as", "--64", assembly, "-o", output], check=True)
         return output
 
+    module_source = (code_package / "src/code.s").read_text()
+    full_module = assemble_fixture("full_module", module_source)
+    hidden_callee = assemble_fixture("hidden_callee", module_source.replace(
+        ".globl code_original\n", ".globl code_original\n.hidden code_original\n"))
+    shared_callee = assemble_fixture("shared_callee", module_source.replace(
+        "code_original:\n", ".globl second_entry\nsecond_entry:\ncode_original:\n"))
     renamed = assemble_fixture("renamed", ".text\n.globl renamed\nrenamed:\n" + body)
     table_fixture = ('.section .rodata.renamed,"a"\n.p2align 3\nlocal_table: .quad 7, 11\n'
                      '.text\n.globl local_lookup\nlocal_lookup:\n'
@@ -351,6 +357,16 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }, wrapped
             assert len(Handler.requests) == 3, Handler.requests
             assert f"/reuse/v1/code/{wrapper_hash[:2]}/{wrapper_hash}/1.json" in Handler.requests
+            full = match("--functions", full_module, "--extern-relocs", "--rodata")
+            assert full["checked"] == 3
+            assert {hit["export"] for group in full["matches"] for hit in group["results"]} == {
+                "code::code_original", "code::code_wrapper", "code::code_lookup",
+            }
+            assert sorted(Handler.requests) == sorted(
+                f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, wrapper_hash, lookup_hash))
+            for unsupported in (hidden_callee, shared_callee):
+                assert match("--functions", unsupported, "--extern-relocs") == {"checked": 0, "matches": []}
+                assert not Handler.requests
             assert match("--functions", wrappers) == {"checked": 0, "matches": []}
             assert not Handler.requests
             assert match("--functions", sections, "--extern-relocs")["checked"] == 3

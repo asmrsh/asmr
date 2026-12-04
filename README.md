@@ -153,6 +153,8 @@ Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the
 selected providers and their calling contracts before adopting a match.
+A strong, visible entry point in another independent code section in the
+same object can supply the named reference. Its relocation matches by symbol name.
 Add `--rodata` to include functions that take a RIP-relative `leaq` address
 of local read-only data. The fingerprint includes the exact referenced
 section bytes, its alignment, and the target offset. Combine it with
