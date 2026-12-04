@@ -227,10 +227,13 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
         if contract and contract.strip() != "in: none | clobber: none | ret: void":
             record["declared_contract"] = contract
         if (pkg.settings.get("code_fingerprints") and record["kind"] == "function"
-                and len(files) == 1 and not required):
+                and len(files) == 1):
             asset = out / "assets" / pkg.path / f"reuse-{files[0]['sha256']}.o"
             with asset.open("rb") as stream:
-                code = reuse.code_fingerprint(stream.read(reuse.CODE_OBJECT_LIMIT + 1))
+                data = stream.read(reuse.CODE_OBJECT_LIMIT + 1)
+            code = reuse.code_fingerprint(data) if not required else None
+            if code is None:
+                code = reuse.code_fingerprint(data, external=True)
             if code is not None:
                 record["code_sha256"] = code
     else:

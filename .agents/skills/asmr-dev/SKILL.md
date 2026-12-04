@@ -42,6 +42,8 @@ Use `--kind macro`, `--kind function` or `--kind constant` when the client and r
 When available, use `--contracts --brief` to read contracts directly in the results.
 Use `asmr reuse match --macros local.inc` to check existing GAS macro definitions
 against registry fingerprints before publishing another copy.
+Use `asmr reuse match --functions local.o --extern-relocs` for function
+sections that call named external symbols. Review each matched provider.
 
 From ASMR 0.10.11, `asmr reuse api 'package::symbol@=1.2.3'` looks up
 one version directly. Omit the version to inspect the latest published API.

@@ -169,13 +169,20 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         '.equ CODE_STEP, 7\n.section .text.code_original,"axG",@progbits,code_original,comdat\n'
         '.globl code_original\n.type code_original,@function\ncode_original:\n'
         + body + '.size code_original,.-code_original\n'
+        '.section .text.code_wrapper,"axG",@progbits,code_wrapper,comdat\n'
+        '.globl code_wrapper\n.type code_wrapper,@function\ncode_wrapper:\n'
+        '    call code_original\n    ret\n.size code_wrapper,.-code_wrapper\n'
     )
     publisher = Path(__file__).resolve().parents[1] / "scripts/publish-reuse.py"
     published = root / "fingerprinted"
     subprocess.run([sys.executable, publisher, "--out", published, code_package], check=True)
     shutil.copytree(published / "index/reuse/v1", schema, dirs_exist_ok=True)
     records = [json.loads(record.read_bytes()) for record in (schema / "packages/code/1.0.0").glob("*.json")]
-    (code_hash,) = [record["code_sha256"] for record in records if "code_sha256" in record]
+    code_records = {record["files"][0]["name"]: record for record in records if "code_sha256" in record}
+    code_hash = code_records["code::code_original"]["code_sha256"]
+    wrapper = code_records["code::code_wrapper"]
+    assert wrapper["requires"] == [["code::code_original", ""]]
+    wrapper_hash = wrapper["code_sha256"]
     (macro_hash,) = [record["macro_sha256"] for record in records if "macro_sha256" in record]
     macros = root / "local-macros.inc"
     macros.write_text("".join(f".macro {name} source\n{text}.endm\n"
@@ -200,6 +207,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         for name, text in (("alpha", body), ("beta", body), ("gamma", body.replace("$7", "$8")),
                            ("uses_data", "    movl constant(%rip), %eax\n    ret\n"))
     ) + ".data\nconstant:\n    .long 123\n")
+    wrappers = assemble_fixture("wrappers", ".type code_original,@function\n.type other_target,@function\n" + "".join(
+        f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n'
+        f'    call {target}\n    ret\n'
+        for name, target in (("local_wrapper", "code_original"), ("local_duplicate", "code_original"),
+                             ("other_wrapper", "other_target"), ("different_addend", "code_original+1"))
+    ))
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -247,6 +260,20 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             ]), Handler.requests
             assert match("--functions", multiple) == {"checked": 0, "matches": []}
             assert not Handler.requests
+            wrapped = match("--functions", wrappers, "--extern-relocs")
+            assert wrapped == {
+                "checked": 4,
+                "matches": [{
+                    "symbols": ["local_duplicate", "local_wrapper"],
+                    "results": [{"export": "code::code_wrapper", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }, wrapped
+            assert len(Handler.requests) == 3, Handler.requests
+            assert f"/reuse/v1/code/{wrapper_hash[:2]}/{wrapper_hash}/1.json" in Handler.requests
+            assert match("--functions", wrappers) == {"checked": 0, "matches": []}
+            assert not Handler.requests
+            assert match("--functions", sections, "--extern-relocs")["checked"] == 3
             assert match("--macros", macros) == {
                 "checked": 3,
                 "matches": [{

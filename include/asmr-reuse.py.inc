@@ -79,6 +79,7 @@ def digest(data):
 ELF_HEADER = Struct("<16sHHIQQQIHHHHHH")
 ELF_SECTION = Struct("<IIQQQQIIQQ")
 ELF_SYMBOL = Struct("<IBBHQQ")
+ELF_RELA = Struct("<QQq")
 CODE_OBJECT_LIMIT = 1 << 20
 MACRO_EVENT = re.compile(
     r"^[ \t]*\.macro[ \t]+([\w.]+)(?=[ \t\n])[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*"
@@ -112,7 +113,32 @@ def macro_fingerprints(data):
     return {name: sha for name, sha in found.items() if sha is not None and name not in ambiguous}
 
 
-def code_fingerprints(data, standalone=False):
+def external_relocations(data, sections, relocations, symtab, symbols, strings, code_size):
+    entries = []
+    for section_id in relocations:
+        _, kind, _, _, offset, size, link, _, _, stride = sections[section_id]
+        if (kind != 4 or link != symtab or stride != ELF_RELA.size or size % stride
+                or offset < ELF_HEADER.size or offset + size > len(data)):
+            return None
+        for at, info, addend in ELF_RELA.iter_unpack(memoryview(data)[offset:offset + size]):
+            index, operation = info >> 32, info & 0xffffffff
+            # PC32 and PLT32 occupy four bytes and carry explicit addends.
+            if operation not in (2, 4) or at + 4 > code_size or index >= len(symbols):
+                return None
+            name, kind, visibility, section, value, extent = symbols[index]
+            if kind not in (0x10, 0x12) or visibility or section or value or extent:
+                return None
+            end = strings.find(b"\0", name)
+            if end <= name:
+                return None
+            entries.append((at, operation, addend, kind, strings[name:end].hex()))
+    entries.sort()
+    if any(right[0] < left[0] + 4 for left, right in zip(entries, entries[1:])):
+        return None
+    return entries
+
+
+def code_fingerprints(data, standalone=False, external=False):
     """Hash independent exported code sections of a relocatable x86-64 object."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
@@ -130,7 +156,7 @@ def code_fingerprints(data, standalone=False):
         return None
     names = data[names_offset:names_offset + names_size]
     sections = [ELF_SECTION.unpack_from(data, start + i * entry_size) for i in range(count)]
-    relocated = set()
+    relocated = {}
     candidates = {}
     symtab = None
     for index, section in enumerate(sections):
@@ -138,9 +164,9 @@ def code_fingerprints(data, standalone=False):
         if not size:
             continue
         if kind in (4, 9):  # SHT_RELA, SHT_REL
-            if standalone:
+            if standalone and not external:
                 return {}
-            relocated.add(info)
+            relocated.setdefault(info, []).append(index)
         if kind == 7 and flags == 2 and names.startswith(b".note.gnu.property\0", name):
             # Some GNU as builds attach this processor-property note by default.
             continue
@@ -155,23 +181,23 @@ def code_fingerprints(data, standalone=False):
             if (symtab is not None or stride != ELF_SYMBOL.size or size % stride or link >= count
                     or offset < ELF_HEADER.size or offset + size > len(data)):
                 return None
-            symtab = offset, size, link
+            symtab = index, offset, size, link
     if symtab is None or (standalone and len(candidates) != 1):
         return {}
-    sym_offset, sym_size, string_section = symtab
+    symtab_index, sym_offset, sym_size, string_section = symtab
     _, kind, _, _, offset, size, *_ = sections[string_section]
     if kind != 3 or offset + size > len(data):
         return None
     strings = data[offset:offset + size]
     exports = {}
-    symbols = ELF_SYMBOL.iter_unpack(memoryview(data)[sym_offset:sym_offset + sym_size])
+    symbols = list(ELF_SYMBOL.iter_unpack(memoryview(data)[sym_offset:sym_offset + sym_size]))
     for name, info, visibility, section_id, value, extent in symbols:
         if section_id in candidates and info >> 4:
             exports.setdefault(section_id, []).append((name, info, visibility, value, extent))
     result = {}
     for index, (offset, size) in candidates.items():
         public = exports.get(index, [])
-        if index in relocated or len(public) != 1:
+        if (index in relocated) != external or len(public) != 1:
             continue
         name, info, visibility, value, extent = public[0]
         if info not in (0x10, 0x12) or visibility != 0 or value != 0 or extent not in (0, size):
@@ -180,12 +206,19 @@ def code_fingerprints(data, standalone=False):
         if end <= name:
             return None
         symbol = strings[name:end].decode("utf-8", errors="replace")
-        result[symbol] = digest(b"asmr/x86_64/code/v1\0" + data[offset:offset + size])
+        payload = data[offset:offset + size]
+        if external:
+            relocs = external_relocations(data, sections, relocated[index], symtab_index, symbols, strings, size)
+            if relocs is None:
+                continue
+            result[symbol] = digest(b"asmr/x86_64/code-external/v1\0" + encode([digest(payload), relocs]))
+        else:
+            result[symbol] = digest(b"asmr/x86_64/code/v1\0" + payload)
     return result
 
 
-def code_fingerprint(data):
-    fingerprints = code_fingerprints(data, standalone=True)
+def code_fingerprint(data, external=False):
+    fingerprints = code_fingerprints(data, standalone=True, external=external)
     return next(iter(fingerprints.values())) if fingerprints else None
 
 
@@ -1339,6 +1372,7 @@ def main():
     source.add_argument("--functions", type=Path, help="match independent function sections in one object")
     source.add_argument("--macros", type=Path, help="match GAS macro definitions by parameters and body")
     match.add_argument("--page", type=int, default=1)
+    match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
         action.add_argument("exports", nargs="+")
@@ -1369,6 +1403,8 @@ def main():
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
     if opts.mode == "match":
+        if opts.extern_relocs and opts.functions is None:
+            raise Error("--extern-relocs requires --functions")
         sha = opts.sha256
         path = opts.file or opts.code or opts.functions or opts.macros
         if path is not None:
@@ -1392,6 +1428,11 @@ def main():
                 fingerprints = code_fingerprints(data)
                 if fingerprints is None:
                     raise Error("expected a valid x86-64 relocatable object within the code size limit")
+                if opts.extern_relocs:
+                    external = code_fingerprints(data, external=True)
+                    if external is None:
+                        raise Error("invalid symbol in external-relocation match input")
+                    fingerprints.update(external)
                 sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, "code")))
                 return
         index_name = "code" if opts.code is not None else "artifacts"
