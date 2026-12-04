@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise registry and artifact origin checks without downloading foreign fixtures."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import json
 import os
@@ -133,3 +134,96 @@ with tempfile.TemporaryDirectory() as directory:
             thread.join()
 
 print("Native package identities and same-version pins verified before cache or download.")
+
+
+class SparseRegistry(SimpleHTTPRequestHandler):
+    requests = []
+
+    def do_GET(self):
+        self.requests.append(self.path)
+        super().do_GET()
+
+    def log_message(self, *_):
+        pass
+
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    index = root / "index"
+    trust = root / "asmr.reuse.trust.toml"
+    lock = root / "asmr.reuse.lock"
+    (root / "asmr.toml").write_text('[package]\nname="approve-test"\nversion="0.1.0"\n')
+
+    def publish(package, release, requires, latest=True):
+        content = json.dumps({"files": [], "requires": requires}).encode()
+        fingerprint = hashlib.sha256(content).hexdigest()
+        path = f"/reuse/v1/packages/{package}/{release}/{fingerprint}.json"
+        record = index / path[1:]
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_bytes(content)
+        for version in (release, "latest") if latest else (release,):
+            key = hashlib.sha256(f"{package}::api@{version}".encode()).hexdigest()
+            pointer = index / f"reuse/v1/pins/{key[:2]}/{key}.json"
+            pointer.parent.mkdir(parents=True, exist_ok=True)
+            pointer.write_text(json.dumps({release: fingerprint}))
+        return fingerprint, path
+
+    child, child_path = publish("child", "1.0.0", [])
+    main, main_path = publish("main", "1.0.0", [["child::api", "=1.0.0"]])
+    _, newer = publish("main", "2.0.0", [["imposter::api", "=1.0.0"]])
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(SparseRegistry, directory=index)) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            env = os.environ | {"ASMR_INDEX": base, "XDG_CACHE_HOME": str(root / "cache")}
+
+            def run(*args):
+                SparseRegistry.requests.clear()
+                return subprocess.run([asmr, "reuse", *args], cwd=root, env=env,
+                                      capture_output=True, text=True)
+
+            def approve(include_child):
+                trust.write_text(f'registry = "{base}"\n[exports."main::api"]\n"1.0.0" = "{main}"\n'
+                                 + (f'[exports."child::api"]\n"1.0.0" = "{child}"\n' if include_child else ""))
+
+            approve(False)
+            result = run("add", "main::api")
+            assert result.returncode and "no approved and published sparse release for child::api" in result.stderr, result
+            assert len(SparseRegistry.requests) == 2 and SparseRegistry.requests[-1] == main_path
+            assert not lock.exists()
+
+            approve(True)
+            result = run("plan", "--json", "main::api")
+            planned = json.loads(result.stdout)
+            assert planned["records"] == {"main::api": main, "child::api": child}
+            assert len(SparseRegistry.requests) == 4 and SparseRegistry.requests[-1] == child_path
+            assert newer not in SparseRegistry.requests and not lock.exists()
+            assert run("add", "main::api").returncode == 0
+            assert json.loads(lock.read_bytes()) == planned
+            assert run("sync").returncode == 0 and not SparseRegistry.requests
+
+            approve(False)
+            result = run("sync")
+            assert result.returncode and "sparse metadata is not approved: child::api" in result.stderr
+            assert not SparseRegistry.requests
+
+            approve(True)
+            _, changed = publish("main", "1.0.0", [["imposter::api", "=1.0.0"]], latest=False)
+            result = run("upgrade")
+            assert result.returncode and "registry changed approved sparse metadata" in result.stderr, result
+            assert len(SparseRegistry.requests) == 1 and changed not in SparseRegistry.requests
+
+            trust.unlink()
+            _, changed = publish("child", "1.0.0", [["imposter::api", "=1.0.0"]])
+            publish("main", "1.0.0", [["child::api", "=1.0.0"]])
+            result = run("add", "main::api")
+            assert result.returncode and "registry changed locked sparse metadata: child::api" in result.stderr, result
+            assert len(SparseRegistry.requests) == 3 and changed not in SparseRegistry.requests
+            assert json.loads(lock.read_bytes()) == planned
+        finally:
+            server.shutdown()
+            worker.join()
+
+print("Sparse approvals reject unreviewed transitive exports and changed pointers before any artifact fetch.")

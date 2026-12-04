@@ -38,6 +38,8 @@ published exports. Each request reads one result page.
 
 From ASMR 0.10.11, `asmr reuse api 'package::symbol@=1.2.3'` looks up
 one version directly. Omit the version to inspect the latest published API.
+From ASMR 0.10.12, caret ranges use their version prefix and dependency
+backtracking reads at most 32 candidates per page.
 
 Use `asmr reuse api <package>::<symbol>` for the calling contract or constant
 value. Use `asmr reuse plan <package>::<symbol>` to see the dependency closure
@@ -55,6 +57,9 @@ Use the default index for public dependencies unless the project has an explicit
 trusted registry. Commit and review changes to `asmr.lock` and
 `asmr.reuse.lock`. A locked release must keep its source and digest. If its
 metadata or bytes change in place, have the publisher issue a new version.
+To approve a sparse dependency closure, use `asmr reuse plan --json` and
+verify the records through a trusted source before adding their exact versions
+and SHA-256 hashes to `asmr.reuse.trust.toml`.
 
 ## Prefer GNU as macros for repetition
 

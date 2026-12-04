@@ -1,6 +1,6 @@
 [package]
 name = "asmr"
-version = "0.10.11"
+version = "0.10.12"
 kind = "bin"
 entry = "src/main.s"
 arch = ["x86_64"]

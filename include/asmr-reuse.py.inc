@@ -25,6 +25,7 @@ from urllib.request import HTTPRedirectHandler, build_opener, url2pathname
 DEFAULT = "https://asmrsh.github.io/asmr-index"
 SCHEMA = "reuse/v1"
 LOCK = Path("asmr.reuse.lock")
+TRUST = Path("asmr.reuse.trust.toml")
 FULL_LOCK = Path("asmr.lock")
 STATE = Path(".asmr")
 LIB = STATE / "lib/libasmr-reuse.a"
@@ -41,6 +42,24 @@ class Missing(Error):
 
 class Conflict(Error):
     pass
+
+def approved_exports():
+    if not TRUST.exists():
+        return None
+    policy = read_toml(TRUST)
+    if policy.get("registry") != registry():
+        raise Error("sparse dependency approval belongs to a different ASMR registry")
+    exports = policy.get("exports", {})
+    if not isinstance(exports, dict):
+        raise Error("invalid sparse dependency approval")
+    for entry, releases in exports.items():
+        if parse_spec(entry) != (entry, "") or not isinstance(releases, dict):
+            raise Error(f"invalid approval for {entry}")
+        for release, pointer in releases.items():
+            version(release)
+            if not isinstance(pointer, str) or not HASH.fullmatch(pointer):
+                raise Error(f"invalid approved metadata SHA-256 for {entry}@{release}")
+    return exports
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -75,6 +94,11 @@ def exact_release(rule):
         return rule
     return None
 
+def caret_prefix(rule, start):
+    significant = next((i for i, n in enumerate(start) if n), 2)
+    return start[:min(significant, rule.count(".")) + 1]
+
+
 def allows(value, rule):
     if not rule or rule == "*":
         return True
@@ -84,9 +108,8 @@ def allows(value, rule):
         return version(value) == version(rule)
     start = version(rule.removeprefix("^"))
     actual = version(value)
-    significant = next((i for i, n in enumerate(start) if n), 2)
-    significant = min(significant, rule.count("."))
-    return actual >= start and actual[:significant + 1] == start[:significant + 1]
+    prefix = caret_prefix(rule, start)
+    return actual >= start and actual[:len(prefix)] == prefix
 
 def read_toml(path):
     return tomllib.loads(path.read_text()) if path.exists() else {}
@@ -178,6 +201,8 @@ class Index:
         self.qualified = None
         self.pins = {}
         self.pin_index = None
+        self.history_index = None
+        self.history_pages = {}
 
     def find(self, symbol):
         if symbol not in self.entries:
@@ -210,6 +235,7 @@ class Index:
         else:
             rows = json.loads(data)
             if (not isinstance(rows, dict) or not rows
+                    or any(not isinstance(pointer, str) or not HASH.fullmatch(pointer) for pointer in rows.values())
                     or (len(rows) != 1 if latest else any(version(v) != wanted for v in rows))):
                 raise Error("invalid exact-version index entry")
             self.pin_index = True
@@ -249,19 +275,76 @@ class Index:
             self.exports[key] = {}
         return self.exports[key]
 
+    def history_page(self, path, page):
+        if (path, page) not in self.history_pages:
+            data = json.loads(get(urljoin(self.base, f"{path}/{page}.json"), 32 << 10))
+            rows = data.get("versions") if isinstance(data, dict) else None
+            following = data.get("next_page") if isinstance(data, dict) else None
+            if (not isinstance(rows, dict) or not 1 <= len(rows) <= 32
+                    or any(not isinstance(key, str) or not HASH.fullmatch(key) for key in rows.values())
+                    or (following is not None and (type(following) is not int or following != page + 1))):
+                raise Error("invalid version history page")
+            self.history_pages[path, page] = rows, following
+        return self.history_pages[path, page]
+
+    def history(self, package, symbol, prefix, floor):
+        if self.history_index is False:
+            return None
+        tag = ".".join(map(str, prefix)) if prefix else "*"
+        key = digest(f"{identity(package)}::{identity(symbol)}@{tag}".encode())
+        path = f"{SCHEMA}/history/{key[:2]}/{key}"
+        try:
+            first = self.history_page(path, 1)
+        except Missing:
+            if self.history_index is None:
+                try:
+                    schema = get(urljoin(self.base, f"{SCHEMA}/history/index.json"), 256)
+                except Missing:
+                    self.history_index = False
+                else:
+                    if json.loads(schema) != {"schema": 1}:
+                        raise Error("unsupported version history index schema")
+                    self.history_index = True
+            return iter(()) if self.history_index else None
+        self.history_index = True
+
+        def stream():
+            rows, following = first
+            previous = None
+            while True:
+                for name, pointer in rows.items():
+                    current = version(name)
+                    if current[:len(prefix)] != prefix or (previous is not None and current > previous):
+                        raise Error("version outside its ordered history")
+                    previous = current
+                    if floor is not None and current < floor:
+                        return
+                    yield name, pointer
+                if following is None:
+                    return
+                rows, following = self.history_page(path, following)
+
+        return stream()
+
     def candidates(self, package, symbol, rule, fixed):
         exact = fixed or exact_release(rule)
         primary = None
-        if exact is None and self.pin_index is not False:
-            latest = self.pinned_versions(package, symbol, "latest")
-            if latest == {}:
+        if exact is None:
+            floor = version(rule.removeprefix("^")) if rule and rule != "*" else None
+            prefix = caret_prefix(rule, floor) if floor is not None else ()
+            if not prefix and self.pin_index is not False:
+                latest = self.pinned_versions(package, symbol, "latest")
+                if latest == {}:
+                    return
+                if latest is not None:
+                    primary, pointer = next(iter(latest.items()))
+                    yield primary, pointer
+            history = self.history(package, symbol, prefix, floor)
+            if history is not None:
+                for name, pointer in history:
+                    if name != primary:
+                        yield name, pointer
                 return
-            if latest is not None:
-                name, pointer = next(iter(latest.items()))
-                if allows(name, rule):
-                    primary = name
-                    # Load the version history only if this candidate conflicts.
-                    yield name, pointer
         available = self.versions(package, symbol, exact)
         for name in sorted(available, key=version, reverse=True):
             if name != primary and (not fixed or name == fixed) and allows(name, rule):
@@ -282,11 +365,11 @@ class Index:
     def api(self, spec):
         entry, rule = parse_spec(spec)
         package, symbol = entry.split("::")
-        candidates = self.versions(package, symbol, exact_release(rule) if rule else "latest")
-        selected = max((v for v in candidates if allows(v, rule)), key=version, default=None)
-        if selected is None:
+        chosen = next(self.candidates(package, symbol, rule, None), None)
+        if chosen is None:
             raise Error(f"no published API for {spec}")
-        record = self.object(package, selected, candidates[selected])
+        selected, pointer = chosen
+        record = self.object(package, selected, pointer)
         files = record["files"]
         kind = ("macro" if files[0]["kind"] == "inc" else "object") if files else "alias"
         return {"export": entry, "version": selected, "kind": kind, **record}
@@ -319,9 +402,24 @@ class Alternatives:
 
 
 class Resolver:
-    def __init__(self, index, pinned):
+    def __init__(self, index, pinned, old=None, approved=None):
         self.index = index
         self.pinned = pinned
+        self.old = old
+        self.approved = approved
+
+    def candidates(self, entry, package, symbol, rule, fixed):
+        if self.approved is None:
+            yield from self.index.candidates(package, symbol, rule, fixed)
+            return
+        releases = self.approved.get(entry, {})
+        for release in sorted(releases, key=version, reverse=True):
+            if (fixed and fixed != release) or not allows(release, rule):
+                continue
+            for selected, pointer in self.index.candidates(package, symbol, rule, release):
+                if pointer != releases[release]:
+                    raise Error(f"registry changed approved sparse metadata: {entry}@{selected}")
+                yield selected, pointer
 
     def visit(self, pending):
         versions, files, seen = {}, {}, {}
@@ -362,9 +460,12 @@ class Resolver:
                     continue
                 if entry in seen:
                     continue
-                choices = self.index.candidates(package, symbol, rule, fixed)
+                choices = self.candidates(entry, package, symbol, rule, fixed)
                 choice = next(choices, None)
                 if choice is None:
+                    if self.approved is not None:
+                        problem = Conflict(f"{via}: no approved and published sparse release for {entry}@{fixed or rule or '*'}")
+                        continue
                     problem = Conflict(f"{via}: no independently published object for {entry}@{fixed or rule or '*'}")
                     continue
                 if not fixed:
@@ -372,6 +473,10 @@ class Resolver:
 
             selected, pointer = choice
             # Integrity errors are fatal. Only dependency conflicts can try another version.
+            if self.old and self.old["versions"].get(package) == selected:
+                previous = self.old.get("records", {}).get(entry)
+                if previous is not None and pointer != previous:
+                    raise Error(f"registry changed locked sparse metadata: {entry}@{selected}")
             meta = self.index.object(package, selected, pointer)
             if "bundle_index" in meta:
                 key = (package, selected)
@@ -420,12 +525,6 @@ class Resolver:
 
 def check_unchanged_releases(old, new):
     unchanged = {k for k, v in old["versions"].items() if v == new["versions"].get(k)}
-    previous = old.get("records", {})
-    for export, pointer in new["records"].items():
-        package = export.split("::", 1)[0]
-        if package in unchanged and previous.get(export, pointer) != pointer:
-            raise Error(f"registry changed locked sparse metadata: {export}@{new['versions'][package]}")
-
     # Locks created before records were stored still pin overlapping artifact bytes.
     def artifacts(lock):
         return {(file["kind"], file["name"]): (file["sha256"], file["size"]) for file in lock["files"]}
@@ -442,6 +541,20 @@ def check_versions(lock, full):
         installed = full.get(name, {}).get("version")
         if installed and installed != selected:
             raise Error(f"{name}: asmr.lock uses {installed}, asmr.reuse.lock uses {selected}")
+
+def check_approvals(lock, approved):
+    records = lock.get("records")
+    if not isinstance(records, dict):
+        raise Error("sparse dependency approval requires a lock with export metadata hashes")
+    covered = set()
+    for entry, pointer in records.items():
+        package = entry.split("::", 1)[0]
+        selected = lock["versions"][package]
+        if approved.get(entry, {}).get(selected) != pointer:
+            raise Error(f"sparse metadata is not approved: {entry}@{selected}")
+        covered.add(package)
+    if covered != lock["versions"].keys() or any(parse_spec(root)[0] not in records for root in lock["roots"]):
+        raise Error("sparse lock is missing approved export records")
 
 def validate_transfer(base, package, selected, artifact, filename):
     if (type(artifact["size"]) is not int or artifact["size"] < 0
@@ -639,7 +752,10 @@ def main():
     search.add_argument("--package", help="scope a search or list the package’s published exports")
     search.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
-        commands.add_parser(command).add_argument("exports", nargs="+")
+        action = commands.add_parser(command)
+        action.add_argument("exports", nargs="+")
+        if command == "plan":
+            action.add_argument("--json", action="store_true", help="show the lock without downloading artifacts")
     commands.add_parser("sync").add_argument("--upgrade", action="store_true")
     commands.add_parser("upgrade").add_argument("package", nargs="?")
     scan = commands.add_parser("scan")
@@ -671,11 +787,14 @@ def main():
     with project_lock():
         old = json.loads(LOCK.read_text()) if LOCK.exists() else {"roots": [], "versions": {}, "files": []}
         full = read_toml(FULL_LOCK).get("pkg", {})
+        approved = approved_exports()
         if opts.mode == "sync" and opts.upgrade:
             opts.mode, opts.package = "upgrade", None
         if opts.mode == "sync":
             if LOCK.exists():
                 check_versions(old, full)
+                if approved is not None:
+                    check_approvals(old, approved)
                 install(old)
             return
         if LOCK.exists():
@@ -696,9 +815,12 @@ def main():
         if opts.mode == "upgrade":
             pinned = {k: v for k, v in pinned.items() if opts.package and k != opts.package}
         pinned.update((k, v["version"]) for k, v in full.items())
-        new = Resolver(Index(), pinned).plan(roots.values())
+        new = Resolver(Index(), pinned, old, approved).plan(roots.values())
         check_unchanged_releases(old, new)
-        describe(new)
+        if opts.mode == "plan" and opts.json:
+            sys.stdout.buffer.write(encode(new))
+        else:
+            describe(new)
         if opts.mode != "plan":
             install(new)
             atomic(LOCK, encode(new))

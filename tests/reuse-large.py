@@ -53,7 +53,12 @@ huge_payload:
     Handler.requests.clear()
     api = json.loads(command("api", "huge::huge_leaf@^1"))
     assert api["export"] == "huge::huge_leaf" and api["kind"] == "function"
-    assert len(Handler.requests) == 2 and all(p.startswith("/index/reuse/") for p in Handler.requests)
+    # The local publisher writes the legacy shard and metadata. The production
+    # registry additionally generates paged history, which this mirror lacks.
+    assert len(Handler.requests) == 4, Handler.requests
+    assert all(p.startswith("/index/reuse/v1/history/") for p in Handler.requests[:2])
+    assert Handler.requests[2].startswith("/index/reuse/v1/exports/")
+    assert Handler.requests[3].startswith("/index/reuse/v1/packages/huge/")
     Handler.requests.clear()
     output = command("add", "huge::huge_leaf@^1")
     lock = json.loads((consumer / "asmr.reuse.lock").read_text())

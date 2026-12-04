@@ -51,13 +51,17 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     symbol = "shared_lookup"
     qualified = hashlib.sha256(f"p::{symbol}".encode()).hexdigest()
     qualified_path = f"/reuse/v1/exports/{qualified[:2]}/{qualified}.json"
+    def history(entry, scope, page=1):
+        key = hashlib.sha256(f"{entry}@{scope}".encode()).hexdigest()
+        return f"/reuse/v1/history/{key[:2]}/{key}/{page}.json"
+
     metadata_path = f"/reuse/v1/packages/p/1.0.0/{digest}.json"
     symbol_key = hashlib.sha256(symbol.encode()).hexdigest()
     crowded = schema / "symbols" / symbol_key[:2] / f"{symbol}.json"
     crowded.parent.mkdir(parents=True, exist_ok=True)
     crowded.write_text(json.dumps({
         "p": {"1.0.0": digest},
-        "rival": {f"1.0.{i}": digest for i in range(60_000)},
+        "rival": {"0.2.7": digest, **{f"1.0.{i}": digest for i in range(60_000)}},
     }))
     assert crowded.stat().st_size > 4 << 20
     obj = root / metadata_path[1:]
@@ -71,6 +75,10 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     pin_path = f"/reuse/v1/pins/{pin_key[:2]}/{pin_key}.json"
     exact_record = f"/reuse/v1/packages/rival/{selected}/{digest}.json"
     record = root / exact_record[1:]
+    record.parent.mkdir(parents=True)
+    record.write_bytes(metadata)
+    old_meta = f"/reuse/v1/packages/rival/0.2.7/{digest}.json"
+    record = root / old_meta[1:]
     record.parent.mkdir(parents=True)
     record.write_bytes(metadata)
     latest = "1.0.59999"
@@ -87,6 +95,20 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     legacy = schema / "symbols" / legacy_key[:2] / f"{legacy_name}.json"
     legacy.parent.mkdir(parents=True, exist_ok=True)
     legacy.write_text(json.dumps({"p": {"1.0.0": digest}}))
+    for name, rows in (("gate", {"gate": {"1.0.0": digest}}), ("retry", {"retry": {}})):
+        for i in range(70 if name == "retry" else 1):
+            release = f"1.0.{i}"
+            contents = (json.dumps({"files": [], "requires": [["gate::gate", "=2.0.0" if i > 34 else "=1.0.0"]]}).encode()
+                        if name == "retry" else metadata)
+            pointer = hashlib.sha256(contents).hexdigest()
+            rows[name][release] = pointer
+            dest = schema / "packages" / name / release / f"{pointer}.json"
+            dest.parent.mkdir(parents=True)
+            dest.write_bytes(contents)
+        key = hashlib.sha256(name.encode()).hexdigest()
+        dest = schema / "symbols" / key[:2] / f"{name}.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(rows))
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -128,8 +150,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             Handler.requests.clear()
             info = subprocess.check_output([asmr, "reuse", "api", f"p::{symbol}@^1"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
-            assert Handler.requests == [qualified_path, metadata_path], Handler.requests
+            assert Handler.requests == [history(f"p::{symbol}", "1"), metadata_path], Handler.requests
             assert (root / qualified_path[1:]).stat().st_size < 128
+            for verb in ("api", "plan"):
+                Handler.requests.clear()
+                response = subprocess.check_output([asmr, "reuse", verb, f"rival::{symbol}@^0.2"], cwd=root, env=env)
+                if verb == "api":
+                    assert json.loads(response)["version"] == "0.2.7"
+                assert Handler.requests == [history(f"rival::{symbol}", "0.2"), old_meta], Handler.requests
+            Handler.requests.clear()
+            result = subprocess.run([asmr, "reuse", "api", f"rival::{symbol}@^0.2.8"],
+                                    cwd=root, env=env, capture_output=True, text=True)
+            assert result.returncode and "no published API" in result.stderr
+            assert Handler.requests == [history(f"rival::{symbol}", "0.2")], Handler.requests
 
             assert large_history.stat().st_size > 4 << 20
             assert (root / pin_path[1:]).stat().st_size < 128
@@ -163,7 +196,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert result.returncode != 0
             assert "no published API" in result.stderr
             assert len(Handler.requests) == 2
-            assert Handler.requests[1] == "/reuse/v1/exports/index.json"
+            assert Handler.requests[1] == "/reuse/v1/history/index.json"
+
+            Handler.requests.clear()
+            result = subprocess.check_output([asmr, "reuse", "plan", "--json", "retry::retry"], cwd=root, env=env)
+            assert json.loads(result)["versions"] == {"retry": "1.0.34", "gate": "1.0.0"}
+            assert [p for p in Handler.requests if "/history/" in p] == [
+                history("retry::retry", "*"), history("retry::retry", "*", 2)]
+            assert not any("/exports/" in p or "/symbols/" in p for p in Handler.requests)
 
             (schema / "exports" / "index.json").unlink()
             legacy_qualified = hashlib.sha256(f"p::{legacy_name}".encode()).hexdigest()
@@ -175,6 +215,13 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}@=1.0"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
             assert Handler.requests[1] == "/reuse/v1/pins/index.json"
+            assert Handler.requests[-2:] == ["/" + legacy.relative_to(root).as_posix(), metadata_path]
+            (schema / "history" / "index.json").unlink()
+            (root / history(f"p::{legacy_name}", "1")[1:]).unlink()
+            Handler.requests.clear()
+            info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}@^1"], cwd=root, env=env)
+            assert json.loads(info)["version"] == "1.0.0"
+            assert Handler.requests[1] == "/reuse/v1/history/index.json"
             assert Handler.requests[-2:] == ["/" + legacy.relative_to(root).as_posix(), metadata_path]
         finally:
             server.shutdown()

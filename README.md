@@ -138,9 +138,9 @@ Run `asmr reuse search --package std` to browse that package's exports.
 Both forms fetch one package-specific result page.
 `asmr reuse api` reads an export's requirements, object sizes and available
 GAS or register contracts. A lookup for the latest or an exact version reads
-a compact pointer and one API record. The resolver tries the latest compatible
-entry first and loads older version information when it must backtrack or the
-latest version falls outside the requested range. Older indexes still work.
+a compact pointer and one API record. A caret range jumps to its version prefix.
+If resolving dependencies requires backtracking, ASMR reads older candidates in
+pages of at most 32 versions. Older indexes still work.
 The resolver traverses the required objects before downloading. Objects with
 an identical SHA-256 share a machine-wide cache. A publisher can add a smaller gzip transfer variant with
 `publish-reuse.py --compress`. ASMR verifies both the transfer and the exact
@@ -175,8 +175,28 @@ upgrade of a locked version preserves its dependency edges and rejects changes
 to its URL or SHA-256. Sparse locks bind the registry URL, export metadata and
 artifact hashes. A fresh resolution rejects changed metadata for an already
 locked export of the same version. Older sparse locks still protect overlapping
-artifacts. Commit and review both lockfiles. First installs trust the registry
-and its release owners.
+artifacts. Commit and review both lockfiles. By default, first installs trust
+the registry and its release owners.
+
+To require approval even on the first sparse install, commit an
+`asmr.reuse.trust.toml` file. Set `registry` to the exact registry URL and put
+each reviewed export, version and metadata SHA-256 under `[exports]`. Include
+transitive exports. `asmr reuse plan --json package::export` prints a candidate
+lock without downloading implementations. Use its `versions` and `records`
+fields to prepare the policy after verifying them through a trusted source.
+
+```toml
+registry = "https://asmrsh.github.io/asmr-index"
+
+[exports."example::example_fn"]
+"1.2.3" = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+```
+
+With the policy present, ASMR queries only approved sparse versions. It rejects
+a changed metadata pointer before fetching that record or following its
+dependencies. `asmr sync` also checks the committed sparse lock against the
+approval file without querying registry metadata. Review both files as project
+source. The approval file covers sparse exports; whole packages use `asmr.lock`.
 
 The public registry omits withdrawn releases from new resolution. Existing
 locks can restore the pinned bytes as long as the release assets are available.
