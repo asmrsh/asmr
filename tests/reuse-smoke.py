@@ -47,8 +47,9 @@ exit:
     assert [f["name"] for f in leaf["files"]] == ["mem::mem_strlen"], leaf
     command("reuse", "add", "std::std_print", "gas-macros::gas_nop5")
     plan = json.loads(lock.read_text())
-    assert {f["name"] for f in plan["files"]} == {
-        "gas-macros/gas_nop5", "mem::mem_strlen", "std::std_print", "std::std_strlen", "std::std_write_all"
+    # Older std releases call a separate strlen helper from std_print.
+    assert {f["name"] for f in plan["files"]} - {"std::std_strlen"} == {
+        "gas-macros/gas_nop5", "mem::mem_strlen", "std::std_print", "std::std_write_all"
     }, plan
     assert "0 implementation bytes" in command("reuse", "plan", "std::std_print")
     shutil.rmtree(project / ".asmr")

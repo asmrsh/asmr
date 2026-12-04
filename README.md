@@ -471,9 +471,12 @@ uses no exports from that particular header. Its package still needs an
 entry in the dependency lock. A whole-package installation uses the original
 header with all its exports.
 
-When a checkout switches to sparse dependencies, `asmr sync` can replace old
-headers and remove their companion libraries if they are hardlinked to the
-local verified package cache. Files with unverified ownership stay in place.
+When a checkout switches to sparse dependencies, `asmr sync` recognizes old
+whole-package headers and `lib<package>.a` archives by their hardlinks to the
+local verified package cache. It removes the retired package's projections
+after verifying the sparse artifacts, including for direct calls that need
+no compatibility header. A conflicting file with unverified ownership stops
+the sync and stays in place.
 The source bootstrap uses a fresh dependency directory.
 
 ### Publish sparse artifacts

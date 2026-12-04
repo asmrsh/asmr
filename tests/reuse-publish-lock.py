@@ -303,8 +303,33 @@ _start:
     refused = subprocess.run([asmr, "reuse", "sync"], cwd=middle, env=env, capture_output=True, text=True)
     assert refused.returncode and "cannot replace unmanaged include" in refused.stderr
     manifest.write_text(manifest.read_text().split("[reuse.includes]")[0])
-    run(middle, "reuse", "sync")
+    # Direct sparse calls need no compatibility include. The old archive
+    # would otherwise still be picked up by the native linker.
+    extra_archive = archive.with_name("libprovider-extra.a")
+    native_extra = native_libs / extra_archive.name
+    native_extra.write_bytes(b"old secondary archive")
+    os.link(native_libs / old_archive.name, old_archive)
+    os.link(native_extra, extra_archive)
+    unrelated = archive.with_name("liblocal.a")
+    unrelated.write_bytes(b"local archive")
+    try:
+        os.chdir(middle)
+        with patch.object(Path, "home", return_value=root), patch.dict(os.environ, env):
+            install(middle_lock, {"provider": {"cksum": "1" * 64, "version": "1.0.0"}})
+            assert old_archive.exists() and extra_archive.exists()
+            install(middle_lock, {})
+            install(middle_lock, {})
+    finally:
+        os.chdir(original_directory)
+    assert not old_archive.exists() and not extra_archive.exists()
+    assert unrelated.read_bytes() == b"local archive"
+    assert native_extra.read_bytes() == b"old secondary archive"
     assert alias.read_text() == "# local override\n"
     assert not (middle / ".asmr/include/asmr-reuse/.aliases/provider/legacy.inc").exists()
+
+    old_archive.write_bytes(b"local override")
+    refused = subprocess.run([asmr, "reuse", "sync"], cwd=middle, env=env, capture_output=True, text=True)
+    assert refused.returncode and "cannot replace unmanaged archive" in refused.stderr
+    assert old_archive.read_bytes() == b"local override"
 
 print("Sparse publication preserved pinned function and macro dependencies.")

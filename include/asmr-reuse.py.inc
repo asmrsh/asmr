@@ -1800,15 +1800,20 @@ def regular_inode(path):
 def legacy_projections(collisions, full):
     # An updated checkout can already have the new lock, so the native solver
     # no longer knows which whole-package files it projected. Recognize only
-    # hardlinks to its local verified cache, and only for conflicting aliases.
+    # hardlinks to its local verified cache.
     if not collisions:
         return {}
     cas = Path.home() / ".cache/asmr/cas"
     active = {pkg.get("cksum") for pkg in full.values()}
     pending = {path: regular_inode(path) for path in collisions}
+
+    def unmanaged(path):
+        kind = "archive" if path.parent == LIB.parent else "include"
+        return Error(f"cannot replace unmanaged {kind}: {path}")
+
     for path, inode in pending.items():
-        if inode is None:
-            raise Error(f"cannot replace unmanaged include: {path}")
+        if STATE.is_symlink() or path.parent.is_symlink() or inode is None:
+            raise unmanaged(path)
     obsolete = {}
     for entry in cas.iterdir() if cas.is_dir() else ():
         if not pending:
@@ -1820,9 +1825,9 @@ def legacy_projections(collisions, full):
             continue
         owners = set()
         for path, inode in list(pending.items()):
-            source = tree / "include" / path.parent.name / path.name
-            if inode and not source.parent.is_symlink() and regular_inode(source) == inode:
-                owners.add(path.parent.name)
+            source = tree / path.relative_to(STATE)
+            if not source.parent.is_symlink() and regular_inode(source) == inode:
+                owners.add(collisions[path])
                 del pending[path]
         if not owners:
             continue
@@ -1837,21 +1842,20 @@ def legacy_projections(collisions, full):
                 if dest != LIB and inode and regular_inode(dest) == inode:
                     obsolete[dest] = inode
     if pending:
-        raise Error(f"cannot replace unmanaged include: {next(iter(pending))}")
-    return obsolete
+        raise unmanaged(next(iter(pending)))
+    # Keep the matching include or archive as proof of ownership until the
+    # other links from the same package are gone, so sync can be retried.
+    return dict(sorted(obsolete.items(), key=lambda item: item[0] in collisions))
 
 
-def unproject_legacy(obsolete, aliases):
-    # Keep the alias collision as proof of ownership until the other links
-    # from that package are gone, so an interrupted migration can be retried.
-    aliases = {INC.parent / path for path in aliases}
-    for path in sorted(obsolete, key=lambda path: path in aliases):
-        if path.parent.is_symlink() or regular_inode(path) != obsolete[path]:
+def unproject_legacy(obsolete):
+    for path, inode in obsolete.items():
+        if path.parent.is_symlink() or regular_inode(path) != inode:
             raise Error(f"legacy projection changed during sync: {path}")
         path.unlink()
 
 
-def include_aliases(lock, full):
+def dependency_projections(lock, full):
     specs = read_toml(Path("asmr.toml")).get("reuse", {}).get("includes", {})
     if not isinstance(specs, dict):
         raise Error("[reuse.includes] must be a table")
@@ -1863,7 +1867,11 @@ def include_aliases(lock, full):
     object_packages = {f["name"].split("::", 1)[0] for f in lock["files"] if f["kind"] == "o"}
     aliases = {}
     externs = {}
-    collisions = []
+    collisions = {}
+    for package in sorted(object_packages.difference(full)):
+        path = LIB.parent / f"lib{identity(package)}.a"
+        if path != LIB and (path.exists() or path.is_symlink()):
+            collisions[path] = package
     for path, exports in specs.items():
         parts = path.split("/")
         if len(parts) != 2 or not parts[1].endswith(".inc"):
@@ -1893,7 +1901,7 @@ def include_aliases(lock, full):
                 or (destination.is_symlink() and os.readlink(destination) != target)):
             raise Error(f"cannot replace unmanaged include: {destination}")
         if destination.exists() and not destination.is_symlink():
-            collisions.append(destination)
+            collisions[destination] = package
         aliases[path] = "".join(lines).encode()
     return aliases, externs, legacy_projections(collisions, full)
 
@@ -1962,7 +1970,7 @@ def verify_archive_symbols(archive, artifacts):
 
 def install(lock, full):
     validate_sources(lock)
-    aliases, externs, obsolete = include_aliases(lock, full)
+    aliases, externs, obsolete = dependency_projections(lock, full)
     archive_inputs = {}
     includes = {}
     artifacts = {f["sha256"]: f for f in lock["files"]}
@@ -1989,7 +1997,7 @@ def install(lock, full):
         checked_copy(dest, file["sha256"], file["size"]) for dest, file in includes.items()
     ) and (not archive_inputs or LIB.is_file()):
         verify_include_externs(lock, externs)
-        unproject_legacy(obsolete, aliases)
+        unproject_legacy(obsolete)
         if project_include_aliases(aliases):
             atomic(marker, expected.encode())
         return
@@ -2019,7 +2027,7 @@ def install(lock, full):
         for old in INC.glob("*/*.inc"):
             if old not in includes:
                 old.unlink()
-        unproject_legacy(obsolete, aliases)
+        unproject_legacy(obsolete)
         project_include_aliases(aliases)
         archive_hash = digest(LIB.read_bytes()) if LIB.is_file() else ""
         atomic(marker, f"{install_id} {archive_hash}".encode())
