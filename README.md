@@ -584,6 +584,9 @@ code and data sections as separate objects. An export lists only the private
 objects it can reach through relocations. Multiple imported exports share the
 same copy of each private object. Keep code and data in named GAS sections to
 give the publisher boundaries to split.
+Set `split_unwind_frames = true` to split supported GNU x86-64 `.eh_frame`
+records by their referenced text section. The import retains the relevant
+unwind information. Layouts the publisher cannot split stay together.
 
 With `code_fingerprints = true`, the publisher also fingerprints supported
 functions with reachable private sections, including multi-object exports.

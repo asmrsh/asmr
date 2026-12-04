@@ -6,6 +6,7 @@ HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
 SECTION = struct.Struct("<IIQQQQIIQQ")
 SYMBOL = struct.Struct("<IBBHQQ")
 RELA = struct.Struct("<QQq")
+FRAME_HEADER = struct.Struct("<II")
 ORDINARY_SECTIONS = (b".text", b".rodata", b".data", b".bss")
 SHF_MERGE = 0x10
 SHF_STRINGS = 0x20
@@ -16,6 +17,65 @@ def records(layout, data):
 
 def string(table, offset):
     return table[offset:table.index(0, offset)]
+
+
+def split_frames(data, relocations, text_section):
+    """Group GNU x86-64 FDEs by text section, with the CIEs each group uses."""
+    relocations = sorted(relocations)
+    position = 0
+    cursor = 0
+    cies = {}
+    groups = collections.defaultdict(list)
+    while position + FRAME_HEADER.size <= len(data):
+        size, cie_id = FRAME_HEADER.unpack_from(data, position)
+        end = position + 4 + size
+        if size < 4 or size == 0xffffffff or end > len(data):
+            return {}
+        entries = []
+        while cursor < len(relocations) and relocations[cursor][0] < end:
+            offset, _, _ = relocations[cursor]
+            if offset < position + FRAME_HEADER.size:
+                return {}
+            entries.append(relocations[cursor])
+            cursor += 1
+        entry = position, end, entries
+        if cie_id == 0:
+            cies[position] = entry
+        else:
+            cie = position + 4 - cie_id
+            if cie not in cies or not entries or entries[0][0] != position + FRAME_HEADER.size:
+                return {}
+            _, info, _ = entries[0]
+            if not (section := text_section(info)):
+                return {}
+            groups[section].append((entry, cie))
+        position = end
+    if position != len(data) or cursor != len(relocations) or len(groups) < 2:
+        return {}
+
+    result = {}
+    for section, frames in groups.items():
+        section_data = bytearray()
+        section_relas = bytearray()
+        placed_cies = {}
+
+        def append(entry):
+            start, end, entries = entry
+            offset = len(section_data) - start
+            section_data.extend(data[start:end])
+            for at, info, addend in entries:
+                section_relas.extend(RELA.pack(at + offset, info, addend))
+
+        for entry, cie in frames:
+            if cie not in placed_cies:
+                placed_cies[cie] = len(section_data)
+                append(cies[cie])
+            start = len(section_data)
+            append(entry)
+            struct.pack_into("<I", section_data, start + 4, start + 4 - placed_cies[cie])
+        result[section] = bytes(section_data), bytes(section_relas)
+    return result
+
 
 class Strings:
     def __init__(self):
@@ -64,6 +124,48 @@ class Object:
             self.symbol_names[i].decode(): s[3] for i, s in enumerate(self.symbols)
             if s[1] >> 4 in (1, 2) and s[3] in self.alloc and s[2] & 3 != 1
         }
+
+    def split_unwind_frames(self):
+        for index in sorted(self.alloc):
+            header = self.sections[index]
+            if (self.names[index] != b".eh_frame" or self.section_groups[index]
+                    or header[6] or header[7]):
+                continue
+            if any(self.symbols[s][1] != 3 for s in self.section_symbols[index]):
+                continue
+            relocation_sections = self.relocations[index]
+            if len(relocation_sections) != 1:
+                continue
+            rel = relocation_sections[0]
+            if any(self.symbols[info >> 32][3] == index
+                   for entries in self.relocations.values() for other in entries
+                   for _, info, _ in records(RELA, self.data[other])):
+                continue
+
+            def text_section(info):
+                symbol = self.symbols[info >> 32]
+                section = symbol[3]
+                # R_X86_64_64, R_X86_64_PC32, R_X86_64_PC64
+                if (info & 0xffffffff) in (1, 2, 24) and section in self.alloc and self.sections[section][2] & 4:
+                    return section
+                return None
+
+            fragments = split_frames(self.data[index], records(RELA, self.data[rel]), text_section)
+            if not fragments:
+                continue
+            self.alloc.remove(index)
+            del self.relocations[index]
+            for data, relas in fragments.values():
+                frame = len(self.sections)
+                link = self.sections[rel][6]
+                self.sections.extend([
+                    (*header[:5], len(data), *header[6:]),
+                    (*self.sections[rel][:5], len(relas), link, frame, 8, RELA.size),
+                ])
+                self.names.extend((self.names[index], self.names[rel]))
+                self.data.extend((data, relas))
+                self.alloc.add(frame)
+                self.relocations[frame].append(frame + 1)
 
     def partition(self, split_locals=False):
         links = {i: set() for i in self.alloc}

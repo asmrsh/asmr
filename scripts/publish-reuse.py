@@ -194,6 +194,8 @@ class Package:
             if header_only:
                 sources = [self.header_source(temp)]
             self.elf = self.assemble(temp, sources)
+            if self.elf and self.settings.get("split_unwind_frames", False):
+                self.elf.split_unwind_frames()
             self.public_constants = {}
             if self.settings.get("constant_prefixes") and self.headers:
                 header_obj = self.elf if header_only else self.assemble(temp, [self.header_source(temp)])

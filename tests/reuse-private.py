@@ -24,6 +24,7 @@ symbol_prefix = "counter_"
 
 [reuse]
 split_local_sections = true
+split_unwind_frames = true
 """)
     (provider / "src/counter.s").write_text("""
 .section .bss.counter_state,"aw",@nobits
@@ -32,17 +33,29 @@ state:
     .zero 8
 .section .text.counter_helper,"ax",@progbits
 update:
+    .cfi_startproc
     incq state(%rip)
     ret
+    .cfi_endproc
 .section .text.counter_inc,"ax",@progbits
 .globl counter_inc
 counter_inc:
+    .cfi_startproc
     jmp update
+    .cfi_endproc
 .section .text.counter_get,"ax",@progbits
 .globl counter_get
 counter_get:
+    .cfi_startproc
+    pushq %rbp
+    .cfi_def_cfa_offset 16
+    .cfi_offset %rbp, -16
     movq state(%rip), %rax
+    popq %rbp
+    .cfi_def_cfa_offset 8
+    .cfi_restore %rbp
     ret
+    .cfi_endproc
 """)
     staged = root / "registry"
     subprocess.run([sys.executable, publish, "--out", staged, provider], check=True)
@@ -57,6 +70,10 @@ counter_get:
     get_files = json.loads(lock.read_text())["files"]
     assert len(get_files) == 2, get_files
     assert not any("counter_inc" in item["name"] for item in get_files)
+    get_object = next(item for item in get_files if item["name"] == "counter::counter_get")
+    path = staged / "assets/counter/1.0.0" / f'reuse-{get_object["sha256"]}.o'
+    unwind = subprocess.check_output(["readelf", "-wf", path], text=True)
+    assert unwind.count(" FDE ") == 1 and "DW_CFA_def_cfa_offset: 16" in unwind, unwind
     subprocess.run([asmr, "reuse", "add", "counter::counter_inc"], check=True, cwd=root, env=env)
     all_files = json.loads(lock.read_text())["files"]
     assert len(all_files) == 4, all_files
