@@ -2213,6 +2213,7 @@ def main(asmr_executable=None):
     scan.add_argument("--local", action="store_true", help="use project macro templates already visible to the source")
     scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
+    scan.add_argument("--asff-check", action="store_true", help="run ASFF on the proposed assembly units before writing")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
     scan.add_argument("--clear", action="store_true", help="group consecutive qword stores of zero")
@@ -2329,7 +2330,7 @@ def main(asmr_executable=None):
             tool = os.environ.get("GAS_MACRO", "gas-macro")
             flags = ["--verify"]
             switches = ("workspace", "json", "diff", "net_positive", "locked", "installed_only",
-                        "local", "comments", "api_check", "stack", "args", "clear", "strings", "tables",
+                        "local", "comments", "api_check", "asff_check", "stack", "args", "clear", "strings", "tables",
                         "cases", "callers", "vary_registers", "vary_targets", "unmatched", "cross_project")
             flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
             for name in ("encoding", "discover", "min_instructions"):
