@@ -84,27 +84,30 @@ huge_payload:
     path = consumer / "asmr.reuse.lock"
     combined = path.read_bytes()
     lock_records = json.loads(combined)["records"]
-    peer_paths = set()
+    peer_exports = set()
+    peer_records = set()
     peer_pins = set()
     for symbol in symbols:
         pin = hashlib.sha256(f"peer::{symbol}@1.0.0".encode()).hexdigest()
         peer_pins.add(f"/index/reuse/v1/pins/{pin[:2]}/{pin}.json")
         qualified = hashlib.sha256(f"peer::{symbol}".encode()).hexdigest()
-        peer_paths.add(f"/index/reuse/v1/exports/{qualified[:2]}/{qualified}.json")
-        peer_paths.add(f"/index/reuse/v1/packages/peer/1.0.0/{lock_records[f'peer::{symbol}']}.json")
+        peer_exports.add(f"/index/reuse/v1/exports/{qualified[:2]}/{qualified}.json")
+        peer_records.add(f"/index/reuse/v1/packages/peer/1.0.0/{lock_records[f'peer::{symbol}']}.json")
+    peer_paths = peer_exports | peer_records | peer_pins
 
     publish("1.1.0", 11 * 1024 * 1024)
     Handler.requests.clear()
     assert "0 implementation bytes" in command("upgrade", "huge", "--prefer-locked", "--dry-run")
-    assert (peer_paths | peer_pins).isdisjoint(Handler.requests), Handler.requests
+    assert peer_paths.isdisjoint(Handler.requests), Handler.requests
     cached_count = len(Handler.requests)
     assert path.read_bytes() == combined
 
     Handler.requests.clear()
     assert "0 implementation bytes" in command("upgrade", "huge", "--dry-run")
-    assert peer_paths <= set(Handler.requests), Handler.requests
+    assert peer_exports <= set(Handler.requests), Handler.requests
+    assert peer_records.isdisjoint(Handler.requests), Handler.requests
     ordinary_count = len(Handler.requests)
-    assert ordinary_count >= cached_count + len(peer_paths)
+    assert ordinary_count >= cached_count + len(peer_exports)
     assert path.read_bytes() == combined
 
     # Restore a missing or corrupt immutable record by its exact pinned digest.
@@ -114,7 +117,7 @@ huge_payload:
     Handler.requests.clear()
     assert "0 implementation bytes" in command("upgrade", "huge", "--prefer-locked")
     assert all(not p.startswith("/assets/") for p in Handler.requests), Handler.requests
-    assert (peer_paths | peer_pins).intersection(Handler.requests) == {
+    assert peer_paths.intersection(Handler.requests) == {
         f"/index/reuse/v1/packages/peer/1.0.0/{key}.json"
     }
     updated = json.loads(path.read_text())

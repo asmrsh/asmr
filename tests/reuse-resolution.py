@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert json.loads(lock.read_bytes())["versions"]["choice"] == "1.0.0"
     assert (project / ".asmr/include/asmr-reuse/choice/pick.inc").read_text() == "# chosen\n"
 
-    publish("choice", "pick", "3.0.0", damage="metadata")
+    publish("choice", "pick", "3.0.0", content="# uncached candidate\n", damage="metadata")
     original = lock.read_bytes()
     cli("upgrade", "choice", error="metadata SHA-256 mismatch")
     assert lock.read_bytes() == original

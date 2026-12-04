@@ -676,20 +676,20 @@ class Index:
         kind = ("macro" if files[0]["kind"] == "inc" else "object") if files else "alias"
         return record | {"export": entry, "version": selected, "kind": record.get("kind", kind)}
 
-    def object(self, package, selected, key, *, locked=False):
+    def object(self, package, selected, key):
         cache_key = (package, selected, key)
         if cache_key not in self.objects:
             path = f"{SCHEMA}/packages/{identity(package)}/{identity(selected)}/{key}.json"
             if not HASH.fullmatch(key):
                 raise Error("invalid object metadata hash")
             cached_path = metadata_cache_path(key)
-            if locked or self.prefer_locked:
-                with contextlib.suppress(OSError):
-                    with cached_path.open("rb") as cached_file:
-                        data = cached_file.read(METADATA_LIMIT + 1)
-                    if len(data) <= METADATA_LIMIT and digest(data) == key:
-                        self.objects[cache_key] = json.loads(data)
-                        return self.objects[cache_key]
+            # The selected pointer authenticates the exact bytes, regardless of their source.
+            with contextlib.suppress(OSError):
+                with cached_path.open("rb") as cached_file:
+                    data = cached_file.read(METADATA_LIMIT + 1)
+                if len(data) <= METADATA_LIMIT and digest(data) == key:
+                    self.objects[cache_key] = json.loads(data)
+                    return self.objects[cache_key]
             data = self.fetch(path, METADATA_LIMIT)
             if digest(data) != key:
                 raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
@@ -940,7 +940,7 @@ def api_upgrade_changes(index, old, new):
         if previous == pointer:
             continue
         try:
-            old_record = index.object(package, before, previous, locked=True)
+            old_record = index.object(package, before, previous)
         except Missing:
             changes.append(f"{label}: previous API metadata is unavailable")
             continue
@@ -987,7 +987,7 @@ def upgrade_scope(index, lock, target):
         package, _ = entry.split("::", 1)
         if entry not in records or package not in lock["versions"]:
             raise Error(f"{entry} has no dependency record in asmr.reuse.lock")
-        meta = index.object(package, lock["versions"][package], records[entry], locked=True)
+        meta = index.object(package, lock["versions"][package], records[entry])
         packages.add(package)
         pending.extend(dependency for dependency, _ in meta["requires"])
     return packages

@@ -181,8 +181,9 @@ files from the same lock.
 `asmr sync` restores both dependency sets. Use `--prefer-locked` with
 `asmr reuse add`, `plan` or `remove` to reuse unchanged export pins. ASMR verifies
 cached metadata against the locked hashes and looks up new exports in the registry.
-If the metadata cache is empty, it fetches the exact locked record. An ordinary
-resolution checks registry pointers again.
+An ordinary resolution checks registry pointers again and reuses a metadata
+record from the cache when its SHA-256 matches the selected pointer. A missing
+or damaged cache entry is fetched again.
 
 `asmr reuse upgrade [package]` updates the
 selected version within the declared constraints. Add `--dry-run` to review the

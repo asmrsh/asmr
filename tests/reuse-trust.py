@@ -198,9 +198,11 @@ with tempfile.TemporaryDirectory() as directory:
             result = run("plan", "--json", "main::api")
             planned = json.loads(result.stdout)
             assert planned["records"] == {"main::api": main, "child::api": child}
-            assert len(SparseRegistry.requests) == 4 and SparseRegistry.requests[-1] == child_path
+            assert len(SparseRegistry.requests) == 3 and SparseRegistry.requests[-1] == child_path
+            assert main_path not in SparseRegistry.requests
             assert newer not in SparseRegistry.requests and not lock.exists()
             assert run("add", "main::api").returncode == 0
+            assert len(SparseRegistry.requests) == 2 and all("/pins/" in path for path in SparseRegistry.requests)
             assert json.loads(lock.read_bytes()) == planned
             assert run("sync").returncode == 0 and not SparseRegistry.requests
 
@@ -236,6 +238,13 @@ with tempfile.TemporaryDirectory() as directory:
             assert json.loads(lock.read_bytes()) == planned
 
             metadata = root / "cache/asmr/reuse/metadata" / child[:2] / child
+            publish("main", "1.0.0", [["child::api", "=1.0.0"]])
+            metadata.write_bytes(b"corrupt cache entry")
+            result = run("plan", "--json", "main::api")
+            assert result.returncode == 0 and json.loads(result.stdout) == planned, result
+            assert len(SparseRegistry.requests) == 3 and SparseRegistry.requests[-1] == child_path
+            assert all("/pins/" in path for path in SparseRegistry.requests[:2])
+            assert hashlib.sha256(metadata.read_bytes()).hexdigest() == child
             metadata.write_bytes(b"corrupt cache entry")
             result = run("plan", "--prefer-locked", "--json", "main::api")
             assert result.returncode == 0 and json.loads(result.stdout) == planned, result
@@ -252,7 +261,8 @@ with tempfile.TemporaryDirectory() as directory:
             publish("main", "1.0.0", [["child::api", "=1.0.0"]])
             result = run("add", "main::api")
             assert result.returncode and "registry changed locked sparse metadata: child::api" in result.stderr, result
-            assert len(SparseRegistry.requests) == 3 and changed not in SparseRegistry.requests
+            assert len(SparseRegistry.requests) == 2 and all("/pins/" in path for path in SparseRegistry.requests)
+            assert changed not in SparseRegistry.requests
             assert json.loads(lock.read_bytes()) == planned
         finally:
             server.shutdown()

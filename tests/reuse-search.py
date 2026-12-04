@@ -242,7 +242,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            env = os.environ | {"ASMR_INDEX": f"http://127.0.0.1:{server.server_port}"}
+            env = os.environ | {"ASMR_INDEX": f"http://127.0.0.1:{server.server_port}",
+                                "XDG_CACHE_HOME": str(root / "cache")}
             def match(*args):
                 Handler.requests.clear()
                 answer = subprocess.check_output([asmr, "reuse", "match", *args], cwd=root, env=env)
@@ -441,7 +442,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             )
             brief = {"export": f"p::{symbol}", "kind": "alias", "version": "1.0.0"}
             assert json.loads(result) == [brief, brief] and result.count(b"\n") == 1
-            assert Handler.requests == [history(f"p::{symbol}", "1"), metadata_path], Handler.requests
+            assert Handler.requests == [history(f"p::{symbol}", "1")], Handler.requests
 
             Handler.requests.clear()
             result = subprocess.check_output(
@@ -458,7 +459,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 response = subprocess.check_output([asmr, "reuse", verb, f"rival::{symbol}@^0.2"], cwd=root, env=env)
                 if verb == "api":
                     assert json.loads(response)["version"] == "0.2.7"
-                assert Handler.requests == [history(f"rival::{symbol}", "0.2"), old_meta], Handler.requests
+                assert Handler.requests == [history(f"rival::{symbol}", "0.2")], Handler.requests
             Handler.requests.clear()
             result = subprocess.run([asmr, "reuse", "api", f"rival::{symbol}@^0.2.8"],
                                     cwd=root, env=env, capture_output=True, text=True)
@@ -473,7 +474,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                                                  cwd=root, env=env)
                 if verb == "api":
                     assert json.loads(result)["version"] == selected
-                assert Handler.requests == [pin_path, exact_record], Handler.requests
+                assert Handler.requests == [pin_path], Handler.requests
 
             Handler.requests.clear()
             for verb in ("api", "plan"):
@@ -481,7 +482,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 info = subprocess.check_output([asmr, "reuse", verb, f"rival::{symbol}"], cwd=root, env=env)
                 if verb == "api":
                     assert json.loads(info)["version"] == latest
-                assert Handler.requests == [latest_path, latest_meta], Handler.requests
+                assert Handler.requests == [latest_path], Handler.requests
 
             Handler.requests.clear()
             absent_version = "8.9.10"
@@ -516,14 +517,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}@=1.0"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
             assert Handler.requests[1] == "/reuse/v1/pins/index.json"
-            assert Handler.requests[-2:] == ["/" + legacy.relative_to(root).as_posix(), metadata_path]
+            assert Handler.requests[-1] == "/" + legacy.relative_to(root).as_posix()
             (schema / "history" / "index.json").unlink()
             (root / history(f"p::{legacy_name}", "1")[1:]).unlink()
             Handler.requests.clear()
             info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}@^1"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
             assert Handler.requests[1] == "/reuse/v1/history/index.json"
-            assert Handler.requests[-2:] == ["/" + legacy.relative_to(root).as_posix(), metadata_path]
+            assert Handler.requests[-1] == "/" + legacy.relative_to(root).as_posix()
         finally:
             server.shutdown()
             worker.join()
