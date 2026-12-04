@@ -117,6 +117,19 @@ sv_num_buf:       .space 32
 
 .text
 
+# Consume one version component from %rsi, leaving the delimiter unconsumed.
+.macro parse_version_component value, done
+1:
+    movzbl (%rsi), %eax
+    subl  $'0', %eax
+    cmpl  $9, %eax
+    ja    \done
+    imulq $10, \value, \value
+    addq  %rax, \value
+    incq  %rsi
+    jmp   1b
+.endm
+
 # asmr_semver_parse(rdi=cstr) -> rax = packed u64: (major<<40)|(minor<<20)|patch
 ## Parse a semantic version from the NUL-terminated string in `rdi`.
 ## Returns the packed version in `rax`: major << 40 | minor << 20 | patch.
@@ -136,41 +149,17 @@ asmr_semver_parse:
     xorq  %r8, %r8          # major
     xorq  %r9, %r9          # minor
     xorq  %r10, %r10        # patch
-.Lsp_m_loop:
-    movzbl (%rsi), %eax
-    subl  $'0', %eax
-    cmpl  $9, %eax
-    ja    .Lsp_m_done
-    imulq $10, %r8, %r8
-    addq  %rax, %r8
-    incq  %rsi
-    jmp   .Lsp_m_loop
+    parse_version_component %r8, .Lsp_m_done
 .Lsp_m_done:
     cmpb  $'.', (%rsi)
     jne   .Lsp_pack
     incq  %rsi
-.Lsp_min_loop:
-    movzbl (%rsi), %eax
-    subl  $'0', %eax
-    cmpl  $9, %eax
-    ja    .Lsp_min_done
-    imulq $10, %r9, %r9
-    addq  %rax, %r9
-    incq  %rsi
-    jmp   .Lsp_min_loop
+    parse_version_component %r9, .Lsp_min_done
 .Lsp_min_done:
     cmpb  $'.', (%rsi)
     jne   .Lsp_pack
     incq  %rsi
-.Lsp_pat_loop:
-    movzbl (%rsi), %eax
-    subl  $'0', %eax
-    cmpl  $9, %eax
-    ja    .Lsp_pack
-    imulq $10, %r10, %r10
-    addq  %rax, %r10
-    incq  %rsi
-    jmp   .Lsp_pat_loop
+    parse_version_component %r10, .Lsp_pack
 .Lsp_pack:
     movq  %r8, %rax
     shlq  $40, %rax

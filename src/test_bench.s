@@ -135,23 +135,6 @@ tb_test_failure:
     gas_pop r13, r12, rbx
     jmp   std_print
 
-# Internal: tb_parse_u64(rdi=str) -> rax
-tb_parse_u64:
-    xorq  %rax, %rax
-.Ltp6_l:
-    movzbl (%rdi), %ecx
-    cmpb  $'0', %cl
-    jb    .Ltp6_d
-    cmpb  $'9', %cl
-    ja    .Ltp6_d
-    imulq $10, %rax, %rax
-    subq  $'0', %rcx
-    addq  %rcx, %rax
-    incq  %rdi
-    jmp   .Ltp6_l
-.Ltp6_d:
-    ret
-
 # Internal: tb_access_ok(rdi=path) -> rax = 1 if exists, 0 else
 tb_access_ok:
     movq  $TB_SYS_ACCESS, %rax
@@ -163,60 +146,6 @@ tb_access_ok:
     ret
 .Ltao_yes:
     movq  $1, %rax
-    ret
-
-# Internal: tb_starts_with(rdi=str, rsi=prefix) -> rax (1/0)
-tb_starts_with:
-    xorq  %rcx, %rcx
-.Ltsw_l:
-    movzbl (%rsi,%rcx,1), %edx
-    testb %dl, %dl
-    jz    .Ltsw_yes
-    cmpb  %dl, (%rdi,%rcx,1)
-    jne   .Ltsw_no
-    incq  %rcx
-    jmp   .Ltsw_l
-.Ltsw_yes:
-    movq  $1, %rax
-    ret
-.Ltsw_no:
-    xorq  %rax, %rax
-    ret
-
-# Internal: tb_ends_with(rdi=str, rsi=sfx) -> rax (1/0)
-tb_ends_with:
-    gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    call  mem_strlen
-    movq  %rax, %rcx
-    movq  %r13, %rdi
-    call  mem_strlen
-    cmpq  %rax, %rcx
-    jb    .Ltew_no
-    subq  %rax, %rcx
-    leaq  (%r12,%rcx,1), %rdi
-    movq  %r13, %rsi
-    call  mem_streq
-    jmp   .Ltew_done
-.Ltew_no:
-    xorq  %rax, %rax
-.Ltew_done:
-    gas_pop r13, r12
-    ret
-
-# Internal: tb_strcpy(rdi=dst, rsi=src) -> rax=end_ptr
-tb_strcpy:
-    movq  %rdi, %rax
-.Ltsc_l:
-    movzbl (%rsi), %edx
-    movb  %dl, (%rax)
-    testb %dl, %dl
-    jz    .Ltsc_d
-    incq  %rsi
-    incq  %rax
-    jmp   .Ltsc_l
-.Ltsc_d:
     ret
 
 # Internal: tb_load_manifest() -> populates tb_pkg_name and tb_pkg_kind
@@ -247,12 +176,8 @@ tb_compile_and_link_s:
     movq  %rsi, %r13            # out_bin_path
 
     # Build obj path: "<out_bin_path>.o"
-    leaq  tb_obj_path(%rip), %rdi
-    movq  %r13, %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_str_dot_o(%rip), %rsi
-    call  tb_strcpy
+    copy_cstr tb_obj_path, %r13
+    append_str tb_str_dot_o
 
     # 1. Assemble: /usr/bin/as -I include -I .asmr/include <src> -o <obj>
     leaq  tb_bin_as(%rip), %rax
@@ -287,15 +212,8 @@ tb_compile_and_link_s:
     test_str tb_val_lib
     jz    .Ltcal_deps
 
-    leaq  tb_own_lib(%rip), %rdi
-    leaq  tb_str_build_lib(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_pkg_name(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_str_dot_a(%rip), %rsi
-    call  tb_strcpy
+    copy_str tb_own_lib, tb_str_build_lib
+    append_str tb_pkg_name, tb_str_dot_a
     leaq  tb_own_lib(%rip), %rdi
     call  tb_access_ok
     testq %rax, %rax
@@ -331,7 +249,7 @@ tb_compile_and_link_s:
     leaq  19(%r9), %rdi         # d_name
     gas_push rcx, rdx, r8, rdi
     leaq  tb_sfx_a(%rip), %rsi
-    call  tb_ends_with
+    call  mem_ends_with
     gas_pop rdi, r8, rdx, rcx
     testl %eax, %eax
     jz    .Ltcal_dnext
@@ -344,10 +262,10 @@ tb_compile_and_link_s:
     incq  %r15
     movq  %r8, %rdi
     leaq  tb_str_asmr_lib_p(%rip), %rsi
-    call  tb_strcpy
+    call  mem_strcpy
     popq  %rsi                  # d_name
     movq  %rax, %rdi
-    call  tb_strcpy
+    call  mem_strcpy
     leaq  1(%rax), %r8
     gas_pop rdx, rcx
 
@@ -444,33 +362,23 @@ asmr_cmd_test:
 
     movq  %rbx, %rdi
     leaq  tb_prefix_test(%rip), %rsi
-    call  tb_starts_with
+    call  mem_starts_with
     testq %rax, %rax
     jz    .Ltct_dnext
 
     movq  %rbx, %rdi
     leaq  tb_sfx_s(%rip), %rsi
-    call  tb_ends_with
+    call  mem_ends_with
     testl %eax, %eax
     jz    .Ltct_dnext
 
     # Build src = "tests/<d_name>" and bin = "build/<d_name>.bin"
-    leaq  tb_src_path(%rip), %rdi
-    leaq  tb_tests_dir(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_str_slash(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  tb_strcpy
+    copy_str tb_src_path, tb_tests_dir
+    append_str tb_str_slash
+    append_cstr %rbx
 
-    leaq  tb_bin_path(%rip), %rdi
-    leaq  tb_str_build_dir(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  tb_strcpy
+    copy_str tb_bin_path, tb_str_build_dir
+    append_cstr %rbx
 
     leaq  tb_src_path(%rip), %rdi
     leaq  tb_bin_path(%rip), %rsi
@@ -743,7 +651,7 @@ asmr_cmd_bench:
     cmpq  %r14, %rbx
     jae   .Ltcb_arg_done
     movq  (%r15,%rbx,8), %rdi
-    call  tb_parse_u64
+    call  mem_dec_to_u64
     testq %rax, %rax
     jz    .Ltcb_next_a
     movq  %rax, %r12
@@ -758,16 +666,12 @@ asmr_cmd_bench:
 
     movq  %r13, %rdi
     leaq  tb_sfx_s(%rip), %rsi
-    call  tb_ends_with
+    call  mem_ends_with
     testl %eax, %eax
     jz    .Ltcb_run_bin_target
 
-    leaq  tb_bin_path(%rip), %rdi
-    leaq  tb_str_build_dir(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_prefix_bench(%rip), %rsi
-    call  tb_strcpy
+    copy_str tb_bin_path, tb_str_build_dir
+    append_str tb_prefix_bench
     movq  %r13, %rdi
     leaq  tb_bin_path(%rip), %rsi
     call  tb_compile_and_link_s
@@ -818,31 +722,21 @@ asmr_cmd_bench:
 
     movq  %rbx, %rdi
     leaq  tb_prefix_bench(%rip), %rsi
-    call  tb_starts_with
+    call  mem_starts_with
     testq %rax, %rax
     jz    .Ltcb_bnext
     movq  %rbx, %rdi
     leaq  tb_sfx_s(%rip), %rsi
-    call  tb_ends_with
+    call  mem_ends_with
     testl %eax, %eax
     jz    .Ltcb_bnext
 
-    leaq  tb_src_path(%rip), %rdi
-    leaq  tb_benches_dir(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_str_slash(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  tb_strcpy
+    copy_str tb_src_path, tb_benches_dir
+    append_str tb_str_slash
+    append_cstr %rbx
 
-    leaq  tb_bin_path(%rip), %rdi
-    leaq  tb_str_build_dir(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    movq  %rbx, %rsi
-    call  tb_strcpy
+    copy_str tb_bin_path, tb_str_build_dir
+    append_cstr %rbx
 
     leaq  tb_src_path(%rip), %rdi
     leaq  tb_bin_path(%rip), %rsi
@@ -873,12 +767,8 @@ asmr_cmd_bench:
     test_str tb_val_bin
     jz    .Ltcb_no_bench
 
-    leaq  tb_bin_path(%rip), %rdi
-    leaq  tb_str_build_dir(%rip), %rsi
-    call  tb_strcpy
-    movq  %rax, %rdi
-    leaq  tb_pkg_name(%rip), %rsi
-    call  tb_strcpy
+    copy_str tb_bin_path, tb_str_build_dir
+    append_str tb_pkg_name
     leaq  tb_bin_path(%rip), %rdi
     call  tb_access_ok
     testq %rax, %rax
