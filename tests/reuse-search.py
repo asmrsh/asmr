@@ -146,6 +146,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             dest = schema / "symbols/01" / f"{name}.json"
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(json.dumps({"typed": {"1.0.0": pointer}}))
+    exact_record_bytes = json.dumps({"kind": "macro", "files": [], "requires": [],
+                                     "signature": "exact_needle target"}).encode()
+    exact_pointer = hashlib.sha256(exact_record_bytes).hexdigest()
+    exact_record_path = schema / "packages/precise/2.0.0" / f"{exact_pointer}.json"
+    exact_record_path.parent.mkdir(parents=True)
+    exact_record_path.write_bytes(exact_record_bytes)
+    for name in ["exact_needle", "exact_NEEDLE", *(f"a_exact_needle_{i:02d}" for i in range(40))]:
+        (schema / "symbols/01" / f"{name}.json").write_text(json.dumps({"precise": {"2.0.0": exact_pointer}}))
     oversized = json.dumps({"kind": "macro", "files": [], "requires": [],
                             "signature": "wide " + "字" * 100}).encode()
     pointer = hashlib.sha256(oversized).hexdigest()
@@ -670,6 +678,38 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert all(hit["version"] == "0.10.0" for hit in names)
             assert len(Handler.requests) == 2
             assert all(path.startswith("/reuse/v1/search/") for path in Handler.requests)
+
+            exact_args = ["search", "--exact", "exact_needle", "--contracts", "--brief"]
+            prefix = json.loads(subprocess.check_output([asmr, "reuse", "search", "exact_needle"], cwd=root, env=env))
+            expected = {"export": "precise::exact_needle", "version": "2.0.0", "kind": "macro",
+                        "signature": "exact_needle target"}
+            assert prefix["next_page"] == 2 and not any(row["export"] == expected["export"] for row in prefix["results"])
+            for directory, query, filters in (("exact", "exact_needle", []),
+                    ("exact/kinds/macro", "precise::exact_needle", ["--package", "precise", "--kind", "macro"])):
+                Handler.requests.clear()
+                found = json.loads(subprocess.check_output([asmr, "reuse", *exact_args, *filters], cwd=root, env=env))
+                assert found == {"results": [expected], "next_page": None}, found
+                key = hashlib.sha256(query.encode()).hexdigest()
+                assert Handler.requests == [f"/reuse/v1/search/{directory}/{key[:2]}/{key}/1.json"]
+            exact_page = Handler.requests[0]
+            Handler.compressed[exact_page] = gzip.compress(json.dumps({
+                "results": [{**expected, "export": "precise::exact_NEEDLE"}], "next_page": None,
+            }).encode())
+            proc = subprocess.run([asmr, "reuse", *exact_args, "--package", "precise", "--kind", "macro"],
+                                  cwd=root, env=env, capture_output=True)
+            assert proc.returncode and b"outside the requested scope" in proc.stderr, proc
+            del Handler.compressed[exact_page]
+            Handler.requests.clear()
+            missing = json.loads(subprocess.check_output([asmr, "reuse", "search", "--exact", "exact_Needle"],
+                                                         cwd=root, env=env))
+            assert missing == {"results": [], "next_page": None}, missing
+            assert len(Handler.requests) == 2 and Handler.requests[-1] == "/reuse/v1/search/exact/index.json"
+
+            Handler.requests.clear()
+            shared = json.loads(subprocess.check_output([asmr, "reuse", "search", "--exact", symbol], cwd=root, env=env))
+            assert shared == {"results": [{"export": f"p::{symbol}", "version": "1.0.0"},
+                                          {"export": f"rival::{symbol}", "version": latest}], "next_page": None}
+            assert Handler.requests == [f"/reuse/v1/search/exact/{symbol_key[:2]}/{symbol_key}/1.json"]
 
             Handler.requests.clear()
             hits = subprocess.check_output(

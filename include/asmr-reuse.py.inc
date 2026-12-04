@@ -844,16 +844,20 @@ class Index:
         self.release_head_index = True
         return selected
 
-    def search(self, terms, page, package=None, kind=None, contracts=False):
+    def search(self, terms, page, package=None, kind=None, contracts=False, *, exact=False):
         if page < 1:
             raise Error("search page must be positive")
         if not terms and package is None:
             raise Error("provide a search term or --package")
+        if exact and not terms:
+            raise Error("exact API search requires a symbol name")
         batched = len(terms) > 1
-        terms = list(dict.fromkeys(identity(term).lower() for term in terms)) or [""]
+        terms = list(dict.fromkeys(identity(term) if exact else identity(term).lower() for term in terms)) or [""]
         if package is not None:
             identity(package)
         base = f"{SCHEMA}/search"
+        if exact:
+            base += "/exact"
         directory = base if kind is None else f"{base}/kinds/{kind}"
         empty = {"results": [], "next_page": None}
 
@@ -864,14 +868,15 @@ class Index:
             try:
                 rows, following = discovery_page(self.fetch(path, 32 << 10), page, "API search")
             except Missing:
-                if kind is None and not batched:
+                if kind is None and not exact and not batched:
                     raise
                 return None
             for row in rows:
                 owner, symbol = row["export"].split("::", 1)
                 name = symbol.lower()
+                matches = symbol == term if exact else name.startswith(term) or f"_{term}" in name or f".{term}" in name
                 if ((package is not None and owner != package) or (kind is not None and row.get("kind") != kind)
-                        or not (name.startswith(term) or f"_{term}" in name or f".{term}" in name)):
+                        or not matches):
                     raise Error("API search result is outside the requested scope")
             return {"results": [discovery_fields(row, contracts, contracts) for row in rows], "next_page": following}
 
@@ -880,13 +885,15 @@ class Index:
         else:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 pages = list(pool.map(lookup, terms))
-        if kind is not None and all(result is None for result in pages):
+        if (exact or kind is not None) and all(result is None for result in pages):
+            schema_path = base if exact else f"{base}/kinds"
+            feature = "exact API search" if exact else "API search by kind"
             try:
-                schema = json.loads(self.fetch(f"{base}/kinds/index.json", 256))
+                schema = json.loads(self.fetch(f"{schema_path}/index.json", 256))
             except Missing as error:
-                raise Error("this registry does not provide API search by kind") from error
+                raise Error(f"this registry does not provide {feature}") from error
             if schema != {"schema": 1}:
-                raise Error("unsupported API search kind index schema")
+                raise Error(f"unsupported {feature} index schema")
         if not batched:
             return pages[0] if pages[0] is not None else empty
         return [{"term": term, **(result if result is not None else empty)}
@@ -2009,6 +2016,7 @@ def main():
     search = commands.add_parser("search", help="find API names by start or underscore-separated word")
     search.add_argument("terms", nargs="*", metavar="term")
     search.add_argument("--package", help="scope a search or list the package’s published exports")
+    search.add_argument("--exact", action="store_true", help="match complete case-sensitive export names")
     search.add_argument("--kind", choices=("alias", "constant", "data", "function", "macro"),
                         help="return only one type of API")
     search.add_argument("--contracts", action="store_true", help="include API contracts available in the search page")
@@ -2136,7 +2144,7 @@ def main():
         return
     if opts.mode in ("search", "api"):
         if opts.mode == "search":
-            result = Index().search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts)
+            result = Index().search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts, exact=opts.exact)
         else:
             lock = None
             if opts.locked:
