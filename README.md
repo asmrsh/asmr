@@ -295,6 +295,9 @@ Add `--locked` with a compatible `gas-macro` build to discover linear macros
 from installed locked exports without querying the registry.
 Add `--local` to reuse linear project macros defined in the source or in
 project headers it already includes, including nested headers.
+Add `--api-check` to compare the generated `asmr api` output before and
+after a proposed rewrite. A mismatch blocks `--apply` before any edits
+are written. Set `ASMR_API` to use a specific ASMR executable.
 Add `--args` to group sequential copies of SysV integer argument registers.
 This needs a `gas-macro` build with `gas_save_args` support and the corresponding
 macro in the project dependencies.
