@@ -2498,9 +2498,40 @@ def compare_plans(index, old, full, approved, roots, exports):
     return results
 
 
+def suggested_import_row(entry, spec, record):
+    if record is None:
+        return {"export": entry, "request": spec, "status": "unavailable"}
+    if record["kind"] != "macro":
+        return {"export": entry, "request": spec, "status": "different_kind", "kind": record["kind"]}
+    package = record["export"].split("::", 1)[0]
+    validate_sources({"versions": {package: record["version"]}, "files": record["files"]})
+    return {"request": spec, "status": "available", **api_brief(record)}
+
+
+def check_approved_imports(index, lock, pinned, approved, specs):
+    rows = []
+    for entry, spec in specs.items():
+        package = entry.split("::", 1)[0]
+        releases = approved.get(entry, {})
+        fixed = pinned.get(package)
+        if not releases or (fixed is not None and fixed not in releases):
+            rows.append({"export": entry, "request": spec, "status": "unapproved"})
+            continue
+        try:
+            plan = Resolver(index, pinned, lock, approved).plan((*lock.get("roots", ()), spec))
+        except Conflict as error:
+            rows.append({"export": entry, "request": spec, "status": "conflict", "reason": str(error)})
+            continue
+        if lock:
+            check_unchanged_releases(lock, plan)
+        rows.append(suggested_import_row(entry, spec, index.api(spec, plan)))
+    return rows
+
+
 def check_suggested_imports(report, roots):
     requested = {}
     results = {}
+    approved_index = Index()
     base = registry()
     roots = [path.resolve() for path in roots]
     for project, exports in report["suggested_imports"].items():
@@ -2522,25 +2553,16 @@ def check_suggested_imports(report, roots):
             package = qualified.split("::", 1)[0]
             version_pin = pinned.get(package)
             specs[qualified] = f"{qualified}@={version_pin}" if version_pin else qualified
-        requested[project] = specs
+        approved = approved_exports(directory / TRUST)
+        if approved is not None:
+            results[project] = check_approved_imports(approved_index, lock, pinned, approved, specs)
+        else:
+            requested[project] = specs
 
     distinct = list(dict.fromkeys(spec for specs in requested.values() for spec in specs.values()))
     records = dict(zip(distinct, api_records(distinct, None, allow_missing=True), strict=True))
-    for record in records.values():
-        if record is not None and record["kind"] == "macro":
-            package = record["export"].split("::", 1)[0]
-            validate_sources({"versions": {package: record["version"]}, "files": record["files"]})
     for project, specs in requested.items():
-        rows = []
-        for entry, spec in specs.items():
-            record = records[spec]
-            if record is None:
-                rows.append({"export": entry, "request": spec, "status": "unavailable"})
-            elif record["kind"] != "macro":
-                rows.append({"export": entry, "request": spec, "status": "different_kind", "kind": record["kind"]})
-            else:
-                rows.append({"request": spec, "status": "available", **api_brief(record)})
-        results[project] = rows
+        results[project] = [suggested_import_row(entry, spec, records[spec]) for entry, spec in specs.items()]
     for project, rows in results.items():
         project_stats = report.get("suggested_import_stats", {}).get(project, {})
         for row in rows:

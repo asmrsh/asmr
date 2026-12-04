@@ -465,6 +465,9 @@ the scanner's bundled templates. Use `asmr reuse plan --brief` in the project
 to check whether the pinned registry version has those exports and what they
 would download. Scan again after installing the chosen exports.
 Add `--check-registry` to check all suggested exports in the same command.
+For projects with `asmr.reuse.trust.toml`, this checks the candidate's
+approved dependency closure before marking it available. Unapproved direct
+exports need no registry lookup. The check fetches metadata only.
 The JSON report adds `registry_imports` with availability at each project's
 pinned version and each macro's own transfer size. This reads export
 metadata. Use `reuse plan --brief` for the full transitive download cost.

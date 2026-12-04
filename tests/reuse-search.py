@@ -1356,6 +1356,43 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                                              f"/reuse/v1/pins/{missing_key[:2]}/{missing_key}.json",
                                              "/reuse/v1/pins/index.json"}, Handler.requests
 
+            trusted = root / "scancheck" / "trusted"
+            trusted.mkdir()
+            (trusted / "asmr.toml").write_text('[package]\nname="trusted"\n')
+            approval = trusted / "asmr.reuse.trust.toml"
+            approval_prefix = f'registry = "{env["ASMR_INDEX"]}"\n[exports]\n'
+            dependent_entry = "scancheck::with_dep"
+            raw = json.dumps({"kind": "macro", "requires": [[entry, "=0.2.0"]], "files": []}).encode()
+            dependent_pointer = hashlib.sha256(raw).hexdigest()
+            dependent_key = hashlib.sha256(f"{dependent_entry}@0.2.0".encode()).hexdigest()
+            dependent_pin = schema / "pins" / dependent_key[:2] / f"{dependent_key}.json"
+            dependent_pin.parent.mkdir(parents=True, exist_ok=True)
+            dependent_pin.write_text(json.dumps({"0.2.0": dependent_pointer}))
+            (root / record_path[1:]).with_name(f"{dependent_pointer}.json").write_bytes(raw)
+            scanner.write_text("#!/bin/sh\ncat <<'EOF'\n" +
+                               json.dumps({"suggested_imports": {str(trusted): [dependent_entry]}}) + "\nEOF\n")
+            command = [asmr, "reuse", "scan", "--workspace", trusted, "--suggest-imports", "--check-registry"]
+
+            def trusted_suggestion():
+                Handler.requests.clear()
+                return json.loads(subprocess.check_output(
+                    command, cwd=trusted, env=env | {"GAS_MACRO": str(scanner)}
+                ))["registry_imports"][str(trusted)][0]
+
+            approval.write_text(approval_prefix)
+            assert trusted_suggestion()["status"] == "unapproved"
+            assert not Handler.requests
+            direct = f'"{dependent_entry}" = {{ "0.2.0" = "{dependent_pointer}" }}\n'
+            approval.write_text(approval_prefix + direct)
+            unavailable = trusted_suggestion()
+            assert unavailable["status"] == "conflict" and f"no approved and published sparse release for {entry}" in unavailable["reason"]
+            assert pin_path_scan not in Handler.requests
+            approval.write_text(approval_prefix + direct + f'"{entry}" = {{ "0.2.0" = "{pointer}" }}\n')
+            available = trusted_suggestion()
+            assert available["status"] == "available" and available["requires"] == [[entry, "=0.2.0"]]
+            assert set(Handler.requests) == {pin_path_scan, "/" + dependent_pin.relative_to(root).as_posix()}
+            assert not (trusted / "asmr.reuse.lock").exists() and not (trusted / ".asmr").exists()
+
             Handler.requests.clear()
             result = subprocess.check_output(
                 [asmr, "reuse", "search", "--brief", "--package", "p", "--page", "2"],
