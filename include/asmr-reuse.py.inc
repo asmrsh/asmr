@@ -651,34 +651,63 @@ class Index:
         self.release_head_index = True
         return selected
 
-    def search(self, term, page, package=None, kind=None, contracts=False):
+    def search(self, terms, page, package=None, kind=None, contracts=False):
         if page < 1:
             raise Error("search page must be positive")
-        if term is None and package is None:
+        if not terms and package is None:
             raise Error("provide a search term or --package")
-        query = identity(term).lower() if term is not None else ""
+        batched = len(terms) > 1
+        terms = list(dict.fromkeys(identity(term).lower() for term in terms)) or [""]
         if package is not None:
-            query = f"{identity(package)}::{query}"
-        key = digest(query.encode())
+            identity(package)
         base = f"{SCHEMA}/search"
         directory = base if kind is None else f"{base}/kinds/{kind}"
-        path = f"{directory}/{key[:2]}/{key}/{page}.json"
-        try:
-            result = json.loads(self.fetch(path, 32 << 10))
-        except Missing:
-            if kind is None:
-                raise
+        empty = {"results": [], "next_page": None}
+
+        def lookup(term):
+            query = term if package is None else f"{package}::{term}"
+            key = digest(query.encode())
+            path = f"{directory}/{key[:2]}/{key}/{page}.json"
+            try:
+                result = json.loads(self.fetch(path, 32 << 10))
+            except Missing:
+                if kind is None and not batched:
+                    raise
+                return None
+            rows = result.get("results") if isinstance(result, dict) else None
+            following = result.get("next_page") if isinstance(result, dict) else None
+            if (not isinstance(rows, list) or len(rows) > 32 or "next_page" not in result
+                    or (following is not None and (type(following) is not int or following != page + 1))):
+                raise Error("invalid API search page")
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(row.get("export"), str) or not isinstance(row.get("version"), str):
+                    raise Error("invalid API search result")
+                owner, _, symbol = row["export"].partition("::")
+                identity(owner)
+                identity(symbol)
+                version(row["version"])
+                if (package is not None and owner != package) or (kind is not None and row.get("kind") != kind):
+                    raise Error("API search result is outside the requested scope")
+            if not contracts:
+                rows = [{field: row[field] for field in ("export", "version")} for row in rows]
+            return {"results": rows, "next_page": following}
+
+        if len(terms) == 1:
+            pages = [lookup(terms[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                pages = list(pool.map(lookup, terms))
+        if kind is not None and all(result is None for result in pages):
             try:
                 schema = json.loads(self.fetch(f"{base}/kinds/index.json", 256))
             except Missing as error:
                 raise Error("this registry does not provide API search by kind") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported API search kind index schema")
-            return {"results": [], "next_page": None}
-        if not contracts:
-            result["results"] = [{field: row[field] for field in ("export", "version")}
-                                 for row in result["results"]]
-        return result
+        if not batched:
+            return pages[0] if pages[0] is not None else empty
+        return [{"term": term, **(result if result is not None else empty)}
+                for term, result in zip(terms, pages, strict=True)]
 
     def match_artifacts(self, shas, page, index_name="artifacts", *, contracts=False):
         if page < 1:
@@ -1560,7 +1589,7 @@ def main():
     api.add_argument("--brief", action="store_true", help="show compact API contracts and direct dependencies")
     api.add_argument("--locked", action="store_true", help="read exact API records from asmr.reuse.lock")
     search = commands.add_parser("search", help="find API names by start or underscore-separated word")
-    search.add_argument("term", nargs="?")
+    search.add_argument("terms", nargs="*", metavar="term")
     search.add_argument("--package", help="scope a search or list the package’s published exports")
     search.add_argument("--kind", choices=("alias", "constant", "data", "function", "macro"),
                         help="return only one type of API")
@@ -1670,7 +1699,7 @@ def main():
     if opts.mode in ("search", "api"):
         index = Index(prefer_locked=opts.mode == "api" and opts.locked)
         if opts.mode == "search":
-            result = index.search(opts.term, opts.page, opts.package, opts.kind, opts.contracts)
+            result = index.search(opts.terms, opts.page, opts.package, opts.kind, opts.contracts)
         else:
             lock = None
             if opts.locked:

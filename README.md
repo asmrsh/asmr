@@ -235,6 +235,11 @@ Both forms fetch one package-specific result page.
 Add `--contracts --brief` to see available register contracts, macro
 signatures and constant values in the same page. Use `reuse api` when the
 registry omits a contract or you need the exact version and dependency details.
+Pass several terms to search them in parallel with the same filters, for
+example `asmr reuse search read write --package std --contracts --brief`.
+Batch output is a JSON array in input order, with one page and its
+`next_page` per distinct, case-insensitive term. Missing pages in a batch
+are empty. A batch reads at most one search page per distinct term.
 `asmr reuse api` reads an export's requirements, object sizes and available
 GAS or register contracts. Pass several exports to inspect them in one command:
 

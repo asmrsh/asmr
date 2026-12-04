@@ -426,6 +426,41 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert len(Handler.requests) == 2
             assert all(path.startswith("/reuse/v1/search/") for path in Handler.requests)
 
+            Handler.requests.clear()
+            hits = subprocess.check_output(
+                [asmr, "reuse", "search", "REA", "rea", "no-such-export", "PRO", "--package", "p", "--brief"],
+                cwd=root, env=env,
+            )
+            batch = json.loads(hits)
+            assert [row["term"] for row in batch] == ["rea", "no-such-export", "pro"]
+            assert len(batch[0]["results"]) == 32 and batch[0]["next_page"] == 2
+            assert batch[1] == {"term": "no-such-export", "results": [], "next_page": None}
+            assert batch[2] == {"term": "pro", "results": [{"export": "p::z_probe", "version": "1.0.0"}],
+                                "next_page": None}
+            paths = [hashlib.sha256(f"p::{row['term']}".encode()).hexdigest() for row in batch]
+            assert sorted(Handler.requests) == sorted(f"/reuse/v1/search/{h[:2]}/{h}/1.json" for h in paths)
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "missing", "MISSING",
+                                            "still-missing", "--kind", "macro"], cwd=root, env=env)
+            assert json.loads(hits) == [{"term": term, "results": [], "next_page": None}
+                                       for term in ("missing", "still-missing")]
+            assert len(Handler.requests) == 3 and Handler.requests[-1] == "/reuse/v1/search/kinds/index.json"
+
+            scoped_page = f"/reuse/v1/search/{paths[2][:2]}/{paths[2]}/1.json"
+            for payload, error in (
+                ({"results": [], "next_page": 4}, b"invalid API search page"),
+                ({"results": [{"export": "other::z_probe", "version": "1.0.0"}], "next_page": None},
+                 b"API search result is outside the requested scope"),
+            ):
+                Handler.requests.clear()
+                Handler.compressed[scoped_page] = gzip.compress(json.dumps(payload).encode())
+                proc = subprocess.run([asmr, "reuse", "search", "pro", "--package", "p"],
+                                      cwd=root, env=env, capture_output=True)
+                assert proc.returncode and error in proc.stderr, proc
+                assert Handler.requests == [scoped_page]
+            del Handler.compressed[scoped_page]
+
             for oversized, error in ((gzip.compress(b" " * (32 << 11)), b"response exceeds 32768 bytes"),
                                      (gzip.compress(raw_page)[:-4], b"invalid gzip metadata response"),
                                      (b"x" * (35 << 10), b"compressed response exceeds")):
