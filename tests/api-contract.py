@@ -252,11 +252,12 @@ sample_close_macro:
     scanner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
     output = subprocess.check_output(
         [asmr, "reuse", "scan", "--workspace", "first", "--workspace", "second", "--apply", "--api-check",
-         "--asff-check", "--compact-includes", "--skip-failed", "--only-rule", "gas_nop5", "--only-rule", "gas_nop8"],
+         "--asff-check", "--compact-includes", "--rust-call-aliases", "--skip-failed",
+         "--only-rule", "gas_nop5", "--only-rule", "gas_nop8"],
         cwd=project, env=env, text=True,
     )
     assert output.splitlines() == ["apply", "--verify", "--workspace", "--api-check", "--asff-check",
-                                   "--compact-includes", "--skip-failed",
+                                   "--compact-includes", "--skip-failed", "--rust-call-aliases",
                                    "--only-rule", "gas_nop5", "--only-rule", "gas_nop8",
                                    "--", "first", "second"], output
     output = subprocess.check_output(

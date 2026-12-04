@@ -2472,6 +2472,8 @@ def main(asmr_executable=None):
     scan.add_argument("--strings", action="store_true", help="group labeled strings with a GAS .irp")
     scan.add_argument("--tables", action="store_true", help="group symbol tables with a GAS .irp")
     scan.add_argument("--globals", action="store_true", help="group ELF function exports into GAS .globl lists")
+    scan.add_argument("--rust-call-aliases", action="store_true",
+                      help="shorten repeated calls to local Rust symbols in generated GAS")
     scan.add_argument("--cases", action="store_true", help="group equality branches that jump to different targets")
     scan.add_argument("--discover", type=int, metavar="N", help="report up to N recurring instruction templates")
     scan.add_argument("--min-instructions", type=int, choices=(2, 3, 4, 5),
@@ -2624,7 +2626,7 @@ def main(asmr_executable=None):
             switches = ("workspace", "source_only", "json", "diff", "net_positive", "locked", "installed_only",
                         "local", "comments", "api_check", "asff_check", "compact_includes",
                         "skip_failed", "suggest_imports",
-                        "stack", "args", "clear", "strings", "tables", "globals",
+                        "stack", "args", "clear", "strings", "tables", "globals", "rust_call_aliases",
                         "cases", "callers", "vary_registers", "vary_targets", "vary_immediates",
                         "unmatched", "cross_project")
             flags.extend("--" + name.replace("_", "-") for name in switches if getattr(opts, name))
