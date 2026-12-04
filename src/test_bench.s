@@ -2,6 +2,7 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_cstr.inc"
@@ -126,8 +127,7 @@ tb_print_u64:
 # Internal: tb_test_failure(rdi=path, rsi=exit code)
 tb_test_failure:
     gas_push rbx, r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     print_str tb_str_fail
     movq  %r12, %rdi
     call  std_print
@@ -174,8 +174,9 @@ tb_compile_and_link_s:
     gas_push rbx, r12, r13, r14, r15
     subq  $88, %rsp
 
-    movq  %rdi, %r12            # src_path
-    movq  %rsi, %r13            # out_bin_path
+    # %r12 = src_path
+    # %r13 = out_bin_path
+    gas_save_args r12, r13
 
     # Build obj path: "<out_bin_path>.o"
     copy_cstr tb_obj_path, %r13
@@ -485,8 +486,9 @@ tb_bench_one:
     gas_push rbx, r12, r13, r14, r15
     subq  $88, %rsp             # [0..23]=argv, [24]=min_ns, [32]=max_ns, [40]=sum_ns, [48]=sum_cyc, [56]=t0, [64]=c0
 
-    movq  %rdi, %r12            # exe
-    movq  %rsi, %r13            # iters
+    # %r12 = exe
+    # %r13 = iters
+    gas_save_args r12, r13
     movq  %rdi, 0(%rsp)
     movq  %rdx, 8(%rsp)
     movq  $0, 16(%rsp)

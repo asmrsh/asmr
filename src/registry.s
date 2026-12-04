@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
 .include "asmr-reuse/linux/linux_syscall0.inc"
@@ -108,8 +109,7 @@ asmr_pkg_extdir: .space 1024
 .globl asmr_shard_path
 asmr_shard_path:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     call  mem_strlen
     cmpq  $1, %rax
     je    .Lsh1
@@ -198,9 +198,7 @@ asmr_http_download:
 .globl asmr_release_source_allowed
 asmr_release_source_allowed:
     gas_push r12, r13, r14
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
+    gas_save_args r12, r13, r14
     movq  asmr_g_index(%rip), %rdi
     test_str asmr_default_index
     jz    .Lsource_custom
@@ -350,9 +348,7 @@ asmr_verify_file_sha256:
 # Helper: reg_buf_contains(rdi=buf, rsi=len, rdx=needle_cstr) -> eax=1 if found else 0
 reg_buf_contains:
     gas_push rbx, r12, r13, r14
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
+    gas_save_args r12, r13, r14
     movq  %rdx, %rdi
     call  mem_strlen
     movq  %rax, %rbx          # needle len

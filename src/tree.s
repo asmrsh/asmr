@@ -3,6 +3,7 @@
 # an instant, low-token overview of package metadata, dependencies, include paths,
 # and live register contracts (`in / clobber / ret`).
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/linux/linux_syscall1.inc"
 .include "gas-macros/stack.inc"
@@ -115,8 +116,7 @@ tr_inc_file_buf:  .space 512
 # Internal: tr_ends_with(rdi=str, rsi=suffix) -> eax = 1 if match else 0
 tr_ends_with:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     call  mem_strlen
     movq  %rax, %rcx
     movq  %r13, %rdi
@@ -273,8 +273,9 @@ tr_print_dep_api_inc:
 tr_print_dep_api:
     gas_push rbx, r12, r13, r14
 
-    movq  %rdi, %r12            # dep_name
-    movq  %rsi, %r13            # cksum (may be empty)
+    # %r12 = dep_name
+    # %r13 = cksum (may be empty)
+    gas_save_args r12, r13
 
     # Pick prefix depending on --deps flag
     leaq  tr_dep_api_pfx(%rip), %r14
@@ -365,8 +366,9 @@ tr_print_dep_api:
 # Callback for toml_iter_section(rdi=dep_name, rsi=range_str, rdx=ctx)
 tr_dep_cb:
     gas_push r12, r13
-    movq  %rdi, %r12            # dep_name
-    movq  %rsi, %r13            # range_str
+    # %r12 = dep_name
+    # %r13 = range_str
+    gas_save_args r12, r13
     incq  tr_dep_count(%rip)
 
     # Branch prefix

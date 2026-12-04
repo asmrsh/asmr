@@ -1,6 +1,7 @@
 # src/dup.s — `asmr dup` structural duplicate-logic detector in pure x86_64 GAS assembly (zero libc)
 # Uses: std (mem, io, hash)
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "mem/mem.inc"
@@ -60,8 +61,9 @@ dup_pairs:         .space DUP_MAX_FILES * DUP_MAX_FILES * DUP_PAIR_SIZE
 # Strips comments, skips directives and pure labels, collapses whitespace, normalizes .L* and [0-9]+[fb].
 dup_normalize_line:
     gas_push rbx, r12, r13
-    movq  %rdi, %r12     # src cursor
-    movq  %rsi, %r13     # dst start
+    # %r12 = src cursor
+    # %r13 = dst start
+    gas_save_args r12, r13
     movq  %rsi, %rbx     # dst cursor
 
     # Skip leading spaces/tabs
@@ -412,9 +414,7 @@ dup_record_match:
 
 dup_report_match:
     gas_push r12, r13, r14
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
+    gas_save_args r12, r13, r14
 
     call  dup_print_location
     print_str dup_str_arrow

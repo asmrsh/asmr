@@ -1,6 +1,7 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
@@ -179,9 +180,7 @@ asmr_semver_parse:
 .globl asmr_semver_parse_range
 asmr_semver_parse_range:
     gas_push r12, r13, r14
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
+    gas_save_args r12, r13, r14
 
 .Lspr_ws:
     cmpb  $' ', (%r12)
@@ -252,8 +251,9 @@ asmr_semver_in_range:
 sv_add_constraint:
     gas_push rbx, r12, r13, r14
     subq  $24, %rsp
-    movq  %rdi, %r12            # pkg_name
-    movq  %rsi, %r13            # range_str
+    # %r12 = pkg_name
+    # %r13 = range_str
+    gas_save_args r12, r13
 
     movq  %r13, %rdi
     leaq  0(%rsp), %rsi         # new_lo
@@ -352,9 +352,7 @@ sv_toml_dep_cb:
 # rdi=name, rsi=range, rdx=owner buffer
 sv_record_dep:
     gas_push rbx, r12, r13
-    movq  %rdi, %rbx
-    movq  %rsi, %r12
-    movq  %rdx, %r13
+    gas_save_args rbx, r12, r13
 
     # Only bare package identifiers are allowed in a TOML dependency key.
     xorl  %ecx, %ecx
@@ -832,8 +830,9 @@ sv_resolve_from_index:
 sv_hardlink_dir:
     gas_push rbx, r12, r13, r14, r15
     gas_push rdx
-    movq  %rdi, %r12            # src_dir
-    movq  %rsi, %r13            # dst_dir
+    # %r12 = src_dir
+    # %r13 = dst_dir
+    gas_save_args r12, r13
 
     movq  $STD_SYS_OPEN, %rax
     movq  %r12, %rdi
@@ -918,8 +917,7 @@ sv_unproject_file:
 # Preserve rdi and rsi for the caller.
 sv_same_inode:
     subq  $296, %rsp
-    movq  %rdi, %r8
-    movq  %rsi, %r9
+    gas_save_args r8, r9
     movq  %rsp, %rsi
     movl  $STD_SYS_STAT, %eax
     syscall

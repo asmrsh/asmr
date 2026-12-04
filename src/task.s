@@ -4,6 +4,7 @@
 #   asmr task <name> [args...] # run [tasks].<name> via /bin/sh -c (forwards args)
 #   asmr <name> [args...]      # shorthand fallback when <name> is a [tasks] entry
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "gas-macros/stack.inc"
 .include "gas-macros/branch.inc"
 .include "std/syscall.inc"
@@ -47,8 +48,7 @@ tsk_argv:         .space 544      # up to 68 pointers (sh, -c, cmd, $0, 63 args,
 # Callback for toml_iter_section: rdi = key, rsi = val, rdx = ctx
 tsk_list_cb:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
 
     print_str tsk_item_a
     movq  %r12, %rdi
@@ -84,9 +84,10 @@ tsk_has_pos_ref:
 # Execute task: rdi = task_name, rsi = cmd_str, rdx = extra_arg_start_idx -> rax = exit_code
 tsk_exec:
     gas_push rbx, r12, r13, r14, r15
-    movq  %rdi, %r12           # task_name
-    movq  %rsi, %r13           # cmd_str
-    movq  %rdx, %r14           # extra_arg_start_idx
+    # %r12 = task_name
+    # %r13 = cmd_str
+    # %r14 = extra_arg_start_idx
+    gas_save_args r12, r13, r14
 
     # Print "▸ <name>: <cmd>\n"
     print_str tsk_run_a

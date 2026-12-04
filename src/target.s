@@ -1,6 +1,7 @@
 # src/target.s — Cross-platform & cross-architecture target resolution, toolchain discovery, and QEMU runner
 # Supports: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "gas-macros/stack.inc"
 .include "std/syscall.inc"
@@ -137,9 +138,7 @@ asmr_target_dep_inc_a:    .space 128
 # Helper: rdi = primary_path, rsi = fallback_path, rdx = dst_buf -> rax = 1 if primary, 2 if fallback, 0 if neither
 tgt_pick_tool:
     gas_push r12, r13, r14
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
+    gas_save_args r12, r13, r14
 
     gas_test_jz q, %r12, 1f
     movq  %r12, %rdi
@@ -170,10 +169,7 @@ tgt_pick_tool:
 # Helper: rdi = arch, rsi = os, rdx = triple, rcx = clang_triple
 tgt_set_names:
     gas_push r12, r13, r14, r15
-    movq  %rdi, %r12
-    movq  %rsi, %r13
-    movq  %rdx, %r14
-    movq  %rcx, %r15
+    gas_save_args r12, r13, r14, r15
 
     copy_cstr asmr_target_arch, %r12
     copy_cstr asmr_target_os, %r13

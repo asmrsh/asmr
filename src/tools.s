@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
@@ -189,8 +190,7 @@ tls_is_safe_name:
 # Helper: tls_bin_path(rdi=out_buf, rsi=tool) -> rax = out_buf
 tls_bin_path:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     movq  %r12, %rdi
     movq  asmr_g_home(%rip), %rsi
     call  mem_strcpy
@@ -203,8 +203,7 @@ tls_bin_path:
 # Helper: tls_meta_path(rdi=out_buf, rsi=tool) -> rax = out_buf
 tls_meta_path:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     movq  %r12, %rdi
     movq  asmr_g_home(%rip), %rsi
     call  mem_strcpy
@@ -250,8 +249,7 @@ tls_read_installed_ver:
 # Helper: tls_write_installed_ver(rdi=tool, rsi=vers)
 tls_write_installed_ver:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
     # Ensure ~/.local/share/asmr/installed exists
     copy_cstr tls_meta_buf, asmr_g_home(%rip)
     append_str tls_meta_sub
@@ -320,8 +318,7 @@ asmr_fetch_bin_tool_ver:
 # Installs src_bin_path atomically into ~/.local/bin/<tool> (stored in tls_dst_path) and records version.
 tls_install_binary:
     gas_push r12, r13
-    movq  %rdi, %r12
-    movq  %rsi, %r13
+    gas_save_args r12, r13
 
     # Ensure ~/.local/bin exists
     copy_cstr tls_dst_path, asmr_g_home(%rip)
@@ -466,9 +463,10 @@ asmr_cmd_install:
 # -> rax = 0 on success, 1 on failure
 tls_update_self:
     gas_push r12, r13, r14
-    movq  %rdi, %r14          # target_ver (or 0)
-    movq  %rsi, %r12          # is_check
-    movq  %rdx, %r13          # is_force
+    # %r14 = target_ver (or 0)
+    # %r12 = is_check
+    # %r13 = is_force
+    gas_save_args r14, r12, r13
 
     leaq  tls_pkg_asmr(%rip), %rdi
     movq  %r14, %rsi
@@ -570,10 +568,11 @@ tls_update_self:
 # -> rax = 0 on success, 1 on failure
 tls_update_tool:
     gas_push rbx, r12, r13, r14, r15
-    movq  %rdi, %r12          # tool
-    movq  %rsi, %r13          # target_ver (or 0)
-    movq  %rdx, %r14          # is_check
-    movq  %rcx, %r15          # is_force
+    # %r12 = tool
+    # %r13 = target_ver (or 0)
+    # %r14 = is_check
+    # %r15 = is_force
+    gas_save_args r12, r13, r14, r15
 
     movq  %r12, %rdi
     call  tls_is_safe_name
