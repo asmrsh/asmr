@@ -2066,6 +2066,7 @@ def main():
     scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
     scan.add_argument("--installed-only", action="store_true", help="skip suggestions for headers outside the include paths and lock")
     scan.add_argument("--local", action="store_true", help="use linear project macros already visible to the source")
+    scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
@@ -2170,6 +2171,8 @@ def main():
                 flags.append("--installed-only")
             if opts.local:
                 flags.append("--local")
+            if opts.comments:
+                flags.append("--comments")
             if opts.api_check:
                 flags.append("--api-check")
             if opts.stack:

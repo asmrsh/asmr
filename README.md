@@ -357,6 +357,8 @@ Add `--locked` with a compatible `gas-macro` build to discover linear macros
 from installed locked exports without querying the registry.
 Add `--installed-only` to restrict suggestions to headers available on the
 project's include paths or listed in its sparse lock.
+Add `--comments` with a compatible `gas-macro` to allow replacements that
+carry a single ordinary inline instruction comment.
 Add `--local` to reuse linear project macros defined in the source or in
 project headers it already includes, including nested headers.
 Add `--api-check` to compare the generated `asmr api` output before and
