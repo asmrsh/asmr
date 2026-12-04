@@ -27,6 +27,11 @@ with tempfile.TemporaryDirectory() as temporary:
 .equ DEMO_ZERO, 0
 .equ DEMO_HIGH_BIT, 1 << 63
 .equ INTERNAL_HELPER, 17
+.macro demo_private_macro
+    nop
+.endm
+demo_private_macro
+.purgem demo_private_macro
 .macro demo_load_fd
     movq $DEMO_FD, %rax
 .endm

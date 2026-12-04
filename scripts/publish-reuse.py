@@ -20,7 +20,10 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 reuse = importlib.util.module_from_spec(spec)
 loader.exec_module(reuse)
 
-MACRO = re.compile(r"^[ \t]*\.macro\s+([\w.]+)[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*", re.M | re.S)
+MACRO_EVENT = re.compile(
+    r"^[ \t]*\.macro\s+([\w.]+)[^\n]*\n.*?^[ \t]*\.endm\b[^\n]*"
+    r"|^[ \t]*\.purgem[ \t]+([\w.]+)", re.M | re.S
+)
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
@@ -53,9 +56,12 @@ class Package:
             source = header.read_text()
             if guard := HEADER_GUARD.match(source):
                 self.header_guards.add(guard[1])
-            for match in MACRO.finditer(source):
-                # Prefer the namespaced public include over compatibility copies.
-                self.macros[match[1]] = match[0]
+            for match in MACRO_EVENT.finditer(source):
+                if name := match[1]:
+                    # Prefer the namespaced public include over compatibility copies.
+                    self.macros[name] = match[0]
+                else:
+                    self.macros.pop(match[2], None)
         api = root / "api.inc"
         self.contracts = dict(CONTRACT.findall(api.read_text())) if api.is_file() else {}
         self.path = f"{self.name}/{self.version}"
