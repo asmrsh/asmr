@@ -882,13 +882,17 @@ def check_unchanged_releases(old, new):
             raise Error(f"registry changed locked sparse artifact: {name}@{new['versions'][package]}")
 
 
+def api_field(record, field):
+    value = record.get(field)
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def api_contract(record):
     kind = record.get("kind")
     fields = {"function": "declared_contract", "macro": "signature", "constant": "value"}
     if kind in fields:
         field = fields[kind]
-        value = record.get(field)
-        return kind, field, value if isinstance(value, str) and value.strip() else None
+        return kind, field, api_field(record, field)
     if kind == "alias":
         targets = tuple(sorted(entry for entry, _ in record["requires"]))
         return kind, "targets", targets
@@ -900,6 +904,8 @@ def api_brief(record):
     kind, field, value = api_contract(record)
     if kind in ("function", "macro", "constant") and value is not None:
         summary[field] = value
+    if kind == "macro" and (contract := api_field(record, "declared_contract")) is not None:
+        summary["declared_contract"] = contract
     files = record["files"]
     headers = [f"asmr-reuse/{file['name']}.inc" for file in files if file["kind"] == "inc"]
     if headers:
@@ -909,6 +915,10 @@ def api_brief(record):
     if files:
         summary["download_bytes"] = sum(transfer(file)["size"] for file in files)
     return summary
+
+
+def api_implementation(record):
+    return (sorted((f["kind"], f["name"], f["sha256"]) for f in record["files"]), sorted(record["requires"]))
 
 
 def api_upgrade_changes(index, old, new):
@@ -942,14 +952,19 @@ def api_upgrade_changes(index, old, new):
         elif old_kind == new_kind and old_value is not None and new_value is not None:
             if old_value != new_value:
                 changes.append(f"{label}: {field} changed\n    before: {old_value}\n    after:  {new_value}")
+            if old_kind == "macro":
+                previous_contract = api_field(old_record, "declared_contract")
+                current_contract = api_field(new_record, "declared_contract")
+                if previous_contract is not None and previous_contract != current_contract:
+                    changes.append(f"{label}: declared_contract changed\n    before: {previous_contract}\n"
+                                   f"    after:  {current_contract or '(missing)'}")
+                elif previous_contract is None and api_implementation(old_record) != api_implementation(new_record):
+                    changes.append(f"{label}: compatibility cannot be verified without the previous macro contract")
         else:
             # Older releases may lack a declaration. Identical implementation bytes
             # and requirements let those releases upgrade without guessing a contract.
-            def implementation(record):
-                return (sorted((f["kind"], f["name"], f["sha256"]) for f in record["files"]),
-                        sorted(record["requires"]))
             if (old_value is not None or new_value is not None or old_kind != new_kind
-                    or implementation(old_record) != implementation(new_record)):
+                    or api_implementation(old_record) != api_implementation(new_record)):
                 changes.append(f"{label}: compatibility cannot be verified from its published contract")
     return changes
 

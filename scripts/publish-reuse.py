@@ -23,10 +23,9 @@ loader.exec_module(reuse)
 
 MACRO_EVENT = reuse.MACRO_EVENT
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
-SOURCE_CONTRACT = re.compile(
-    r"^[ \t]*([.\w]+):[ \t]*# asmr-api: (in: [^\r\n|]+ \| clobber: [^\r\n|]+ \| ret: [^\r\n|]+)$",
-    re.M,
-)
+API_CONTRACT = r"in: [^\r\n|]+ \| clobber: [^\r\n|]+ \| ret: [^\r\n|]+"
+SOURCE_CONTRACT = re.compile(rf"^[ \t]*([.\w]+):[ \t]*# asmr-api: ({API_CONTRACT})$", re.M)
+MACRO_CONTRACT = re.compile(rf"^[ \t]*# asmr-api: ({API_CONTRACT})\n(?=[ \t]*\.macro[ \t])", re.M)
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
 MACRO_OPCODE = re.compile(r"^[ \t]*(?:(?:[.\w$@\\]|\\\(\))+:[ \t]*)*([.\w]+)(?=[ \t#;]|$)")
@@ -54,6 +53,7 @@ class Package:
         self.prefix = self.info.get("symbol_prefix", manifest.get("exports", {}).get("prefix", self.name))
         self.headers = sorted((root / "include").rglob("*.inc"))
         self.macros = {}
+        self.macro_contracts = {}
         self.header_guards = set()
         self.declarations = {}
         for header in self.headers:
@@ -61,12 +61,15 @@ class Package:
             self.read_declarations(source)
             if guard := HEADER_GUARD.match(source):
                 self.header_guards.add(guard[1])
+            annotations = {match.end(): match[1] for match in MACRO_CONTRACT.finditer(source)}
             for match in MACRO_EVENT.finditer(source):
                 if name := match[1]:
                     # Prefer the namespaced public include over compatibility copies.
                     self.macros[name] = match[0]
+                    self.macro_contracts[name] = annotations.get(match.start())
                 else:
                     self.macros.pop(match[2], None)
+                    self.macro_contracts.pop(match[2], None)
         api = root / "api.inc"
         self.contracts = dict(CONTRACT.findall(api.read_text())) if api.is_file() else {}
         self.path = f"{self.name}/{self.version}"
@@ -212,6 +215,8 @@ def write_export(out, pkg, symbol, files, required, constant, bundles):
         record["kind"] = "macro"
         macro = pkg.macros[symbol]
         record["signature"] = macro.splitlines()[0].strip().removeprefix(".macro").strip()
+        if contract := pkg.macro_contracts[symbol]:
+            record["declared_contract"] = contract
         if pkg.settings.get("macro_fingerprints") and not required:
             guard = "ASMR_REUSE_" + reuse.digest(f"{pkg.name}::{symbol}".encode())[:24]
             standalone = f".ifndef {guard}\n.equ {guard}, 1\n{macro}\n.endif\n".encode()

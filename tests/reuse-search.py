@@ -122,7 +122,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(rows))
     contracts = {
-        "macro": {"signature": "tag_pick_macro target, width"},
+        "macro": {"signature": "tag_pick_macro target, width",
+                  "declared_contract": "in: rdi | clobber: rax | ret: rax"},
         "constant": {"value": "17"},
         "function": {"declared_contract": "in: rdi | clobber: rax | ret: rax"},
         "data": {},

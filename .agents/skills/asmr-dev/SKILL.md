@@ -35,6 +35,8 @@ macros in the project without replacing the installed ASFF.
   When macros or indirect control flow obscure inference, put the verified
   contract on the exported label, for example
   `foo: # asmr-api: in: rdi | clobber: rax | ret: rax`.
+  For public macros, put the verified `# asmr-api:` contract directly above
+  `.macro` so sparse upgrades can check register effects as well as parameters.
 
 ## Reuse a single function, macro or constant
 

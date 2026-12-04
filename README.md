@@ -187,9 +187,11 @@ resolution checks registry pointers again.
 `asmr reuse upgrade [package]` updates the
 selected version within the declared constraints. Add `--dry-run` to review the
 upgrade without downloading or installing implementations. When a selected
-version changes, ASMR checks the published function register contracts, macro
-signatures, constant values, and alias targets. A changed or unverifiable
+version changes, ASMR checks published register contracts, macro signatures,
+constant values, and alias targets. A changed or unverifiable
 contract blocks the upgrade before the lock or installed files are changed.
+If a macro has no previous declared contract, automatic upgrading requires
+identical implementation hashes and requirements.
 Use `--allow-api-change` after reviewing those items. Exact pins stay exact.
 When the registry publishes package release heads, an upgrade also reports
 direct imports missing from a newer release within the requested version range.
@@ -408,6 +410,9 @@ example_byte: # asmr-api: in: rdi | clobber: rax | ret: rax
 When inference from the instruction stream is incomplete, a verified
 `# asmr-api:` comment on the exported label supplies the contract for
 `asmr api`, `asmr tree` and sparse publication.
+Put the same comment immediately above a public `.macro` to publish the macro's
+inputs, clobbers and outputs. `asmr reuse api --brief` prints the declaration
+alongside the macro signature.
 
 To publish on GitHub Pages, add the [reusable docs workflow](https://github.com/asmrsh/docs-workflow).
 

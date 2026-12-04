@@ -143,6 +143,35 @@ with tempfile.TemporaryDirectory() as temp:
     cli("upgrade", "abi", "--to", "1.2.0", "--allow-api-change")
     assert "abi::invoke@=1.2.0" in json.loads(lock.read_bytes())["roots"]
 
+    macro = {"kind": "macro", "signature": "load target"}
+    registers = "in: rdi | clobber: rax | ret: rax"
+    publish("macro-api", "load", "1.0.0", content="# old\n", declared_contract=registers, **macro)
+    cli("add", "macro-api::load@^1")
+    publish("macro-api", "load", "1.1.0", content="# newer\n", declared_contract=registers, **macro)
+    cli("upgrade", "macro-api")
+    old_macro_lock = lock.read_bytes()
+    macro_header = project / ".asmr/include/asmr-reuse/macro-api/load.inc"
+    publish("macro-api", "load", "1.2.0", content="# changed clobber\n",
+            declared_contract="in: rdi | clobber: rax, rdx | ret: rax", **macro)
+    cli("upgrade", "macro-api", "--dry-run", error="declared_contract changed")
+    assert lock.read_bytes() == old_macro_lock and macro_header.read_text() == "# newer\n"
+    cli("upgrade", "macro-api", "--allow-api-change")
+    old_macro_lock = lock.read_bytes()
+    publish("macro-api", "load", "1.3.0", content="# no contract\n", **macro)
+    cli("upgrade", "macro-api", error="after:  (missing)")
+    assert lock.read_bytes() == old_macro_lock
+    cli("remove", "macro-api::load")
+
+    publish("unannotated", "load", "1.0.0", content="# unchanged\n", **macro)
+    cli("add", "unannotated::load@^1")
+    publish("unannotated", "load", "1.1.0", content="# unchanged\n", **macro)
+    cli("upgrade", "unannotated")
+    publish("unannotated", "load", "1.2.0", content="# different\n", **macro)
+    cli("upgrade", "unannotated", error="without the previous macro contract")
+    publish("unannotated", "load", "1.3.0", content="# unchanged\n", declared_contract=registers, **macro)
+    cli("upgrade", "unannotated")
+    cli("remove", "unannotated::load")
+
     # An unconstrained upgrade also checks transitive APIs whose versions change.
     publish("dep", "token", "1.0.0", kind="constant", value="7")
     publish("client2", "entry", "1.0.0", [("dep::token", "^1")], kind="macro", signature="entry target")

@@ -44,11 +44,15 @@ provider_value:
     movl $40, %eax
     ret
 """, """
+# asmr-api: in: rax | clobber: rax, flags | ret: rax
 .macro provider_add
     addl $2, %eax
 .endm
 """)
     publish(provider)
+    brief = json.loads(run(provider, "reuse", "api", "provider::provider_add", "--brief"))
+    assert brief["signature"] == "provider_add"
+    assert brief["declared_contract"] == "in: rax | clobber: rax, flags | ret: rax"
     middle = package("middle", "lib", """
 .include "provider/legacy.inc"
 .include "provider/unused.inc"
