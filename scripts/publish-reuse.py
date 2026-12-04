@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stage sparse ASMR releases from assembly packages and their build dependencies."""
 import argparse
+from collections import defaultdict
 import gzip
 from io import BytesIO
 import importlib.machinery
@@ -65,6 +66,55 @@ class Package:
         api = root / "api.inc"
         self.contracts = dict(CONTRACT.findall(api.read_text())) if api.is_file() else {}
         self.path = f"{self.name}/{self.version}"
+        self.sparse_objects = defaultdict(list)
+        self.sparse_macros = defaultdict(list)
+
+    def load_sparse_dependencies(self):
+        path = self.root / "asmr.reuse.lock"
+        if not path.is_file():
+            return
+        lock = json.loads(path.read_bytes())
+        reuse.validate_sources(lock)
+        full_lock = self.root / "asmr.lock"
+        if full_lock.is_file():
+            reuse.check_versions(lock, tomllib.loads(full_lock.read_text()).get("pkg", {}))
+        records = lock.get("records")
+        if not isinstance(records, dict):
+            raise reuse.Error(f"{self.name}: refresh asmr.reuse.lock with the current ASMR client")
+        if any(reuse.parse_spec(entry) != (entry, "") or not isinstance(pointer, str)
+               or not reuse.HASH.fullmatch(pointer) for entry, pointer in records.items()):
+            raise reuse.Error(f"{self.name}: invalid sparse export metadata in asmr.reuse.lock")
+        approved = reuse.approved_exports(self.root / reuse.TRUST)
+        if approved is not None:
+            reuse.check_approvals(lock, approved)
+        for file in lock["files"]:
+            name, digest = file["name"], file["sha256"]
+            if file["kind"] == "inc":
+                package, symbol = map(reuse.identity, name.split("/"))
+                header = self.root / ".asmr/include/asmr-reuse" / package / f"{symbol}.inc"
+                data = header.read_bytes() if header.is_file() else b""
+                target = self.sparse_macros
+            else:
+                package = reuse.identity(name.split("::", 1)[0])
+                archive = self.root / ".asmr/lib/libasmr-reuse.a"
+                member = subprocess.run(["ar", "p", archive, f"{digest}.o"], capture_output=True)
+                data = member.stdout if member.returncode == 0 else b""
+                target = self.sparse_objects
+            if len(data) != file["size"] or reuse.digest(data) != digest:
+                raise reuse.Error(f"{self.name}: {name} does not match asmr.reuse.lock; run asmr sync")
+            if file["kind"] == "inc":
+                # Constants are resolved as equates, never as macro operators.
+                symbols = (symbol,) if any(match[1] == symbol
+                                          for match in MACRO_EVENT.finditer(data.decode())) else ()
+            else:
+                symbols = Object(data).exports
+            selected = lock["versions"][package]
+            for symbol in symbols:
+                entry = f"{package}::{symbol}"
+                if entry in records:
+                    candidate = (entry, f"={selected}")
+                    if candidate not in target[symbol]:
+                        target[symbol].append(candidate)
 
     def header_source(self, temp):
         source = temp / "headers.s"
@@ -92,6 +142,7 @@ class Package:
                 if sym[3] == 0xfff1 and name and not name.startswith(b".")}
 
     def build(self):
+        self.load_sparse_dependencies()
         sources = sorted((self.root / "src").glob("*.s"))
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
@@ -227,7 +278,12 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             continue
         def dependency(name):
             provider = owners.get(name)
-            if provider is None:
+            pinned = pkg.sparse_objects.get(name, [])
+            if pinned:
+                if len(pinned) != 1 or (provider and pinned[0][0] != f"{provider.name}::{name}"):
+                    raise reuse.Error(f"{pkg.name}: ambiguous sparse provider for {name}")
+                return pinned[0]
+            if not provider:
                 raise reuse.Error(f"{pkg.name}: unresolved strong symbol {name}")
             return f"{provider.name}::{name}", pkg.rule(provider.name)
         def declared(symbol):
@@ -263,7 +319,7 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                         artifact_name = section_exports[0] if section_exports else f".support.{section}"
                         file = pkg.assets(out, f"{pkg.name}::{artifact_name}", "o", obj, url, compress)
                         deps = [dependency(name) for name in strong if name not in section_exports]
-                        deps += [dependency(name) for name in weak if name in owners]
+                        deps += [dependency(name) for name in weak if name in owners or name in pkg.sparse_objects]
                         artifacts[section] = file, deps
                     file, deps = artifacts[section]
                     files.append(file)
@@ -277,14 +333,19 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             for line in macro.splitlines()[1:]:
                 operator = line.strip().partition(" ")[0].partition("\t")[0]
                 providers = macro_owners.get(operator, {})
-                if operator != name and providers:
-                    choices = [p for p in providers.values() if p is pkg or p.name in pkg.deps]
+                pinned = pkg.sparse_macros.get(operator, [])
+                if operator != name and (providers or pinned):
+                    choices = dict(pinned)
+                    for provider in providers.values():
+                        if provider is pkg or provider.name in pkg.deps:
+                            entry = f"{provider.name}::{operator}"
+                            choices.setdefault(entry, pkg.rule(provider.name))
                     if len(choices) != 1:
                         raise reuse.Error(f"{pkg.name}::{name}: ambiguous macro {operator}")
-                    provider = choices[0]
-                    needed.append((f"{provider.name}::{operator}", pkg.rule(provider.name)))
-                    headers.add(f"{provider.name}/{reuse.identity(operator)}.inc")
-            needed.extend(dependency(token) for token in tokens & owners.keys())
+                    entry, rule = next(iter(choices.items()))
+                    needed.append((entry, rule))
+                    headers.add(entry.replace("::", "/") + ".inc")
+            needed.extend(dependency(token) for token in tokens & (owners.keys() | pkg.sparse_objects.keys()))
             # GAS absolute equates are known after assembly, including included constants.
             equates = "".join(f".ifndef {key}\n.equ {key}, {value}\n.endif\n"
                               for key, value in sorted(pkg.constants.items()) if key in tokens)

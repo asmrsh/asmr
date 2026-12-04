@@ -217,6 +217,9 @@ dependency edges. Newly generated macro headers include their detected macro
 dependencies automatically. Use `[reuse.requires]` in `asmr.toml` for
 requirements invisible to those references, and `[reuse.aliases]` for explicit
 alternate names.
+For providers installed with `asmr reuse add`, the publisher reads their exact
+versions from `asmr.reuse.lock` and verifies their installed artifacts. Pass
+provider checkouts for dependencies resolved through whole packages.
 Section groups and shared local data travel as linkable units. Inspect reported
 group sizes during review.
 

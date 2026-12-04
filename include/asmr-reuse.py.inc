@@ -43,10 +43,10 @@ class Missing(Error):
 class Conflict(Error):
     pass
 
-def approved_exports():
-    if not TRUST.exists():
+def approved_exports(path=TRUST):
+    if not path.exists():
         return None
-    policy = read_toml(TRUST)
+    policy = read_toml(path)
     if policy.get("registry") != registry():
         raise Error("sparse dependency approval belongs to a different ASMR registry")
     exports = policy.get("exports", {})
