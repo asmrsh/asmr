@@ -2115,10 +2115,10 @@ def main():
     scan.add_argument("--encoding", help="measure with a tiktoken encoding instead of UTF-8 bytes")
     scan.add_argument("--net-positive", action="store_true", help="keep only edits that pay for their macro definitions")
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
-                      help="verify rewrites using a locked linear macro")
-    scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
+                      help="verify rewrites using a locked macro template")
+    scan.add_argument("--locked", action="store_true", help="discover macro templates in installed locked exports")
     scan.add_argument("--installed-only", action="store_true", help="skip suggestions for headers outside the include paths and lock")
-    scan.add_argument("--local", action="store_true", help="use linear project macros already visible to the source")
+    scan.add_argument("--local", action="store_true", help="use project macro templates already visible to the source")
     scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
