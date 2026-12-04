@@ -348,6 +348,8 @@ that export. Use the existing package-level `asmr add` when you want the whole p
 `asmr reuse scan --staged` delegates exact template checks to the `gas-macro` CLI
 on PATH. With a compatible `gas-macro`, `asmr reuse scan --workspace . --json`
 scans the ASMR projects below the given directory in one read-only pass.
+With a compatible scanner, headers with direct same-project assembly callers
+are verified through those source files.
 Add `--diff` to include proposed source changes. Use `--staged --apply` in
 the project when applying a reviewed rewrite.
 Use `--net-positive --encoding o200k_base` to keep only groups
