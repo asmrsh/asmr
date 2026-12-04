@@ -149,11 +149,14 @@ The script verifies the sparse object and writes a separate search record bound
 to the existing release metadata and artifact hashes. The index generator
 uses the record without changing the published export or any consumer lock.
 
-Use `asmr reuse match --functions module.o` to check several independent
-function sections from one object. This accepts objects assembled with
+Use `asmr reuse match --functions module.o` to check multiple functions in one
+object. This accepts objects assembled with
 COMDAT function sections or compiled with `-ffunction-sections`. It also
 accepts a sized local function that covers its section, or multiple strong
-exports that name the same section entry. ASMR skips sections with
+exports that name the same section entry. A shared executable section can
+provide individual functions with explicit ELF function types and sizes,
+such as GAS `.type` and `.size` directives. Their ranges must be unambiguous.
+ASMR skips functions with
 relocations by default and queries each distinct eligible code hash once.
 Results list the symbols for each match and omit ambiguous names.
 Repeat `--functions` or `--macros` to search multiple files in one command.

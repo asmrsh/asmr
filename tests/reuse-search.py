@@ -362,6 +362,15 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     relocated = assemble_fixture("relocated", ".text\n.globl relocated\nrelocated:\n"
                                  "    leaq external(%rip), %rax\n    ret\n")
     multiple = assemble_fixture("multiple", ".text\n.globl a, b\na:\n    ret\nb:\n    ret\n")
+    sized = assemble_fixture("sized", ".text\n.type code_original,@function\n" + "".join(
+        f".globl {name}\n.type {name},@function\n{name}:\n{text}.size {name},.-{name}\n"
+        for name, text in (("plain", body), ("redirect", "    call code_original\n    ret\n"))
+    ))
+    unsized = assemble_fixture("unsized", ".text\n.globl plain\n.type plain,@function\nplain:\n" + body
+                               + ".globl tail\ntail:\n    ret\n")
+    overlap = assemble_fixture("overlap", ".text\n.globl first, second\n.type first,@function\n"
+                               ".type second,@function\nfirst:\n    nop\nsecond:\n"
+                               + body + ".size second,.-second\n.size first,.-first\n")
     sections = assemble_fixture("sections", "".join(
         f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n' + text
         for name, text in (("alpha", body), ("beta", body), ("gamma", body.replace("$7", "$8")),
@@ -519,6 +528,18 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json", missing_code,
             ]), Handler.requests
             assert match("--functions", multiple) == {"checked": 0, "matches": []}
+            assert not Handler.requests
+            sized_match = match("--functions", sized, "--extern-relocs")
+            assert sized_match["checked"] == 2, sized_match
+            assert {row["symbols"][0]: row["results"][0]["export"] for row in sized_match["matches"]} == {
+                "plain": "code::code_original",
+                "redirect": "code::code_wrapper",
+            }, sized_match
+            assert sorted(Handler.requests) == sorted(
+                f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, wrapper_hash)
+            ), Handler.requests
+            assert match("--functions", unsized) == {"checked": 0, "matches": []}
+            assert match("--functions", overlap) == {"checked": 0, "matches": []}
             assert not Handler.requests
             assert match("--functions", combined) == {
                 "checked": 3,

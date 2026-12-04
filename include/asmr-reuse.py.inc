@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resolve, lock and fetch individual ASMR exports."""
 import argparse
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -152,52 +153,60 @@ def macro_fingerprints(data, ignore_param_names=False):
     return {name: sha for name, sha in found.items() if sha is not None and name not in ambiguous}
 
 
-def code_relocations(data, sections, relocations, symtab, symbols, strings, code, external, read_only,
-                     caller, entry_points):
+def read_code_relocations(data, sections, relocations, symtab):
     entries = []
     for section_id in relocations:
         _, kind, _, _, offset, size, link, _, _, stride = sections[section_id]
         if (kind != 4 or link != symtab or stride != ELF_RELA.size or size % stride
                 or offset < ELF_HEADER.size or offset + size > len(data)):
             return None
-        for at, info, addend in ELF_RELA.iter_unpack(memoryview(data)[offset:offset + size]):
-            index, operation = info >> 32, info & 0xffffffff
-            # PC32 and PLT32 occupy four bytes and carry explicit addends.
-            if operation not in (2, 4) or at + 4 > len(code) or index >= len(symbols):
+        entries.extend(ELF_RELA.iter_unpack(memoryview(data)[offset:offset + size]))
+    return sorted(entries)
+
+
+def code_relocations(relocations, symbols, strings, code, external, read_only, caller, entry_points,
+                     start=0, caller_entry=None):
+    entries = []
+    for offset, info, addend in relocations:
+        at = offset - start
+        index, operation = info >> 32, info & 0xffffffff
+        # PC32 and PLT32 occupy four bytes and carry explicit addends.
+        if operation not in (2, 4) or at + 4 > len(code) or index >= len(symbols):
+            return None
+        name, kind, visibility, section, value, extent = symbols[index]
+        if section in read_only:
+            alignment, size, checksum = read_only[section]
+            # Only RIP-relative LEA forms with a trailing disp32 are supported.
+            target = value + addend + 4
+            instruction = code[at - 3:at] if at >= 3 else b""
+            if (operation != 2 or visibility or kind not in (0, 1, 3)
+                    or not 0 <= target < size or len(instruction) != 3
+                    or instruction[0] & 0xf8 != 0x48 or instruction[1] != 0x8d
+                    or instruction[2] & 0xc7 != 0x05):
                 return None
-            name, kind, visibility, section, value, extent = symbols[index]
-            if section in read_only:
-                alignment, size, checksum = read_only[section]
-                # Only RIP-relative LEA forms with a trailing disp32 are supported.
-                target = value + addend + 4
-                instruction = code[at - 3:at] if at >= 3 else b""
-                if (operation != 2 or visibility or kind not in (0, 1, 3)
-                        or not 0 <= target < size or len(instruction) != 3
-                        or instruction[0] & 0xf8 != 0x48 or instruction[1] != 0x8d
-                        or instruction[2] & 0xc7 != 0x05):
+            entries.append((at, operation, target, section, alignment, checksum))
+            continue
+        if not external or kind not in (0x10, 0x12) or visibility:
+            return None
+        if section:
+            # A full module may define this named dependency in another
+            # independent function section. Sparse extraction makes it undefined.
+            entry = (name, kind, visibility, value, extent)
+            if entry_points.get(section) != entry and not (section == caller and caller_entry == entry):
+                return None
+            if section == caller:
+                # Keep a symbolic self-call distinct from a call to another export.
+                if (operation != 4 or addend != -4 or not at
+                        or code[at - 1] != 0xe8 or code[at:at + 4] != bytes(4)):
                     return None
-                entries.append((at, operation, target, section, alignment, checksum))
+                entries.append((at, operation, addend, "self-call"))
                 continue
-            if not external or kind not in (0x10, 0x12) or visibility:
-                return None
-            if section:
-                # A full module may define this named dependency in another
-                # independent function section. Sparse extraction makes it undefined.
-                if entry_points.get(section) != (name, kind, visibility, value, extent):
-                    return None
-                if section == caller:
-                    # Keep a symbolic self-call distinct from a call to another export.
-                    if (operation != 4 or addend != -4 or not at
-                            or code[at - 1] != 0xe8 or code[at:at + 4] != bytes(4)):
-                        return None
-                    entries.append((at, operation, addend, "self-call"))
-                    continue
-            elif value or extent:
-                return None
-            end = strings.find(b"\0", name)
-            if end <= name:
-                return None
-            entries.append((at, operation, addend, kind, strings[name:end].hex()))
+        elif value or extent:
+            return None
+        end = strings.find(b"\0", name)
+        if end <= name:
+            return None
+        entries.append((at, operation, addend, kind, strings[name:end].hex()))
     entries.sort()
     if any(right[0] < left[0] + 4 for left, right in zip(entries, entries[1:])):
         return None
@@ -277,8 +286,8 @@ def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings
     return None
 
 
-def code_fingerprints(data, standalone=False, external=False, read_only=False, private=False):
-    """Hash independent function sections of a relocatable x86-64 object."""
+def code_fingerprints(data, standalone=False, external=False, read_only=False, private=False, sized=False):
+    """Hash independent functions, optionally including sized entries in shared sections."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
     header = ELF_HEADER.unpack_from(data)
@@ -376,9 +385,27 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False, p
                 if all(not visibility and value == 0 and extent == size
                        for _, _, visibility, value, extent in local):
                     matches[index] = [entry[0] for entry in local]
+    windows = {(index, 0, candidates[index][1]): names for index, names in matches.items()}
+    sized_entries = {}
+    if sized and not (standalone or private):
+        for index, (_, size) in candidates.items():
+            if index in matches:
+                continue
+            entries = sorted([*exports.get(index, ()), *local_functions.get(index, ())], key=lambda item: item[3])
+            previous_end = -1
+            for position, entry in enumerate(entries):
+                name, info, visibility, value, extent = entry
+                limit = entries[position + 1][3] if position + 1 < len(entries) else size
+                end = value + extent
+                if (info in (2, 0x12) and not visibility and extent and value >= previous_end
+                        and end <= min(limit, size)):
+                    key = (index, value, extent)
+                    windows[key] = [name]
+                    sized_entries[key] = entry
+                previous_end = max(previous_end, value + max(1, extent))
     symbol_names = {}
     occurrences = Counter()
-    for names_in_section in matches.values():
+    for names_in_section in windows.values():
         for name in names_in_section:
             end = strings.find(b"\0", name)
             if end <= name:
@@ -387,29 +414,50 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False, p
             symbol_names[name] = symbol
             occurrences[symbol] += 1
     result = {}
-    for index, symbol_offsets in matches.items():
-        if (index in relocated) != (private or external or read_only):
-            continue
-        offset, size = candidates[index]
-        payload = data[offset:offset + size]
+    relocation_cache = {}
+    for window, symbol_offsets in windows.items():
+        index, begin, size = window
+        offset, section_size = candidates[index]
+        payload = data[offset + begin:offset + begin + size]
         if private:
+            if index not in relocated:
+                continue
             fingerprint = private_code_fingerprint(data, sections, relocated, symtab_index, symbols, strings,
                                                    index, entry_points[index][3])
             if fingerprint is None:
                 continue
-        elif external or read_only:
-            relocation_data = code_relocations(data, sections, relocated[index], symtab_index,
-                                               symbols, strings, payload, external, constant_sections,
-                                               index, entry_points)
-            if relocation_data is None:
-                continue
-            relocs, uses_constants = relocation_data
-            if read_only != uses_constants:
-                continue
-            domain = b"asmr/x86_64/code-rodata/v1\0" if uses_constants else b"asmr/x86_64/code-external/v1\0"
-            fingerprint = digest(domain + encode([digest(payload), relocs]))
         else:
-            fingerprint = digest(b"asmr/x86_64/code/v1\0" + payload)
+            if index not in relocation_cache:
+                relocation_cache[index] = read_code_relocations(data, sections, relocated.get(index, ()), symtab_index)
+            all_relocations = relocation_cache[index]
+            if all_relocations is None:
+                continue
+            relocs = all_relocations
+            if window in sized_entries:
+                left = bisect_left(all_relocations, (begin,))
+                right = bisect_left(all_relocations, (begin + size,))
+                # A relocation originating outside the function must not write into it.
+                nearby = bisect_left(all_relocations, (begin - 15,), 0, left)
+                if any(at + (4 if (info & 0xffffffff) in (2, 4) else 16) > begin
+                       for at, info, _ in all_relocations[nearby:left]):
+                    continue
+                if all_relocations and all_relocations[-1][0] >= section_size:
+                    continue
+                relocs = all_relocations[left:right]
+            if bool(relocs) != bool(external or read_only):
+                continue
+            if not relocs:
+                fingerprint = digest(b"asmr/x86_64/code/v1\0" + payload)
+            else:
+                relocation_data = code_relocations(relocs, symbols, strings, payload, external, constant_sections,
+                                                   index, entry_points, begin, sized_entries.get(window))
+                if relocation_data is None:
+                    continue
+                relocs, uses_constants = relocation_data
+                if read_only != uses_constants:
+                    continue
+                domain = b"asmr/x86_64/code-rodata/v1\0" if uses_constants else b"asmr/x86_64/code-external/v1\0"
+                fingerprint = digest(domain + encode([digest(payload), relocs]))
         for name in symbol_offsets:
             symbol = symbol_names[name]
             if occurrences[symbol] == 1:
@@ -1156,16 +1204,16 @@ def match_function_input(data, opts):
             remaining -= len(support)
         fingerprints = code_fingerprints(link_private_objects(objects), private=True)
     else:
-        fingerprints = code_fingerprints(data)
+        fingerprints = code_fingerprints(data, sized=True)
     if fingerprints is None:
         raise Error("expected a valid x86-64 relocatable object within the code size limit")
     if opts.extern_relocs:
-        external = code_fingerprints(data, external=True)
+        external = code_fingerprints(data, external=True, sized=True)
         if external is None:
             raise Error("invalid symbol in external-relocation match input")
         fingerprints.update(external)
     if opts.rodata:
-        constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True)
+        constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True, sized=True)
         if constants is None:
             raise Error("invalid read-only-data match input")
         fingerprints.update(constants)
@@ -2220,7 +2268,7 @@ def main(asmr_executable=None):
     source.add_argument("--file", type=Path, help="hash a local sparse artifact")
     source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
     source.add_argument("--functions", type=Path, action="append",
-                        help="match function sections in an object (repeatable)")
+                        help="match independent or explicitly sized functions in an object (repeatable)")
     source.add_argument("--macros", type=Path, action="append",
                         help="match GAS macro definitions in a source file (repeatable)")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
