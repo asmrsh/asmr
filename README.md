@@ -423,6 +423,8 @@ Add `--rust-call-aliases` to abbreviate repeated calls to local Rust symbols
 in generated assembly.
 Add `--rust-declarations` to group repeated Rust function declarations into
 verified local GAS macros.
+Add `--data-runs` to pack consecutive integer data directives while keeping
+their labels and alignment.
 Add `--asff-check` to run the project’s ASFF checker on the proposed units
 before writing. The scanner uses `ASMR_ASFF` when set.
 Add `--skip-failed` with `--apply` to apply independent changes that pass
