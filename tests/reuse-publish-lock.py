@@ -38,6 +38,68 @@ with tempfile.TemporaryDirectory() as directory:
         return subprocess.run([sys.executable, publisher, "--out", out, project], env=env, text=True,
                               capture_output=True, check=check, timeout=20)
 
+    branch_helper = r""".macro gas_je_any width, value, target, immediates:vararg
+    .irp immediate, \immediates
+        cmp\width\() \immediate, \value
+        je \target
+    .endr
+.endm
+"""
+    branches = package("gas-macros", "lib", "", branch_helper)
+    publish(branches)
+    branch_source = r""".include "asmr-reuse/gas-macros/gas_je_any.inc"
+.macro wrapper_whitespace target
+    gas_je_any l, %eax, \target, $' ', $'\t', $'\r', $'\n'
+.endm
+.macro wrapper_with_register target
+    gas_je_any l, %eax, \target, %edx
+.endm
+.macro wrapper_with_operands width, value, target
+    gas_je_any \width, "\value", \target, $1, $3
+.endm
+"""
+    wrapper = package("wrapper", "lib", "", branch_source)
+    run(wrapper, "reuse", "add", "gas-macros::gas_je_any@=1.0.0")
+    publish(wrapper)
+    ordinary = json.loads(run(wrapper, "reuse", "api", "wrapper::wrapper_whitespace"))
+    assert ordinary["requires"] == [["gas-macros::gas_je_any", "=1.0.0"]]
+    with (wrapper / "asmr.toml").open("a") as config:
+        config.write("\n[reuse]\ninline_branch_wrappers=true\nmacro_fingerprints=true\n")
+    optimized = root / "optimized"
+    publish(wrapper, optimized)
+
+    def branch_record(name):
+        reuse = optimized / "index/reuse/v1"
+        pointers = json.loads(next((reuse / "symbols").glob(f"*/{name}.json")).read_bytes())
+        pointer = pointers["wrapper"]["1.0.0"]
+        return json.loads((reuse / f"packages/wrapper/1.0.0/{pointer}.json").read_bytes())
+
+    inline = branch_record("wrapper_whitespace")
+    assert inline["requires"] == [] and "macro_sha256" in inline
+    assert branch_record("wrapper_with_register")["requires"] == ordinary["requires"]
+    selected_file = inline["files"][0]
+    asset = optimized / "assets/wrapper/1.0.0" / f"reuse-{selected_file['sha256']}.inc"
+    operands = branch_record("wrapper_with_operands")
+    assert operands["requires"] == []
+    other = optimized / "assets/wrapper/1.0.0" / f"reuse-{operands['files'][0]['sha256']}.inc"
+    assert asset.stat().st_size < sum(
+        meta["files"][0]["size"] for meta in (ordinary, json.loads(run(wrapper, "reuse", "api", "gas-macros::gas_je_any")))
+    )
+    objects = []
+    for text in (branch_source, asset.read_text() + other.read_text()):
+        source = root / "branch-probe.s"
+        source.write_text(text + "\n.text\n.globl probe\nprobe:\n"
+                          "    wrapper_whitespace 1f\n"
+                          "    wrapper_with_operands l, %ecx, 1f\n"
+                          '    wrapper_with_operands b, "(%rdi,%rsi,2)", 1f\n'
+                          "    xorl %eax, %eax\n1:  ret\n")
+        obj = source.with_suffix(".o")
+        subprocess.run(["as", "--fatal-warnings", "-I", wrapper / ".asmr/include", "-o", obj, source], check=True)
+        code = source.with_suffix(".bin")
+        subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, code], check=True)
+        objects.append(code.read_bytes())
+    assert objects[0] == objects[1]
+
     provider = package("provider", "lib", """
 .globl provider_value
 provider_value:

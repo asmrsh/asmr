@@ -452,6 +452,12 @@ provider checkouts for dependencies resolved through whole packages.
 Section groups and shared local data travel as linkable units. Inspect reported
 group sizes during review.
 
+Set `inline_branch_wrappers = true` under `[reuse]` to expand simple wrappers
+around `gas-macros::gas_je_any` into standalone sparse headers. The publisher
+checks the exact template from the lock or from the `gas-macros` source itself.
+Supported wrappers supply literal immediates. Other calls keep their regular
+sparse dependency. The source still uses the shared macro.
+
 Set `constant_prefixes = ["NAME_"]` under `[reuse]` to expose matching
 GNU as absolute symbols from public headers. The publisher assembles the headers
 to read their values and skips include guards and implementation-only constants. Each constant has a small `.inc` of its own. `asmr reuse api` reports

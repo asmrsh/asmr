@@ -16,6 +16,43 @@ GUARDED_EQUATE = re.compile(r"\.ifndef ([A-Za-z_][A-Za-z0-9_]*)\n\.equ \1, (-?[0
 
 SPARSE_INCLUDE = re.compile(r'\.include "asmr-reuse/([^/"\n]+)/([^/"\n]+)\.inc"\n')
 DIRECT_CALL = re.compile(r"[ \t]*callq?[ \t]+([.A-Za-z_][.A-Za-z_0-9]*)[ \t]*")
+BRANCH_TEMPLATE = (
+    r".macro gas_je_any width, value, target, immediates:vararg",
+    r".irp immediate, \immediates",
+    r"cmp\width\() \immediate, \value",
+    r"je \target",
+    r".endr",
+    r".endm",
+)
+BRANCH_WRAPPER = re.compile(
+    r"(?P<header>[ \t]*\.macro[ \t]+[\w.]+[ \t]+(?P<params>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*){0,2}))"
+    r"[ \t]*\n[ \t]*gas_je_any[ \t]+(?P<width>[bwlq]|\\[A-Za-z_]\w*),"
+    r'[ \t]*(?P<value>%[a-z][a-z0-9]*|\\[A-Za-z_]\w*|"\\[A-Za-z_]\w*"),'
+    r"[ \t]*(?P<target>\\[A-Za-z_]\w*),[ \t]*(?P<immediates>[^\n]+)\n[ \t]*\.endm[ \t]*"
+)
+BRANCH_IMMEDIATE = re.compile(r"\$(?:-?[0-9]+|0x[0-9a-fA-F]+|'(?:[A-Za-z0-9 .:/_+-]|\\[nrt])')")
+
+
+def inline_branch_wrapper(macro, provider):
+    if not provider or tuple(" ".join(line.split()) for line in provider.decode().splitlines()) != BRANCH_TEMPLATE:
+        return macro
+    match = BRANCH_WRAPPER.fullmatch(macro)
+    if not match:
+        return macro
+    parameters = set(re.split(r"[ \t]*,[ \t]*", match["params"]))
+    value_operand = match["value"].strip('"')
+    operands = {part[1:] for part in (match["width"], value_operand, match["target"]) if part.startswith("\\")}
+    if not operands <= parameters:
+        return macro
+    values = [part.strip() for part in match["immediates"].split(",")]
+    if not all(BRANCH_IMMEDIATE.fullmatch(value) for value in values):
+        return macro
+    item = next(name for name in ("char", "immediate", "branch_value", "branch_literal") if name not in parameters)
+    literals = ", ".join(value[1:] for value in values)
+    width = match["width"] + (r"\()" if match["width"].startswith("\\") else "")
+    return (f'{match["header"]}\n    .irp {item}, {literals}\n'
+            f'        cmp{width}   $\\{item}, {value_operand}\n'
+            f'        je     {match["target"]}\n    .endr\n.endm')
 
 
 def literal_macro(macro, equates, calls=()):
