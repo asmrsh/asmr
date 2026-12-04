@@ -263,6 +263,8 @@ on PATH. Add `--encoding o200k_base` to measure source and macro definition
 costs in tokens. Add `--stack` to group register saves and restores if using ASFF
 0.6.2 or later. For a single staged header, use `--unit src/main.s` with a
 `gas-macro` build that supports verifying headers through each direct caller.
+Add `--strings` to group repeated labeled string declarations into GAS `.irp`
+lists with a compatible `gas-macro` build.
 Add `--macro PACKAGE::MACRO` to use a linear macro already pinned in
 `asmr.reuse.lock`, such as `--macro linux::linux_syscall3`. This flag needs a
 `gas-macro` build with support for locked templates.

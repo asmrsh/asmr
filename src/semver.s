@@ -42,9 +42,9 @@ sv_eq_vers:       .asciz "version = \""
 sv_eq_dl:         .asciz "dl = \""
 sv_eq_cksum:      .asciz "cksum = \""
 sv_q_nl:          .asciz "\"\n"
-sv_j_vers:        .asciz "vers"
-sv_j_dl:          .asciz "dl"
-sv_j_cksum:       .asciz "cksum"
+.irp name, vers, dl, cksum
+sv_j_\name: .asciz "\name"
+.endr
 sv_j_asm:         .asciz "assembler"
 sv_j_deps:        .asciz "\"deps\":"
 sv_j_yanked:      .asciz "\"yanked\":true"

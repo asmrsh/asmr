@@ -54,10 +54,9 @@ str_staging:    .asciz "/staging.XXXXXXXXXX"
 str_cas_err:    .asciz "failed to prepare or commit package cache"
 str_inc_pfx:     .asciz "/include/"
 str_dot_asmr:    .asciz ".asmr/include/"
-str_j_vers:      .asciz "vers"
-str_j_kind:      .asciz "kind"
-str_j_dl:        .asciz "dl"
-str_j_cksum:     .asciz "cksum"
+.irp name, vers, kind, dl, cksum
+str_j_\name: .asciz "\name"
+.endr
 str_j_asm:       .asciz "assembler"
 str_j_yanked:    .asciz "\"yanked\":true"
 str_j_yanked_sp: .asciz "\"yanked\": true"

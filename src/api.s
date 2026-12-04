@@ -45,9 +45,9 @@ api_decl_in:       .asciz "in: "
 api_decl_comment:  .asciz " # "
 api_str_clob:      .asciz " | clobber: "
 api_str_ret:       .asciz " | ret: "
-api_str_none:      .asciz "none"
-api_str_void:      .asciz "void"
-api_str_rax:       .asciz "rax"
+.irp name, none, void, rax
+api_str_\name: .asciz "\name"
+.endr
 api_str_comma:     .asciz ", "
 api_str_sp:        .asciz " "
 api_str_nl:        .asciz "\n"
@@ -63,39 +63,15 @@ api_dir_data:      .asciz ".data"
 api_dir_bss:       .asciz ".bss"
 api_sym_start:     .asciz "_start"
 
-api_mn_call:       .asciz "call"
-api_mn_syscall:    .asciz "syscall"
-api_mn_pushq:      .asciz "pushq"
-api_mn_push:       .asciz "push"
-api_mn_popq:       .asciz "popq"
-api_mn_pop:        .asciz "pop"
-api_mn_ret:        .asciz "ret"
-api_mn_rep:        .asciz "rep"
-api_mn_divq:       .asciz "divq"
-api_mn_idivq:      .asciz "idivq"
-api_mn_divl:       .asciz "divl"
-api_mn_idivl:      .asciz "idivl"
-api_mn_cqto:       .asciz "cqto"
-api_mn_xorq:       .asciz "xorq"
-api_mn_xorl:       .asciz "xorl"
-api_mn_cmpq:       .asciz "cmpq"
-api_mn_cmpl:       .asciz "cmpl"
-api_mn_cmpw:       .asciz "cmpw"
-api_mn_cmpb:       .asciz "cmpb"
-api_mn_testq:      .asciz "testq"
-api_mn_testl:      .asciz "testl"
-api_mn_testw:      .asciz "testw"
-api_mn_testb:      .asciz "testb"
-api_mn_movq:       .asciz "movq"
-api_mn_movl:       .asciz "movl"
-api_mn_movw:       .asciz "movw"
-api_mn_movb:       .asciz "movb"
-api_mn_movzbl:     .asciz "movzbl"
-api_mn_movzbq:     .asciz "movzbq"
-api_mn_movzwl:     .asciz "movzwl"
-api_mn_movslq:     .asciz "movslq"
-api_mn_movabsq:    .asciz "movabsq"
-api_mn_leaq:       .asciz "leaq"
+.irp name, call, syscall, pushq
+api_mn_\name: .asciz "\name"
+.endr
+.irp name, push, popq, pop, ret, rep, divq, idivq, divl, idivl, cqto, xorq, xorl, cmpq, cmpl, cmpw, cmpb
+api_mn_\name: .asciz "\name"
+.endr
+.irp name, testq, testl, testw, testb, movq, movl, movw, movb, movzbl, movzbq, movzwl, movslq, movabsq, leaq
+api_mn_\name: .asciz "\name"
+.endr
 
 # Canonical register names indexed 0..15 (each 4 bytes padded)
 api_reg_names:

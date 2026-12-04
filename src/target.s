@@ -14,13 +14,13 @@ tgt_flag_target:      .asciz "--target"
 tgt_env_target:       .asciz "ASMR_TARGET="
 
 # Canonical arch/os/triple names
-tgt_arch_x86_64:      .asciz "x86_64"
-tgt_arch_aarch64:     .asciz "aarch64"
-tgt_arch_riscv64:     .asciz "riscv64"
+.irp name, x86_64, aarch64, riscv64
+tgt_arch_\name: .asciz "\name"
+.endr
 
-tgt_os_linux:         .asciz "linux"
-tgt_os_macos:         .asciz "macos"
-tgt_os_windows:       .asciz "windows"
+.irp name, linux, macos, windows
+tgt_os_\name: .asciz "\name"
+.endr
 
 # Accepted target strings & aliases
 tgt_s_x86_linux:      .asciz "x86_64-linux"

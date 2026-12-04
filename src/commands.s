@@ -26,9 +26,9 @@ cmd_build_word:    .asciz "build"
 str_err_hook_path: .asciz "build.script must be an executable path starting with ./"
 str_err_hook_exec: .asciz "could not execute build.script"
 str_err_hook_target: .asciz "build.script only supports the native target"
-key_name:          .asciz "name"
-key_kind:          .asciz "kind"
-key_version:       .asciz "version"
+.irp name, name, kind, version
+key_\name: .asciz "\name"
+.endr
 key_prefix:        .asciz "symbol_prefix"
 val_bin:           .asciz "bin"
 val_lib:           .asciz "lib"
