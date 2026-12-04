@@ -257,6 +257,25 @@ with tempfile.TemporaryDirectory() as directory:
             lookup = run("api", "--locked", "--brief", "main::api", "child::api")
             assert lookup.returncode == 0 and not SparseRegistry.requests, lookup
             assert [item["version"] for item in json.loads(lookup.stdout)] == ["1.0.0", "1.0.0"]
+
+            # Cache repair must neither follow a symlink nor block on a FIFO.
+            origin = index / child_path.lstrip("/")
+            original = origin.read_bytes()
+            saved_lock = lock.read_bytes()
+            for make_entry in (lambda: cached_child.symlink_to(origin),
+                               lambda: os.mkfifo(cached_child)):
+                cached_child.unlink()
+                make_entry()
+                SparseRegistry.requests.clear()
+                lookup = subprocess.run(
+                    [asmr, "reuse", "api", "--locked", "--brief", "child::api"],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=10,
+                )
+                assert lookup.returncode == 0 and SparseRegistry.requests == [child_path], lookup
+                assert not cached_child.is_symlink() and cached_child.is_file()
+                assert cached_child.read_bytes() == origin.read_bytes() == original
+                assert lock.read_bytes() == saved_lock
+
             lookup = run("api", "--locked", "main::api@=2.0.0")
             assert lookup.returncode and "locked at 1.0.0" in lookup.stderr and not SparseRegistry.requests
             lookup = run("api", "--locked", "imposter::api")

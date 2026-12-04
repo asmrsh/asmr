@@ -601,15 +601,26 @@ def cached(key, size):
     return checked_copy(cache_path(key), key, size)
 
 
+def open_cache_entry(path):
+    source = open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK))
+    try:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"cache entry is not a regular file: {path}")
+        return source, info.st_size
+    except BaseException:
+        source.close()
+        raise
+
+
 def checked_copy(path, key, size, output=None):
     # Open a single regular file and hash the exact bytes passed to the caller.
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        source, length = open_cache_entry(path)
     except OSError:
         return False
-    with os.fdopen(fd, "rb") as source:
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+    with source:
+        if length != size:
             return False
         checksum = hashlib.sha256()
         remaining = size
@@ -1017,10 +1028,12 @@ class Index:
         cached_path = metadata_cache_path(key)
         # The selected pointer authenticates the exact bytes, regardless of their source.
         with contextlib.suppress(OSError):
-            with cached_path.open("rb") as cached_file:
-                data = cached_file.read(METADATA_LIMIT + 1)
-            if len(data) <= METADATA_LIMIT and digest(data) == key:
-                return json.loads(data)
+            source, size = open_cache_entry(cached_path)
+            with source:
+                if size <= METADATA_LIMIT:
+                    data = source.read(size + 1)
+                    if len(data) == size and digest(data) == key:
+                        return json.loads(data)
         data = self.fetch(path, METADATA_LIMIT)
         if digest(data) != key:
             raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
