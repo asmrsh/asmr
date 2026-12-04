@@ -35,6 +35,7 @@ asff format               # Format assembly files to canonical 4-space style
 Start with `asmr reuse search <term>` (ASMR 0.10.5 or newer). From ASMR 0.10.10,
 use `--package <package>` to search one package. Omit the term to browse its
 published exports. Each request reads one result page.
+Use `--kind macro`, `--kind function` or `--kind constant` when the client and registry support it.
 
 From ASMR 0.10.11, `asmr reuse api 'package::symbol@=1.2.3'` looks up
 one version directly. Omit the version to inspect the latest published API.

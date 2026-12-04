@@ -109,6 +109,17 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         dest = schema / "symbols" / key[:2] / f"{name}.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(rows))
+    for kind, count in (("macro", 35), ("constant", 1), ("function", 1)):
+        typed = json.dumps({"kind": kind, "files": [], "requires": []}).encode()
+        pointer = hashlib.sha256(typed).hexdigest()
+        dest = schema / "packages/typed/1.0.0" / f"{pointer}.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(typed)
+        for i in range(count):
+            name = f"tag_pick_{kind}_{i:02}"
+            dest = schema / "symbols/01" / f"{name}.json"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps({"typed": {"1.0.0": pointer}}))
     subprocess.run([sys.executable, generator, "--root", schema], check=True)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=root)) as server:
@@ -128,6 +139,28 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert all(hit["version"] == "0.10.0" for hit in names)
             assert len(Handler.requests) == 2
             assert all(path.startswith("/reuse/v1/search/") for path in Handler.requests)
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--kind", "macro",
+                                            "--package", "typed", "--page", "2"], cwd=root, env=env)
+            page = json.loads(hits)
+            assert page == {"results": [
+                {"export": f"typed::tag_pick_macro_{i:02}", "version": "1.0.0"} for i in range(32, 35)
+            ], "next_page": None}
+            key = hashlib.sha256(b"typed::pick").hexdigest()
+            assert Handler.requests == [f"/reuse/v1/search/kinds/macro/{key[:2]}/{key}/2.json"]
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "--kind", "function",
+                                            "--package", "typed"], cwd=root, env=env)
+            assert json.loads(hits)["results"] == [{"export": "typed::tag_pick_function_00", "version": "1.0.0"}]
+            assert len(Handler.requests) == 1 and "/search/kinds/function/" in Handler.requests[0]
+
+            Handler.requests.clear()
+            hits = subprocess.check_output([asmr, "reuse", "search", "pick", "--kind", "alias"],
+                                           cwd=root, env=env)
+            assert json.loads(hits) == {"results": [], "next_page": None}
+            assert len(Handler.requests) == 2 and Handler.requests[-1] == "/reuse/v1/search/kinds/index.json"
 
             Handler.requests.clear()
             hits = subprocess.check_output([asmr, "reuse", "search", "PRO", "--package", "p"],

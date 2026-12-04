@@ -350,7 +350,7 @@ class Index:
             if name != primary and (not fixed or name == fixed) and allows(name, rule):
                 yield name, available[name]
 
-    def search(self, term, page, package=None):
+    def search(self, term, page, package=None, kind=None):
         if page < 1:
             raise Error("search page must be positive")
         if term is None and package is None:
@@ -359,8 +359,21 @@ class Index:
         if package is not None:
             query = f"{identity(package)}::{query}"
         key = digest(query.encode())
-        path = f"{SCHEMA}/search/{key[:2]}/{key}/{page}.json"
-        return json.loads(get(urljoin(self.base, path), 32 << 10))
+        base = f"{SCHEMA}/search"
+        directory = base if kind is None else f"{base}/kinds/{kind}"
+        path = f"{directory}/{key[:2]}/{key}/{page}.json"
+        try:
+            return json.loads(get(urljoin(self.base, path), 32 << 10))
+        except Missing:
+            if kind is None:
+                raise
+            try:
+                schema = json.loads(get(urljoin(self.base, f"{base}/kinds/index.json"), 256))
+            except Missing as error:
+                raise Error("this registry does not provide API search by kind") from error
+            if schema != {"schema": 1}:
+                raise Error("unsupported API search kind index schema")
+            return {"results": [], "next_page": None}
 
     def api(self, spec):
         entry, rule = parse_spec(spec)
@@ -750,6 +763,8 @@ def main():
     search = commands.add_parser("search", help="find API names by start or underscore-separated word")
     search.add_argument("term", nargs="?")
     search.add_argument("--package", help="scope a search or list the package’s published exports")
+    search.add_argument("--kind", choices=("alias", "constant", "data", "function", "macro"),
+                        help="return only one type of API")
     search.add_argument("--page", type=int, default=1)
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
@@ -771,7 +786,7 @@ def main():
             print(f"{pkg}::{opts.symbol}  {', '.join(sorted(candidates, key=version, reverse=True))}")
         return
     if opts.mode == "search":
-        print(json.dumps(Index().search(opts.term, opts.page, opts.package), indent=2))
+        print(json.dumps(Index().search(opts.term, opts.page, opts.package, opts.kind), indent=2))
         return
     if opts.mode == "api":
         print(json.dumps(Index().api(opts.export), indent=2))

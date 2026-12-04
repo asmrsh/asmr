@@ -135,6 +135,9 @@ Discovery matches the start of a symbol or a part after an underscore or period.
 `next_page` lets you request a later page with `--page`.
 Use `asmr reuse search strlen --package std` to search within one package.
 Run `asmr reuse search --package std` to browse that package's exports.
+On registries that publish API kinds, use `asmr reuse search space --kind macro`
+to read one page of macros. Combine `--kind` with `--package` to narrow the search
+without fetching each result's API metadata.
 Both forms fetch one package-specific result page.
 `asmr reuse api` reads an export's requirements, object sizes and available
 GAS or register contracts. A lookup for the latest or an exact version reads
