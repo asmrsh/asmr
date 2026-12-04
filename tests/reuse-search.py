@@ -1050,6 +1050,28 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             paths = [hashlib.sha256(f"p::{row['term']}".encode()).hexdigest() for row in batch]
             assert sorted(Handler.requests) == sorted(f"/reuse/v1/search/{h[:2]}/{h}/1.json" for h in paths)
 
+            # A sparse batch reads the filter and positive result pages only.
+            # A damaged filter must yield the same results using direct requests.
+            missing_terms = [f"no-such-macro-{i:02d}" for i in range(40)]
+            query = [asmr, "reuse", "search", "--exact", "--kind", "macro", "--package", "precise",
+                     *missing_terms, "exact_needle"]
+            directory = "search/exact/kinds/macro"
+            presence = schema / directory / "presence-v1.bin"
+            bitmap = presence.read_bytes()
+            Handler.requests.clear()
+            filtered = json.loads(subprocess.check_output(query, cwd=root, env=env))
+            assert [row["term"] for row in filtered] == missing_terms + ["exact_needle"]
+            assert all(row["results"] == [] and row["next_page"] is None for row in filtered[:-1])
+            assert filtered[-1]["results"] == [{"export": "precise::exact_needle", "version": "2.0.0"}]
+            assert Handler.requests == [f"/reuse/v1/{directory}/presence-v1.bin", exact_page], Handler.requests
+            try:
+                presence.write_bytes(bitmap[:-1] + bytes((bitmap[-1] ^ 1,)))
+                Handler.requests.clear()
+                assert json.loads(subprocess.check_output(query, cwd=root, env=env)) == filtered
+                assert len(Handler.requests) == len(filtered) + 1
+            finally:
+                presence.write_bytes(bitmap)
+
             Handler.requests.clear()
             hits = subprocess.check_output([asmr, "reuse", "search", "missing", "MISSING",
                                             "still-missing", "--kind", "macro"], cwd=root, env=env)

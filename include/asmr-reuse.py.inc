@@ -991,10 +991,16 @@ class Index:
             base += "/exact"
         directory = base if kind is None else f"{base}/kinds/{kind}"
         empty = {"results": [], "next_page": None}
+        keys = {term: digest((term if package is None else f"{package}::{term}").encode()) for term in terms}
+        if page == 1:
+            candidates, filtered = self.match_presence(directory, tuple(keys.values()))
+            kept = set(candidates)
+            pending = [term for term in terms if keys[term] in kept]
+        else:
+            pending, filtered = terms, False
 
         def lookup(term):
-            query = term if package is None else f"{package}::{term}"
-            key = digest(query.encode())
+            key = keys[term]
             path = f"{directory}/{key[:2]}/{key}/{page}.json"
             try:
                 rows, following = discovery_page(self.fetch(path, 32 << 10), page, "API search")
@@ -1017,12 +1023,12 @@ class Index:
                 results.append(result)
             return {"results": results, "next_page": following}
 
-        if len(terms) == 1:
-            pages = [lookup(terms[0])]
-        else:
+        if len(pending) > 1:
             with ThreadPoolExecutor(max_workers=8) as pool:
-                pages = list(pool.map(lookup, terms))
-        if (exact or kind is not None) and all(result is None for result in pages):
+                pages = dict(zip(pending, pool.map(lookup, pending), strict=True))
+        else:
+            pages = {term: lookup(term) for term in pending}
+        if not filtered and (exact or kind is not None) and all(result is None for result in pages.values()):
             schema_path = base if exact else f"{base}/kinds"
             feature = "exact API search" if exact else "API search by kind"
             try:
@@ -1032,9 +1038,8 @@ class Index:
             if schema != {"schema": 1}:
                 raise Error(f"unsupported {feature} index schema")
         if not batched:
-            return pages[0] if pages[0] is not None else empty
-        return [{"term": term, **(result if result is not None else empty)}
-                for term, result in zip(terms, pages, strict=True)]
+            return pages[terms[0]] or empty
+        return [{"term": term, **(pages.get(term) or empty)} for term in terms]
 
     def match_presence(self, directory, candidates):
         def optional_filter(path):

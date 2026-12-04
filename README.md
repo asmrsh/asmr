@@ -367,6 +367,8 @@ example `asmr reuse search read write --package std --contracts --brief`.
 Batch output is a JSON array in input order, with one page and its
 `next_page` per distinct, case-insensitive term. Missing pages in a batch
 are empty. A batch reads at most one search page per distinct term.
+For large first-page batches, a registry presence filter can skip requests
+for absent terms. Positive results still come from the search pages.
 `asmr reuse api` reads an export's requirements, object sizes and available
 GAS or register contracts. Pass several exports to inspect them in one command:
 
