@@ -33,9 +33,9 @@ mem = "^0.3"
 gas-macros = "^0.1.2"
 
 [pkg.clasm]
-version = "0.4.1"
-dl = "https://github.com/asmrsh/clasm/releases/download/v0.4.1/clasm-0.4.1.tar.gz"
-cksum = "81e7003bbcfc7fba82921c4fd333701af152161eea4d15815ff2d2457d77ecca"
+version = "0.4.2"
+dl = "https://github.com/asmrsh/clasm/releases/download/v0.4.2/clasm-0.4.2.tar.gz"
+cksum = "1d294412df313e7b14e55d8cb509e10dc3e25ee3c4f3a9f0d6a5a27c455bff95"
 
 [pkg.clasm.deps]
 linux = "^0.2"
