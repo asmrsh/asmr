@@ -132,8 +132,9 @@ Use `asmr reuse match SHA256` or `asmr reuse match --file path/to/artifact`
 to find the exports of an identical published sparse artifact. The command reads
 one page of up to 32 matches. It uses the SHA-256 of the decoded artifact, so
 pass the ELF object or include file itself, before gzip compression. Use
-`--page` for additional matches and `asmr reuse api --brief` to inspect their
-calling contracts.
+`--page` for additional matches. Add `--contracts` to include available API
+contracts in the same response. Use `asmr reuse api --brief` when a contract
+is absent or you need the matched version's dependencies.
 
 Use `asmr reuse match --code local-function.o` to match an assembled x86-64
 function by its code-section bytes. This mode accepts a relocatable object with

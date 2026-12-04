@@ -163,6 +163,21 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         dest = schema / "symbols/77" / (symbol_name + ".json")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps({"byhash": {"1.0.0": meta_hash}}))
+    history_hash = hashlib.sha256(b"same implementation across releases").hexdigest()
+    history_contracts = {
+        "1.0.0": "in: rdi | clobber: rax | ret: rax",
+        "1.1.0": "in: rdi | clobber: rax, rdx | ret: rax",
+    }
+    history_pointers = {}
+    for release, contract in history_contracts.items():
+        data = json.dumps({"kind": "function", "requires": [], "declared_contract": contract,
+                           "files": [{"sha256": history_hash, "kind": "o"}]}).encode()
+        pointer = hashlib.sha256(data).hexdigest()
+        dest = schema / "packages/abi-history" / release / f"{pointer}.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        history_pointers[release] = pointer
+    (schema / "symbols/77/historical_function.json").write_text(json.dumps({"abi-history": history_pointers}))
     code_package = root / "code-fixture"
     (code_package / "src").mkdir(parents=True)
     (code_package / "asmr.toml").write_text(
@@ -172,6 +187,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     (code_package / "include").mkdir()
     macro_body = "    movq \\source, %rax\n    addq $7, %rax\n"
     (code_package / "include/macros.inc").write_text(
+        "# asmr-api: in: source operand | clobber: rax | ret: rax\n"
         ".macro code_add source\n" + macro_body + ".endm\n"
         ".macro code_call\n    call code_original\n.endm\n"
         ".macro code_step\n    addq $CODE_STEP, %rax\n.endm\n"
@@ -263,6 +279,15 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert Handler.requests == [shard(artifact_hash, 2)]
             assert match(support_hash) == {"results": [], "next_page": None}
             assert Handler.requests == [shard(support_hash), "/reuse/v1/artifacts/index.json"]
+            assert match(history_hash, "--contracts") == {
+                "results": [
+                    {"export": "abi-history::historical_function", "version": release,
+                     "kind": "function", "declared_contract": contract}
+                    for release, contract in history_contracts.items()
+                ],
+                "next_page": None,
+            }
+            assert Handler.requests == [shard(history_hash)]
 
             assert match("--code", renamed) == {
                 "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
@@ -308,6 +333,13 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert len(Handler.requests) == 2 and all("/reuse/v1/macros/" in path for path in Handler.requests)
             assert f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json" in Handler.requests
+            annotated = match("--macros", macros, "--contracts")
+            assert annotated["matches"][0]["results"] == [{
+                "export": "code::code_add", "version": "1.0.0", "kind": "macro",
+                "signature": "code_add source",
+                "declared_contract": "in: source operand | clobber: rax | ret: rax",
+            }]
+            assert len(Handler.requests) == 2 and all("/reuse/v1/macros/" in path for path in Handler.requests)
             assert match("--macros", renamed_macros) == {"checked": 4, "matches": []}
             assert match("--macros", renamed_macros, "--ignore-param-names") == {
                 "checked": 3,

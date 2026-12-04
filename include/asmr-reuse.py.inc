@@ -633,7 +633,7 @@ class Index:
                                  for row in result["results"]]
         return result
 
-    def match_artifacts(self, shas, page, index_name="artifacts"):
+    def match_artifacts(self, shas, page, index_name="artifacts", *, contracts=False):
         if page < 1:
             raise Error("artifact match page must be positive")
         if not all(HASH.fullmatch(sha) for sha in shas):
@@ -643,9 +643,14 @@ class Index:
         def lookup(sha):
             path = f"{directory}/{sha[:2]}/{sha}/{page}.json"
             try:
-                return json.loads(self.fetch(path, 32 << 10))
+                result = json.loads(self.fetch(path, 32 << 10))
             except Missing:
                 return None
+            if not contracts:
+                for row in result["results"]:
+                    for field in ("declared_contract", "signature", "value"):
+                        row.pop(field, None)
+            return result
 
         if len(shas) > 1:
             with ThreadPoolExecutor(max_workers=8) as pool:
@@ -664,8 +669,8 @@ class Index:
         return {sha: {"results": [], "next_page": None} if found is None else found
                 for sha, found in results.items()}
 
-    def match_artifact(self, sha, page, index_name="artifacts"):
-        return self.match_artifacts((sha,), page, index_name)[sha]
+    def match_artifact(self, sha, page, index_name="artifacts", *, contracts=False):
+        return self.match_artifacts((sha,), page, index_name, contracts=contracts)[sha]
 
     def api(self, spec, lock=None):
         entry, rule = parse_spec(spec)
@@ -710,11 +715,11 @@ class Index:
         return self.objects[cache_key]
 
 
-def named_matches(fingerprints, page, index_name):
+def named_matches(fingerprints, page, index_name, *, contracts=False):
     by_hash = {}
     for name, key in sorted(fingerprints.items()):
         by_hash.setdefault(key, []).append(name)
-    matches = Index().match_artifacts(tuple(by_hash), page, index_name)
+    matches = Index().match_artifacts(tuple(by_hash), page, index_name, contracts=contracts)
     hits = [{"symbols": by_hash[key], **found} for key, found in matches.items() if found["results"]]
     return {"checked": len(fingerprints), "matches": hits}
 
@@ -1509,6 +1514,7 @@ def main():
     source.add_argument("--macros", type=Path, help="match GAS macro definitions by parameters and body")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
     match.add_argument("--page", type=int, default=1)
+    match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
@@ -1561,7 +1567,8 @@ def main():
             if opts.macros is not None:
                 fingerprints = macro_fingerprints(data, opts.ignore_param_names)
                 index_name = "macro-params" if opts.ignore_param_names else "macros"
-                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, index_name)))
+                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, index_name,
+                                                           contracts=opts.contracts)))
                 return
             if opts.code is not None:
                 sha = code_fingerprint(data)
@@ -1576,10 +1583,12 @@ def main():
                     if external is None:
                         raise Error("invalid symbol in external-relocation match input")
                     fingerprints.update(external)
-                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, "code")))
+                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, "code",
+                                                           contracts=opts.contracts)))
                 return
         index_name = "code" if opts.code is not None else "artifacts"
-        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, index_name)))
+        sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, index_name,
+                                                             contracts=opts.contracts)))
         return
     if opts.mode == "find":
         for pkg, candidates in sorted(Index().find(opts.symbol).items()):
