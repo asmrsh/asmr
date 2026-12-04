@@ -402,6 +402,16 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     (header_project / ".asmr/include/dependency.inc").write_text(
         '.section .text.dep,"ax",@progbits\n.globl dependency\ndependency:\n' + body
     )
+    source_projects = [root / "first-project", root / "second-project"]
+    source_units = []
+    for i, project in enumerate(source_projects):
+        (project / "src").mkdir(parents=True)
+        (project / ".asmr/include").mkdir(parents=True)
+        (project / "asmr.toml").write_text(f'[package]\nname="local-{i}"\n')
+        (project / ".asmr/include/body.inc").write_text(body)
+        source_unit = project / "src/main.s"
+        source_unit.write_text(f'.text\n.globl entry_{i}\nentry_{i}:\n.include "body.inc"\n')
+        source_units.append(source_unit)
     local = assemble_fixture("local",
         '.section .text.helper,"ax",@progbits\n.type helper,@function\nhelper:\n'
         + body + ".size helper,.-helper\n")
@@ -480,6 +490,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 "next_page": None,
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            matched_sources = match("--sources", source_projects[0], "--sources", source_projects[1])
+            assert matched_sources == {
+                "checked": 2,
+                "matches": [{
+                    "files": [{"path": str(source), "symbols": [f"entry_{i}"]}
+                              for i, source in enumerate(source_units)],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }, matched_sources
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert not any((project / "build").exists() or (project / "asmr.reuse.lock").exists()
+                           for project in source_projects)
             assert match("--functions", renamed, "--functions", full_module) == {
                 "checked": 2,
                 "matches": [{

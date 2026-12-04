@@ -172,6 +172,12 @@ The command assembles the project's `include/` headers in a temporary
 translation unit and uses the package's export prefix and explicit export list.
 Repeat `--headers` to scan several projects. Restore any required headers with
 `asmr sync` before scanning.
+For x86-64 projects with assembly in `src/`, run
+`asmr reuse match --sources PROJECT --symbol-ranges --extern-relocs`.
+Repeat `--sources` to check projects together and group matches by source file.
+The command assembles each top-level `src/*.s` in a temporary directory using
+`include/` and `.asmr/include/`. It leaves build outputs and dependency locks
+untouched and queries the index once per distinct fingerprint.
 Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the
