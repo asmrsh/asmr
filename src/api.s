@@ -60,7 +60,7 @@ api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, gas_call_addr, syscall, close_fd, pushq, gas_push, gas_pop
+.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop
 api_mn_\name: .asciz "\name"
 .endr
 api_linux_prefix:   .asciz "linux_syscall"
@@ -621,7 +621,7 @@ api_analyze_insn:
     jne   .Laai_chk_call
     mnemonic_jnz .Laai_op2_ro, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
     mnemonic_jnz .Laai_op2_ro, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
-    mnemonic_jnz .Laai_call_effects, gas_call_addr
+    mnemonic_jnz .Laai_call_effects, gas_call_addr, gas_test_cstr
 .Laai_chk_call:
     # Special case: call -> clobbers caller-saved regs
     movq  %r12, %rdi
