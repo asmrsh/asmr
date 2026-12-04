@@ -62,6 +62,7 @@ Preview dependency updates with `asmr reuse upgrade --dry-run`. Review any
 reported API contract changes before applying the update.
 Use `asmr reuse upgrade package --with-deps --dry-run` when a package update
 requires changes in its existing transitive dependencies.
+Add `--prefer-locked` to reuse verified records for packages outside the upgrade scope.
 
 Use the macro's own include when it is generated with dependency includes.
 This works for the COMDAT aliases in gas-macros 0.1.7, `PATCH_SLOT` in Patch

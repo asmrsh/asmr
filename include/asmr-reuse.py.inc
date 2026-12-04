@@ -669,14 +669,16 @@ class Alternatives:
 
 
 class Resolver:
-    def __init__(self, index, pinned, old=None, approved=None):
+    def __init__(self, index, pinned, old=None, approved=None, *, locked_pins_only=False):
         self.index = index
         self.pinned = pinned
         self.old = old
         self.approved = approved
+        self.locked_pins_only = locked_pins_only
 
     def candidates(self, entry, package, symbol, rule, fixed):
         if (self.index.prefer_locked and fixed and self.old
+                and (not self.locked_pins_only or package in self.pinned)
                 and self.old["versions"].get(package) == fixed):
             pointer = self.old.get("records", {}).get(entry)
             if pointer is not None and (self.approved is None
@@ -1388,6 +1390,7 @@ def main():
     upgrade.add_argument("package", nargs="?")
     upgrade.add_argument("--to", metavar="VERSION", help="set a new exact version for a direct dependency")
     upgrade.add_argument("--with-deps", action="store_true", help="also update the named package's locked dependency closure")
+    upgrade.add_argument("--prefer-locked", action="store_true", help="reuse export pins outside the upgrade scope")
     upgrade.add_argument("--dry-run", action="store_true", help="check API compatibility without installing")
     upgrade.add_argument("--allow-api-change", action="store_true", help="accept reviewed changes or missing API contracts")
     scan = commands.add_parser("scan")
@@ -1533,7 +1536,7 @@ def main():
                 for entry in entries:
                     roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
-        new = Resolver(index, pinned, old, approved).plan(roots.values())
+        new = Resolver(index, pinned, old, approved, locked_pins_only=opts.mode == "upgrade").plan(roots.values())
         check_unchanged_releases(old, new)
         if opts.mode == "upgrade" and approved is None:
             check_removed_exports(index, new, pinned)

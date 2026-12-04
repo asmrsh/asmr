@@ -189,6 +189,9 @@ Use `asmr reuse upgrade package --with-deps --dry-run` to preview a coordinated
 upgrade of the package and its currently locked dependency closure. Other
 installed packages stay pinned. The solver respects every declared constraint,
 including those from other consumers of a shared dependency.
+Add `--prefer-locked` to a scoped upgrade to reuse verified metadata for
+locked exports outside that scope. ASMR still consults the registry for the
+upgraded packages and for any newly requested exports.
 Specify a range with
 `asmr reuse add 'mem::mem_strlen@^0.3'`. When an explicit constraint excludes the
 current sparse pin, `add` or `plan` resolves that package again. Version changes

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ensure a cold client and an upgrade never request an unrelated 10 MiB object."""
 from functools import partial
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -68,13 +69,59 @@ huge_payload:
     assert len(requests) == 1 and requests[0].endswith(".o.gz"), requests
     assert lock["files"][0]["gzip"]["size"] < lock["files"][0]["size"]
     assert any(p.stat().st_size >= 10 * 1024 * 1024 for p in (root / "assets").rglob("*.o"))
+
+    peer = root / "peer"
+    (peer / "src").mkdir(parents=True)
+    (peer / "asmr.toml").write_text('[package]\nname="peer"\nversion="1.0.0"\nkind="lib"\n')
+    symbols = [f"peer_value{i}" for i in range(8)]
+    (peer / "src/lib.s").write_text("".join(
+        f'.section .text.{symbol},"ax",@progbits\n.globl {symbol}\n{symbol}:\n    mov ${i}, %eax\n    ret\n'
+        for i, symbol in enumerate(symbols)
+    ))
+    subprocess.run([sys.executable, publisher, "--out", root, "--url",
+                    base + "/assets/{package}/{version}/{asset}", peer], check=True)
+    command("add", "--prefer-locked", *(f"peer::{symbol}" for symbol in symbols))
+    path = consumer / "asmr.reuse.lock"
+    combined = path.read_bytes()
+    lock_records = json.loads(combined)["records"]
+    peer_paths = set()
+    peer_pins = set()
+    for symbol in symbols:
+        pin = hashlib.sha256(f"peer::{symbol}@1.0.0".encode()).hexdigest()
+        peer_pins.add(f"/index/reuse/v1/pins/{pin[:2]}/{pin}.json")
+        qualified = hashlib.sha256(f"peer::{symbol}".encode()).hexdigest()
+        peer_paths.add(f"/index/reuse/v1/exports/{qualified[:2]}/{qualified}.json")
+        peer_paths.add(f"/index/reuse/v1/packages/peer/1.0.0/{lock_records[f'peer::{symbol}']}.json")
+
     publish("1.1.0", 11 * 1024 * 1024)
     Handler.requests.clear()
-    assert "0 implementation bytes" in command("upgrade", "huge")
+    assert "0 implementation bytes" in command("upgrade", "huge", "--prefer-locked", "--dry-run")
+    assert (peer_paths | peer_pins).isdisjoint(Handler.requests), Handler.requests
+    cached_count = len(Handler.requests)
+    assert path.read_bytes() == combined
+
+    Handler.requests.clear()
+    assert "0 implementation bytes" in command("upgrade", "huge", "--dry-run")
+    assert peer_paths <= set(Handler.requests), Handler.requests
+    ordinary_count = len(Handler.requests)
+    assert ordinary_count >= cached_count + len(peer_paths)
+    assert path.read_bytes() == combined
+
+    # Restore a missing or corrupt immutable record by its exact pinned digest.
+    key = lock_records["peer::peer_value0"]
+    record_path = root / "cache/asmr/reuse/metadata" / key[:2] / key
+    record_path.write_bytes(b"bad local metadata")
+    Handler.requests.clear()
+    assert "0 implementation bytes" in command("upgrade", "huge", "--prefer-locked")
     assert all(not p.startswith("/assets/") for p in Handler.requests), Handler.requests
-    updated = json.loads((consumer / "asmr.reuse.lock").read_text())
-    assert updated["versions"] == {"huge": "1.1.0"}
-    assert updated["files"][0]["sha256"] == lock["files"][0]["sha256"]
+    assert (peer_paths | peer_pins).intersection(Handler.requests) == {
+        f"/index/reuse/v1/packages/peer/1.0.0/{key}.json"
+    }
+    updated = json.loads(path.read_text())
+    assert updated["versions"] == {"huge": "1.1.0", "peer": "1.0.0"}
+    (updated_huge,) = [f for f in updated["files"] if f["name"] == "huge::huge_leaf"]
+    assert updated_huge["sha256"] == lock["files"][0]["sha256"]
     server.shutdown()
     server.server_close()
 print(f"cold install fetched {lock['files'][0]['size']} object bytes; upgrade fetched 0")
+print(f"scoped metadata requests: {ordinary_count} → {cached_count} with --prefer-locked")

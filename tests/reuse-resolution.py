@@ -190,6 +190,16 @@ with tempfile.TemporaryDirectory() as temp:
         "service": "1.1.0", "adapter": "1.1.0", "leaf": "1.1.0", "unrelated": "1.0.0",
     }
 
+    # Even later exports of the package being upgraded are revalidated.
+    publish("scoped", "first", "1.0.0", content="# first\n")
+    publish("scoped", "second", "1.0.0", content="# second\n")
+    cli("add", "scoped::first@=1.0.0", "scoped::second@=1.0.0", "--prefer-locked")
+    original = lock.read_bytes()
+    publish("scoped", "second", "1.0.0", content="# changed second\n")
+    cli("upgrade", "scoped", "--prefer-locked", error="registry changed locked sparse metadata: scoped::second")
+    assert lock.read_bytes() == original
+    cli("remove", "scoped::first", "scoped::second", "--prefer-locked")
+
     old_macro = ".macro step src\n.endm\n"
     new_macro = ".macro step src, dst\n.endm\n"
     publish("ops", "step", "1.0.0", content=old_macro, kind="macro", signature="step src")
