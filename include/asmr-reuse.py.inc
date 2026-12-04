@@ -42,6 +42,7 @@ HASH = re.compile(r"[0-9a-f]{64}")
 ARCHIVE_SYMBOL = re.compile(
     rb"libasmr-reuse\.a\[([0-9a-f]{64})\.o\]: (.+) [A-Za-z?] [0-9a-fA-F]+ [0-9a-fA-F]*"
 )
+ARCHIVE_OFFSET = re.compile(rb"([a-f0-9]{64})\.o 0x([a-fA-F0-9]+)\n")
 INSTALL_SCHEMA = "2"
 BUNDLE_LIMIT = 4 << 20
 EXACT_BUNDLE_LIMIT = 12
@@ -693,19 +694,21 @@ def checked_copy(path, key, size, output=None):
     except OSError:
         return False
     with source:
-        if length != size:
+        return length == size and checked_stream(source, key, size, output) and not source.read(1)
+
+
+def checked_stream(source, key, size, output=None):
+    checksum = hashlib.sha256()
+    remaining = size
+    while remaining:
+        data = source.read(min(remaining, 1 << 20))
+        if not data:
             return False
-        checksum = hashlib.sha256()
-        remaining = size
-        while remaining:
-            data = source.read(min(remaining, 1 << 20))
-            if not data:
-                return False
-            checksum.update(data)
-            if output is not None:
-                output.write(data)
-            remaining -= len(data)
-        return not source.read(1) and checksum.hexdigest() == key
+        checksum.update(data)
+        if output is not None:
+            output.write(data)
+        remaining -= len(data)
+    return checksum.hexdigest() == key
 
 
 def stage_artifact(file, destination):
@@ -1983,43 +1986,76 @@ def include_destination(file):
     return INC / identity(package) / (identity(macro) + ".inc")
 
 
-def installed_artifact(file):
-    key, size = file["sha256"], file["size"]
-    if file["kind"] == "inc":
-        with BytesIO() as output:
-            if checked_copy(include_destination(file), key, size, output):
-                return output.getvalue()
-        return None
+def restore_archive_member(archive, key, size, restore):
+    if not restore:
+        return checked_stream(archive, key, size)
+
+    path = cache_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            if not checked_stream(archive, key, size, output):
+                return False
+            output.close()
+            temporary.replace(path)
+            return True
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def installed_archive_members(expected, restore):
+    recovered = set()
+    if not expected:
+        return recovered
 
     try:
         archive, length = open_cache_entry(LIB)
     except OSError:
-        return None
+        return recovered
     with archive:
         # Only read the generated regular archive. A thin archive can refer
         # to arbitrary paths outside this project.
-        if size > length - 8 or archive.read(8) != b"!<arch>\n":
-            return None
+        if archive.read(8) != b"!<arch>\n":
+            return recovered
         fd = archive.fileno()
-        with subprocess.Popen(["ar", "p", f"/proc/self/fd/{fd}", key + ".o"],
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=(fd,)) as member:
-            data = member.stdout.read(size + 1)
-            member.stdout.close()
-            if member.wait() == 0 and len(data) == size and digest(data) == key:
-                return data
-    return None
+        with subprocess.Popen(["ar", "tO", f"/proc/self/fd/{fd}"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, pass_fds=(fd,)) as listing:
+            for line in listing.stdout:
+                match = ARCHIVE_OFFSET.fullmatch(line)
+                if match is None:
+                    continue
+                key, offset = match[1].decode(), int(match[2], 16)
+                if key not in expected or key in recovered:
+                    continue
+                size = expected[key]
+                if offset < 68 or size > length - offset:
+                    continue
+                # GNU ar uses a 60-byte member header before the body.
+                archive.seek(offset - 12)
+                field = archive.read(12)
+                if field[-2:] != b"`\n" or not field[:-2].rstrip().isdigit() or int(field[:-2]) != size:
+                    continue
+                if restore_archive_member(archive, key, size, restore):
+                    recovered.add(key)
+    return recovered
 
 
 def choose_transfers(lock, artifacts, *, restore=False):
-    missing = set()
-    for key, file in artifacts.items():
-        if cached(key, file["size"]):
+    missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
+    archive_objects = {}
+    for key in sorted(missing):
+        file = artifacts[key]
+        size = file["size"]
+        if file["kind"] == "o":
+            archive_objects[key] = size
             continue
-        data = installed_artifact(file)
-        if data is None:
-            missing.add(key)
-        elif restore:
-            atomic(cache_path(key), data)
+        with BytesIO() as output:
+            if checked_copy(include_destination(file), key, size, output if restore else None):
+                if restore:
+                    atomic(cache_path(key), output.getvalue())
+                missing.remove(key)
+    missing.difference_update(installed_archive_members(archive_objects, restore))
     sizes = {key: transfer(artifacts[key])["size"] for key in missing}
     candidates = list(lock.get("bundles", []))
     for _, field, _ in GROUP_BUNDLES:
@@ -2326,6 +2362,13 @@ def verify_archive_symbols(archive, artifacts):
                         f"{artifacts[previous]['name']} and {artifacts[key]['name']}")
 
 
+def installed_archive_digest():
+    if not LIB.is_file():
+        return ""
+    with LIB.open("rb") as archive:
+        return hashlib.file_digest(archive, "sha256").hexdigest()
+
+
 def install(lock, full):
     validate_sources(lock)
     aliases, externs, obsolete = dependency_projections(lock, full)
@@ -2347,7 +2390,7 @@ def install(lock, full):
             raise Error(f"unsupported artifact kind {file['kind']}")
     STATE.mkdir(exist_ok=True)
     marker = STATE / "reuse-installed.json"
-    current_archive = digest(LIB.read_bytes()) if LIB.is_file() else ""
+    current_archive = installed_archive_digest()
     install_id = f"{INSTALL_SCHEMA} {digest(encode(lock))}"
     expected = f"{install_id} {current_archive}"
     if marker.exists() and marker.read_text() == expected and all(
@@ -2386,7 +2429,7 @@ def install(lock, full):
                 old.unlink()
         unproject_legacy(obsolete)
         project_include_aliases(aliases)
-        archive_hash = digest(LIB.read_bytes()) if LIB.is_file() else ""
+        archive_hash = installed_archive_digest()
         atomic(marker, f"{install_id} {archive_hash}".encode())
 
 def require_target():

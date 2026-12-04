@@ -10,10 +10,12 @@ import json
 import os
 from pathlib import Path
 from random import Random
+import shutil
 import subprocess
 import sys
 import tempfile
 from threading import Thread
+from unittest.mock import patch
 
 
 asmr = Path(sys.argv[1]).resolve()
@@ -183,8 +185,23 @@ with tempfile.TemporaryDirectory() as temp:
             for file in lock["files"]:
                 key = file["sha256"]
                 (cold_cache / key[:2] / key).unlink()
-            assert preview(cold, *terms)["download_bytes"] == 0
-            assert call(cold, "sync") == []
+            shim_dir = root / "trace-ar"
+            shim_dir.mkdir()
+            shim = shim_dir / "ar"
+            log = root / "ar.log"
+            real_ar = shutil.which("ar")
+            shim.write_text(f"#!{sys.executable}\n"
+                            "import os, sys\n"
+                            f"with open({str(log)!r}, 'a') as output: output.write(sys.argv[1] + '\\n')\n"
+                            f"os.execv({real_ar!r}, [{real_ar!r}, *sys.argv[1:]])\n")
+            shim.chmod(0o755)
+            trace_path = f"{shim_dir}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+            with patch.dict(os.environ, PATH=trace_path):
+                assert preview(cold, *terms)["download_bytes"] == 0
+                assert log.read_text().splitlines() == ["tO"]
+                assert not any(cold_cache.glob("*/*"))
+                assert call(cold, "sync") == []
+                assert log.read_text().splitlines() == ["tO", "tO"]
             for file in lock["files"]:
                 key = file["sha256"]
                 assert hashlib.sha256((cold_cache / key[:2] / key).read_bytes()).hexdigest() == key
@@ -199,6 +216,17 @@ with tempfile.TemporaryDirectory() as temp:
             changed[-1] ^= 1
             damaged.write_bytes(changed)
             subprocess.run(["ar", "rD", cold / installed, damaged], check=True)
+            assert preview(cold, *terms)["downloads"] == 1
+            assert call(cold, "sync") == [chosen["gzip"]["url"].removeprefix(base)]
+            assert (warm / installed).read_bytes() == (cold / installed).read_bytes()
+
+            # An oversized member whose prefix matches is not a valid local hit.
+            changed = subprocess.check_output(["ar", "p", cold / installed, damaged.name])
+            damaged.write_bytes(changed + b"x")
+            subprocess.run(["ar", "rD", cold / installed, damaged], check=True)
+            for file in lock["files"]:
+                member = file["sha256"]
+                (cold_cache / member[:2] / member).unlink()
             assert preview(cold, *terms)["downloads"] == 1
             assert call(cold, "sync") == [chosen["gzip"]["url"].removeprefix(base)]
             assert (warm / installed).read_bytes() == (cold / installed).read_bytes()
