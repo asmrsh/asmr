@@ -170,12 +170,7 @@ tls_is_safe_name:
     jz    .Lisn_no
     cmpb  $0, (%r12)
     je    .Lisn_no
-    movq  %r12, %rdi
-    test_str tls_dot
-    jnz   .Lisn_no
-    movq  %r12, %rdi
-    test_str tls_dotdot
-    jnz   .Lisn_no
+    branch_str_any %r12, .Lisn_no, tls_dot, tls_dotdot
     movq  %r12, %rcx
 .Lisn_scan:
     movzbl (%rcx), %eax
@@ -891,13 +886,7 @@ asmr_cmd_update:
     movq  asmr_g_argv(%rip), %rax
     movq  (%rax,%rbx,8), %r12
 
-    movq  %r12, %rdi
-    test_str tls_flag_all
-    jnz   .Lcu_set_all
-
-    movq  %r12, %rdi
-    test_str tls_flag_a
-    jnz   .Lcu_set_all
+    branch_str_any %r12, .Lcu_set_all, tls_flag_all, tls_flag_a
 
     movq  %r12, %rdi
     test_str tls_flag_check
@@ -907,13 +896,7 @@ asmr_cmd_update:
     test_str tls_flag_force
     jnz   .Lcu_set_force
 
-    movq  %r12, %rdi
-    test_str tls_flag_ver
-    jnz   .Lcu_take_ver
-
-    movq  %r12, %rdi
-    test_str tls_flag_v
-    jnz   .Lcu_take_ver
+    branch_str_any %r12, .Lcu_take_ver, tls_flag_ver, tls_flag_v
 
     # Positional argument
     cmpb  $'-', (%r12)

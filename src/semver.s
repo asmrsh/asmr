@@ -912,12 +912,7 @@ sv_hardlink_dir:
     gas_push rcx, rbx
     leaq  19(%rax), %rbx        # d_name
 
-    movq  %rbx, %rdi
-    test_str sv_str_dot
-    jnz   .Lshd_next
-    movq  %rbx, %rdi
-    test_str sv_str_dotdot
-    jnz   .Lshd_next
+    branch_str_any %rbx, .Lshd_next, sv_str_dot, sv_str_dotdot
 
     copy_cstr sv_src_f, %r12
     append_str sv_slash

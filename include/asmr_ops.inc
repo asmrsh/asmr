@@ -79,6 +79,15 @@
     testl %eax, %eax
 .endm
 
+# Compare a string held in a callee-saved register against static aliases.
+.macro branch_str_any input, target, aliases:vararg
+    .irp alias, \aliases
+        movq  \input, %rdi
+        test_str \alias
+        jnz   \target
+    .endr
+.endm
+
 .macro print_error message
     leaq  \message(%rip), %rdi
     call  clasm_print_err

@@ -221,111 +221,25 @@ asmr_target_resolve:
     movq  %rax, %r12
 
     # --- x86_64-linux ---
-    movq  %r12, %rdi
-    test_str tgt_s_x86_linux
-    jnz   .Ltgt_x86_linux
-
-    movq  %r12, %rdi
-    test_str tgt_arch_x86_64
-    jnz   .Ltgt_x86_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_x86_linux_gnu
-    jnz   .Ltgt_x86_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_x86_linux_gnu2
-    jnz   .Ltgt_x86_linux
+    branch_str_any %r12, .Ltgt_x86_linux, tgt_s_x86_linux, tgt_arch_x86_64, tgt_s_x86_linux_gnu, tgt_s_x86_linux_gnu2
 
     # --- aarch64-linux ---
-    movq  %r12, %rdi
-    test_str tgt_s_a64_linux
-    jnz   .Ltgt_a64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_arm64_linux
-    jnz   .Ltgt_a64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_a64_linux_gnu
-    jnz   .Ltgt_a64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_a64_linux_unk
-    jnz   .Ltgt_a64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_arch_aarch64
-    jnz   .Ltgt_a64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_arm64
-    jnz   .Ltgt_a64_linux
+    branch_str_any %r12, .Ltgt_a64_linux, tgt_s_a64_linux, tgt_s_arm64_linux, tgt_s_a64_linux_gnu, tgt_s_a64_linux_unk, tgt_arch_aarch64, tgt_s_arm64
 
     # --- riscv64-linux ---
-    movq  %r12, %rdi
-    test_str tgt_s_rv64_linux
-    jnz   .Ltgt_rv64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_rv64_linux_gnu
-    jnz   .Ltgt_rv64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_s_rv64_linux_unk
-    jnz   .Ltgt_rv64_linux
-
-    movq  %r12, %rdi
-    test_str tgt_arch_riscv64
-    jnz   .Ltgt_rv64_linux
+    branch_str_any %r12, .Ltgt_rv64_linux, tgt_s_rv64_linux, tgt_s_rv64_linux_gnu, tgt_s_rv64_linux_unk, tgt_arch_riscv64
 
     # --- aarch64-macos ---
-    movq  %r12, %rdi
-    test_str tgt_s_a64_macos
-    jnz   .Ltgt_a64_macos
-
-    movq  %r12, %rdi
-    test_str tgt_s_arm64_macos
-    jnz   .Ltgt_a64_macos
-
-    movq  %r12, %rdi
-    test_str tgt_s_a64_darwin
-    jnz   .Ltgt_a64_macos
+    branch_str_any %r12, .Ltgt_a64_macos, tgt_s_a64_macos, tgt_s_arm64_macos, tgt_s_a64_darwin
 
     # --- x86_64-macos ---
-    movq  %r12, %rdi
-    test_str tgt_s_x86_macos
-    jnz   .Ltgt_x86_macos
-
-    movq  %r12, %rdi
-    test_str tgt_s_x86_darwin
-    jnz   .Ltgt_x86_macos
+    branch_str_any %r12, .Ltgt_x86_macos, tgt_s_x86_macos, tgt_s_x86_darwin
 
     # --- x86_64-windows ---
-    movq  %r12, %rdi
-    test_str tgt_s_x86_windows
-    jnz   .Ltgt_x86_windows
-
-    movq  %r12, %rdi
-    test_str tgt_s_x86_win_msvc
-    jnz   .Ltgt_x86_windows
-
-    movq  %r12, %rdi
-    test_str tgt_s_x86_win_mingw
-    jnz   .Ltgt_x86_windows
+    branch_str_any %r12, .Ltgt_x86_windows, tgt_s_x86_windows, tgt_s_x86_win_msvc, tgt_s_x86_win_mingw
 
     # --- aarch64-windows ---
-    movq  %r12, %rdi
-    test_str tgt_s_a64_windows
-    jnz   .Ltgt_a64_windows
-
-    movq  %r12, %rdi
-    test_str tgt_s_arm64_windows
-    jnz   .Ltgt_a64_windows
-
-    movq  %r12, %rdi
-    test_str tgt_s_a64_win_msvc
-    jnz   .Ltgt_a64_windows
+    branch_str_any %r12, .Ltgt_a64_windows, tgt_s_a64_windows, tgt_s_arm64_windows, tgt_s_a64_win_msvc
 
     fail_status tgt_err_unknown
     jmp   .Ltgt_ret
