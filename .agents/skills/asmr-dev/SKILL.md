@@ -111,12 +111,10 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
 - For a mechanical rewrite, assemble both versions and compare code, data, relocations and public symbols. Run `asff check`, `asff format --check` and the project's build/tests. When changing a public header, compare its generated API as well.
 - Verify staged headers with `asmr reuse scan --staged --callers --api-check` on compatible builds. For one header and an explicit caller, use `gas-macro scan include/shared.inc --verify --unit src/main.s`.
 - To find missing templates across projects, use `asmr reuse scan --workspace . --installed-only --discover 10 --cross-project --unmatched --encoding o200k_base` with a compatible client and scanner.
-- Prefer `asmr reuse scan --workspace . --apply --api-check --net-positive --encoding o200k_base` for batch replacement with a compatible scanner. Workspace apply uses available macros, verifies assembly and APIs, and skips files with existing Git edits.
-- Add `--source-only` to limit rewrites to `src/` and `include/`, with header callers still verified.
+- Prefer `asmr reuse scan --workspace . --source-only --apply --api-check --asff-check --net-positive --encoding o200k_base` for batch replacement with a compatible scanner. This limits edits to `src/` and `include/`, verifies affected assembly units and APIs, and skips files with existing Git edits.
 - Use `--only-rule NAME` to batch-apply selected rules from the scan report. Keep the feature flags needed for optional rules.
-- Add `--asff-check` to check proposed units with the project's ASFF before any source writes.
 - Add `--skip-failed` with `--apply` to keep independently verified rewrites when a candidate is rejected. Check the reported rejections.
-- Use `--suggest-imports --check-registry` to find missing sparse macro exports and check availability against project pins. Use `asmr reuse plan --brief` for transitive download cost, then verify against installed headers before applying.
+- Use `--suggest-imports --check-registry` to compare each missing macro's `estimated_rewrites` and availability at the project pin. Use `asmr reuse plan --compare` to compare individual dependency closures and `--brief` to price a selected set together. Verify savings against the installed headers before applying.
 - Use `used_sparse_exports` in the verified JSON report to narrow a trial import set, then verify replacements with that set.
 
 ## Non-Negotiable Safety Rules (Verified by `asff`)
