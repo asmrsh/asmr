@@ -9,7 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Lock, Thread
+import time
 
 asmr = Path(sys.argv[1]).resolve()
 
@@ -138,9 +139,24 @@ print("Native package identities and same-version pins verified before cache or 
 
 class SparseRegistry(SimpleHTTPRequestHandler):
     requests = []
+    observe_pins = False
+    pending_pins = 0
+    peak_pins = 0
+    observation = Lock()
 
     def do_GET(self):
         self.requests.append(self.path)
+        if self.observe_pins and "/pins/" in self.path:
+            with self.observation:
+                SparseRegistry.pending_pins += 1
+                SparseRegistry.peak_pins = max(self.peak_pins, self.pending_pins)
+            try:
+                time.sleep(0.06)
+                super().do_GET()
+            finally:
+                with self.observation:
+                    SparseRegistry.pending_pins -= 1
+            return
         super().do_GET()
 
     def log_message(self, *_):
@@ -179,9 +195,9 @@ with tempfile.TemporaryDirectory() as directory:
             base = f"http://127.0.0.1:{server.server_port}"
             env = os.environ | {"ASMR_INDEX": base, "XDG_CACHE_HOME": str(root / "cache")}
 
-            def run(*args):
+            def run(*args, cwd=root):
                 SparseRegistry.requests.clear()
-                return subprocess.run([asmr, "reuse", *args], cwd=root, env=env,
+                return subprocess.run([asmr, "reuse", *args], cwd=cwd, env=env,
                                       capture_output=True, text=True)
 
             def approve(include_child):
@@ -264,6 +280,28 @@ with tempfile.TemporaryDirectory() as directory:
             assert len(SparseRegistry.requests) == 2 and all("/pins/" in path for path in SparseRegistry.requests)
             assert changed not in SparseRegistry.requests
             assert json.loads(lock.read_bytes()) == planned
+
+            project = root / "many-pins"
+            project.mkdir()
+            (project / "asmr.toml").write_text((root / "asmr.toml").read_text())
+            peers = [f"peer-{i}" for i in range(10)]
+            for peer in peers:
+                publish(peer, "1.0.0", [])
+            roots = [f"{peer}::api" for peer in peers]
+            assert run("add", *roots, cwd=project).returncode == 0
+            saved_lock = (project / "asmr.reuse.lock").read_bytes()
+            SparseRegistry.observe_pins = True
+            result = run("plan", "--json", roots[-1], cwd=project)
+            assert result.returncode == 0 and json.loads(result.stdout) == json.loads(saved_lock), result
+            assert len(SparseRegistry.requests) == len(peers)
+            assert all("/pins/" in path for path in SparseRegistry.requests)
+            assert 1 < SparseRegistry.peak_pins <= 8, SparseRegistry.peak_pins
+
+            _, changed = publish(peers[3], "1.0.0", [["imposter::api", "=1.0.0"]])
+            result = run("add", roots[-1], cwd=project)
+            assert result.returncode and f"registry changed locked sparse metadata: {roots[3]}" in result.stderr, result
+            assert changed not in SparseRegistry.requests and (project / "asmr.reuse.lock").read_bytes() == saved_lock
+            SparseRegistry.observe_pins = False
         finally:
             server.shutdown()
             worker.join()

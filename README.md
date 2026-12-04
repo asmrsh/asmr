@@ -184,6 +184,8 @@ cached metadata against the locked hashes and looks up new exports in the regist
 An ordinary resolution checks registry pointers again and reuses a metadata
 record from the cache when its SHA-256 matches the selected pointer. A missing
 or damaged cache entry is fetched again.
+During ordinary resolution, ASMR can fetch independent pointers for fixed
+direct imports in parallel, with at most eight requests in flight.
 
 `asmr reuse upgrade [package]` updates the
 selected version within the declared constraints. Add `--dry-run` to review the

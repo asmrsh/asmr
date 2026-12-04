@@ -324,6 +324,12 @@ def export_file(package, symbol):
     key = digest(f"{identity(package)}::{identity(symbol)}".encode())
     return f"{SCHEMA}/exports/{key[:2]}/{key}.json"
 
+
+def pin_key(package, symbol, exact):
+    canonical = "latest" if exact == "latest" else ".".join(map(str, version(exact)))
+    return digest(f"{identity(package)}::{identity(symbol)}@{canonical}".encode())
+
+
 def origin(url):
     parts = urlsplit(url)
     if parts.username is not None or parts.password is not None:
@@ -414,6 +420,7 @@ class Index:
         self.objects = {}
         self.qualified = None
         self.pins = {}
+        self.pin_jobs = {}
         self.pin_index = None
         self.history_index = None
         self.history_pages = {}
@@ -427,16 +434,19 @@ class Index:
             self.entries[symbol] = json.loads(self.fetch(index_file(symbol), 4 << 20))
         return self.entries[symbol]
 
+    def fetch_pin(self, key):
+        return self.fetch(f"{SCHEMA}/pins/{key[:2]}/{key}.json", 32 << 10)
+
     def pinned_versions(self, package, symbol, exact):
         # Normalize numeric spellings just like allows(), including short exact rules.
         latest = exact == "latest"
         wanted = None if latest else version(exact)
-        canonical = "latest" if latest else ".".join(map(str, wanted))
-        key = digest(f"{identity(package)}::{identity(symbol)}@{canonical}".encode())
+        key = pin_key(package, symbol, exact)
         if key in self.pins:
             return self.pins[key]
         try:
-            data = self.fetch(f"{SCHEMA}/pins/{key[:2]}/{key}.json", 32 << 10)
+            job = self.pin_jobs.pop(key, None)
+            data = self.fetch_pin(key) if job is None else job.result()
         except Missing:
             if self.pin_index is None:
                 try:
@@ -839,9 +849,37 @@ class Resolver:
             pending = prepend(required, pending)
         return versions, files, bundle_indices, grouped, seen
 
+    def visit_roots(self, requests):
+        pending = prepend([(entry, rule, "project") for entry, rule in requests])
+        if self.index.prefer_locked or self.approved is not None or self.index.base.startswith("file:"):
+            return self.visit(pending)
+        fixed_roots = []
+        for entry, rule in requests:
+            package, symbol = entry.split("::")
+            fixed = self.pinned.get(package)
+            if not fixed or not allows(fixed, rule):
+                break
+            fixed_roots.append((package, symbol, fixed))
+        if len(fixed_roots) < 4:
+            return self.visit(pending)
+        self.index.pinned_versions(*fixed_roots[0])
+        if not self.index.pin_index:
+            return self.visit(pending)
+
+        keys = dict.fromkeys(pin_key(*entry) for entry in fixed_roots[1:])
+        # Reserve one request for the resolver, including dependencies of these roots.
+        with ThreadPoolExecutor(max_workers=7) as pool:
+            self.index.pin_jobs = {key: pool.submit(self.index.fetch_pin, key)
+                                   for key in keys if key not in self.index.pins}
+            try:
+                return self.visit(pending)
+            finally:
+                for job in self.index.pin_jobs.values():
+                    job.cancel()
+                self.index.pin_jobs.clear()
+
     def plan(self, roots):
-        pending = prepend([(*parse_spec(s), "project") for s in roots])
-        versions, files, bundle_indices, grouped, records = self.visit(pending)
+        versions, files, bundle_indices, grouped, records = self.visit_roots([parse_spec(s) for s in roots])
         lock = {"schema": 1, "registry": registry(), "roots": sorted(set(roots)),
                 "versions": versions, "records": dict(sorted(records.items())),
                 "files": [files[k] for k in sorted(files)]}
