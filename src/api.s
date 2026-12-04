@@ -69,7 +69,7 @@ api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop, gas_save_args, gas_pass_args
+.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop, gas_cfi_push, gas_cfi_pop, gas_save_args, gas_pass_args
 api_mn_\name: .asciz "\name"
 .endr
 api_linux_prefix:   .asciz "linux_syscall"
@@ -626,15 +626,13 @@ api_analyze_insn:
 
     cmpb  $'g', (%r12)
     jne   .Laai_split_ops
-    movq  %r12, %rdi
-    test_str api_mn_gas_push
-    jz    .Laai_macro_pop
+    branch_str_any %r12, .Laai_macro_push, api_mn_gas_push, api_mn_gas_cfi_push
+    branch_str_any %r12, .Laai_macro_pop, api_mn_gas_pop, api_mn_gas_cfi_pop
+    jmp   .Laai_try_save_args
+.Laai_macro_push:
     xorl  %esi, %esi
     jmp   .Laai_macro_stack
 .Laai_macro_pop:
-    movq  %r12, %rdi
-    test_str api_mn_gas_pop
-    jz    .Laai_try_save_args
     movl  $1, %esi
 .Laai_macro_stack:
     # Process bare stack registers in the same order as their expansion.

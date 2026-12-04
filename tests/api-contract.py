@@ -52,6 +52,13 @@ sample_stack_macro:
     movq %r12, %rax
     gas_pop r9, rsi, r12
     ret
+.globl sample_stack_cfi
+sample_stack_cfi:
+    gas_cfi_push 16, r12, rsi, r9
+    movq %rdi, %r12
+    movq %r12, %rax
+    gas_cfi_pop 24, r9, rsi, r12
+    ret
 .globl sample_cases_raw
 sample_cases_raw:
     cmpb $'h', %dil
@@ -199,8 +206,8 @@ sample_compiler_section:
         assert output.count(f"# {declared}") == 1, output
         lines = output.splitlines()
         contracts = [line.split("# ", 1)[1] for line in lines
-                     if "sample_stack_raw " in line or "sample_stack_macro " in line]
-        assert contracts == ["in: rdi, rsi, r9 | clobber: rax, rsi, r9 | ret: rax"] * 2, output
+                     if "sample_stack_" in line]
+        assert contracts == ["in: rdi, rsi, r9 | clobber: rax, rsi, r9 | ret: rax"] * 3, output
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_cases_raw " in line or "sample_cases_macro " in line]
         assert contracts == ["in: rdi | clobber: none | ret: void"] * 2, output
