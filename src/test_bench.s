@@ -2,6 +2,8 @@
 # Auto-discovers tests/run_test.sh or tests/test_*.s; benchmarks benches/bench_*.s or targets
 # with Linux CLOCK_MONOTONIC + hardware RDTSC cycle counters.
 
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
+.include "asmr-reuse/gas-macros/gas_test_js.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
@@ -201,8 +203,7 @@ tb_compile_and_link_s:
     movq  $0, 64(%rsp)
 
     spawn_stack_argv tb_bin_as
-    testq %rax, %rax
-    jnz   .Ltcal_done
+    gas_test_jnz q, %rax, .Ltcal_done
 
     # 2. Build ld argv: /usr/bin/ld <obj> [build/lib<name>.a] [.asmr/lib/*.a] -o <bin>
     leaq  tb_ld_argv(%rip), %r14
@@ -224,8 +225,7 @@ tb_compile_and_link_s:
 .Ltcal_deps:
     # Scan .asmr/lib/ for *.a
     open_path tb_asmr_lib_dir, $STD_O_RDONLY
-    testq %rax, %rax
-    js    .Ltcal_link
+    gas_test_js q, %rax, .Ltcal_link
     movq  %rax, %rbx            # dirfd
 
     movq  $TB_SYS_GETDENTS64, %rax
@@ -298,8 +298,7 @@ asmr_cmd_test:
     subq  $56, %rsp             # [rsp..31]=argv, [rsp+32]=passed, [rsp+40]=failed, [rsp+48]=total_t0
 
     call  asmr_cmd_build
-    testq %rax, %rax
-    jnz   .Ltct_ret
+    gas_test_jnz q, %rax, .Ltct_ret
 
     call  tb_load_manifest
     movq  $0, 32(%rsp)          # passed = 0
@@ -320,8 +319,7 @@ asmr_cmd_test:
     movq  $0, 24(%rsp)
 
     spawn_stack_argv tb_bin_env
-    testq %rax, %rax
-    jnz   .Ltct_sh_fail
+    gas_test_jnz q, %rax, .Ltct_sh_fail
     incq  32(%rsp)
     jmp   .Ltct_summary
 
@@ -335,8 +333,7 @@ asmr_cmd_test:
 .Ltct_scan_dir:
     # Priority 2: scan tests/ for test_*.s
     open_path tb_tests_dir, $STD_O_RDONLY
-    testq %rax, %rax
-    js    .Ltct_none
+    gas_test_js q, %rax, .Ltct_none
     movq  %rax, %rbx
 
     movq  $TB_SYS_GETDENTS64, %rax
@@ -378,15 +375,13 @@ asmr_cmd_test:
     leaq  tb_src_path(%rip), %rdi
     leaq  tb_bin_path(%rip), %rsi
     call  tb_compile_and_link_s
-    testq %rax, %rax
-    jnz   .Ltct_one_fail
+    gas_test_jnz q, %rax, .Ltct_one_fail
 
     leaq  tb_bin_path(%rip), %rax
     movq  %rax, 0(%rsp)
     movq  $0, 8(%rsp)
     spawn_stack_argv tb_bin_path
-    testq %rax, %rax
-    jnz   .Ltct_one_fail
+    gas_test_jnz q, %rax, .Ltct_one_fail
 
     incq  32(%rsp)
     jmp   .Ltct_dnext
@@ -404,8 +399,7 @@ asmr_cmd_test:
 .Ltct_check_any:
     movq  32(%rsp), %rax
     addq  40(%rsp), %rax
-    testq %rax, %rax
-    jnz   .Ltct_summary
+    gas_test_jnz q, %rax, .Ltct_summary
 
 .Ltct_none:
     gas_call_addr tb_str_no_tests, std_eprint
@@ -450,16 +444,14 @@ tb_quiet_stdout:
     movl  $3, %edx
     syscall
     movq  %rax, %r12
-    testq %rax, %rax
-    js    .Ltbqs_return
+    gas_test_js q, %rax, .Ltbqs_return
 
     movq  $STD_SYS_OPEN, %rax
     leaq  tb_devnull(%rip), %rdi
     movl  $STD_O_WRONLY, %esi
     xorl  %edx, %edx
     syscall
-    testq %rax, %rax
-    js    .Ltbqs_failed
+    gas_test_js q, %rax, .Ltbqs_failed
     movq  %rax, %r13
 
     movq  $STD_SYS_DUP2, %rax
@@ -546,8 +538,7 @@ tb_bench_one:
     jmp   .Ltbo_loop
 
 .Ltbo_report:
-    testq %r15, %r15
-    js    .Ltbo_metrics
+    gas_test_js q, %r15, .Ltbo_metrics
     movq  $STD_SYS_DUP2, %rax
     movq  %r15, %rdi
     movl  $1, %esi
@@ -614,8 +605,7 @@ asmr_cmd_bench:
     subq  $24, %rsp
 
     call  asmr_cmd_build
-    testq %rax, %rax
-    jnz   .Ltcb_ret
+    gas_test_jnz q, %rax, .Ltcb_ret
 
     call  tb_load_manifest
 
@@ -662,8 +652,7 @@ asmr_cmd_bench:
     movq  %r13, %rdi
     leaq  tb_bin_path(%rip), %rsi
     call  tb_compile_and_link_s
-    testq %rax, %rax
-    jnz   .Ltcb_ret
+    gas_test_jnz q, %rax, .Ltcb_ret
     leaq  tb_bin_path(%rip), %rdi
     movq  %r12, %rsi
     xorq  %rdx, %rdx
@@ -682,8 +671,7 @@ asmr_cmd_bench:
 .Ltcb_scan_benches:
     # 2. Check benches/bench_*.s
     open_path tb_benches_dir, $STD_O_RDONLY
-    testq %rax, %rax
-    js    .Ltcb_fallback_bin
+    gas_test_js q, %rax, .Ltcb_fallback_bin
     movq  %rax, %rbx
 
     movq  $TB_SYS_GETDENTS64, %rax
@@ -725,8 +713,7 @@ asmr_cmd_bench:
     leaq  tb_src_path(%rip), %rdi
     leaq  tb_bin_path(%rip), %rsi
     call  tb_compile_and_link_s
-    testq %rax, %rax
-    jnz   .Ltcb_bnext
+    gas_test_jnz q, %rax, .Ltcb_bnext
 
     incq  8(%rsp)               # found_count (shifted +8 by push rdx)
     leaq  tb_bin_path(%rip), %rdi

@@ -1,6 +1,8 @@
 # src/semver.s — SemVer Caret Solver, Flat Single-Version Conflict Detector & Lock-Strict Sync
 # Pure x86_64 GNU Assembler, zero libc.
 
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
+.include "asmr-reuse/gas-macros/gas_test_js.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr.inc"
@@ -209,8 +211,7 @@ asmr_semver_parse_range:
     movq  %rax, (%r13)          # lo = pack(M, m, p)
     movq  %rax, %rcx
     shrq  $40, %rcx             # M
-    testq %rcx, %rcx
-    jnz   .Lspr_caret_maj
+    gas_test_jnz q, %rcx, .Lspr_caret_maj
     # M == 0: hi = pack(0, m+1, 0)
     movq  %rax, %rcx
     shrq  $20, %rcx
@@ -270,8 +271,7 @@ sv_add_constraint:
     gas_index_addr_copy sv_pkg_names, $6, %rbx, %rax, %rdi
     movq  %r12, %rsi
     call  mem_streq
-    testl %eax, %eax
-    jnz   .Lsac_intersect
+    gas_test_jnz l, %eax, .Lsac_intersect
     incq  %rbx
     jmp   .Lsac_find
 
@@ -321,8 +321,7 @@ sv_add_constraint:
     movq  %rax, %rsi
     movq  %r8, %rdx
     call  asmr_semver_in_range
-    testl %eax, %eax
-    jnz   .Lsac_ok
+    gas_test_jnz l, %eax, .Lsac_ok
     # Need re-resolve for this package
     leaq  sv_pkg_resolved(%rip), %rcx
     movq  $0, (%rcx,%rbx,8)
@@ -435,8 +434,7 @@ sv_parse_json_deps:
     movq  %r12, %rdi
     leaq  sv_j_deps(%rip), %rsi
     call  mem_starts_with
-    testl %eax, %eax
-    jnz   .Lpjd_found
+    gas_test_jnz l, %eax, .Lpjd_found
     incq  %r12
     jmp   .Lpjd_find
 
@@ -544,8 +542,7 @@ sv_try_lock:
     gas_test_jz q, %rsi, .Ltl_no
     gas_index_addr_copy sv_pkg_names, $6, %r12, %rax, %rdi
     call  mem_streq
-    testl %eax, %eax
-    jnz   .Ltl_no
+    gas_test_jnz l, %eax, .Ltl_no
 
 .Ltl_lookup:
     movq  %r12, %rdi
@@ -627,8 +624,7 @@ sv_collect_locked_deps:
 .Llocked_legacy:
     movq  %r12, %rdi
     call  sv_cache_package
-    testq %rax, %rax
-    js    .Llocked_error
+    gas_test_js q, %rax, .Llocked_error
     movq  $1, sv_lock_dirty(%rip)
     copy_str sv_src_f, asmr_pkg_extdir
     append_str sv_archive_meta
@@ -788,8 +784,7 @@ sv_resolve_from_index:
     jne   .Lsri_new_deps
     movq  %r12, %rdi
     call  sv_collect_locked_deps
-    testq %rax, %rax
-    js    .Lsri_fail
+    gas_test_js q, %rax, .Lsri_fail
     jmp   .Lsri_ok
 .Lsri_new_deps:
     # Collect and retain transitive deps from the winning line.
@@ -919,14 +914,12 @@ sv_same_inode:
     movq  %rsp, %rsi
     movl  $STD_SYS_STAT, %eax
     syscall
-    testq %rax, %rax
-    js    .Linode_changed
+    gas_test_js q, %rax, .Linode_changed
     movq  %r9, %rdi
     leaq  144(%rsp), %rsi
     movl  $LINUX_LSTAT, %eax
     syscall
-    testq %rax, %rax
-    js    .Linode_changed
+    gas_test_js q, %rax, .Linode_changed
     movq  0(%rsp), %rax       # st_dev
     cmpq  144(%rsp), %rax
     jne   .Linode_changed
@@ -949,8 +942,7 @@ sv_project_directory:
     movl  $STD_SYS_OPEN, %eax
     movl  $(STD_O_RDONLY | STD_O_DIRECTORY | LINUX_O_NOFOLLOW), %esi
     syscall
-    testq %rax, %rax
-    js    .Lproject_directory_done
+    gas_test_js q, %rax, .Lproject_directory_done
     movq  %rax, %rdi
     movl  $STD_SYS_CLOSE, %eax
     syscall
@@ -966,19 +958,15 @@ sv_prune_package:
     read_toml sv_lock_buf, sv_sec_buf, sv_k_cksum, asmr_pkg_cksum, 80
     gas_test_jz l, %eax, .Lprune_done
     call  asmr_cas_path
-    testq %rax, %rax
-    js    .Lprune_done
+    gas_test_js q, %rax, .Lprune_done
     gas_call_addr sv_dot_asmr, sv_project_directory
-    testq %rax, %rax
-    js    .Lprune_done
+    gas_test_js q, %rax, .Lprune_done
     gas_call_addr sv_inc_root, sv_project_directory
-    testq %rax, %rax
-    js    .Lprune_lib
+    gas_test_js q, %rax, .Lprune_lib
     copy_str sv_dst_dir, sv_dot_asmr_inc
     append_cstr %r12
     gas_call_addr sv_dst_dir, sv_project_directory
-    testq %rax, %rax
-    js    .Lprune_lib
+    gas_test_js q, %rax, .Lprune_lib
     copy_str sv_src_dir, asmr_pkg_extdir
     append_str sv_inc_pfx
     append_cstr %r12
@@ -998,8 +986,7 @@ sv_prune_package:
     jmp   .Lprune_shared
 .Lprune_unlink_lib:
     gas_call_addr sv_dot_asmr_lib, sv_project_directory
-    testq %rax, %rax
-    js    .Lprune_shared_done
+    gas_test_js q, %rax, .Lprune_shared_done
     copy_str sv_src_dir, asmr_pkg_extdir
     append_str sv_lib_sub
     load_arg_ptrs sv_src_dir, sv_dot_asmr_lib, sv_unproject_file
@@ -1207,8 +1194,7 @@ asmr_resolve_and_sync:
     movq  $1, %r12
     movq  %rbx, %rdi
     call  sv_try_lock
-    testq %rax, %rax
-    js    .Lras_fail
+    gas_test_js q, %rax, .Lras_fail
     jnz   .Lras_next
 
     movq  %rbx, %rdi
@@ -1222,8 +1208,7 @@ asmr_resolve_and_sync:
     jmp   .Lras_loop
 
 .Lras_pass_end:
-    testq %r12, %r12
-    jnz   .Lras_pass
+    gas_test_jnz q, %r12, .Lras_pass
 
     # 5. Materialize CAS + hardlink .asmr/include/<pkg> and .asmr/lib/
     xorq  %rbx, %rbx

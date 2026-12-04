@@ -1,6 +1,7 @@
 # src/registry.s — Sparse index, HTTP fetch, native SHA-256 CAS & hardlink projection
 # Uses: std, sha256, json
 
+.include "asmr-reuse/gas-macros/gas_test_js.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
 .include "asmr-reuse/gas-macros/gas_call_addr.inc"
@@ -290,21 +291,18 @@ asmr_verify_file_sha256:
     movq  $(STD_O_RDONLY | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
     xorq  %rdx, %rdx
     linux_syscall0 $STD_SYS_OPEN
-    testq %rax, %rax
-    js    .Lvsha_fail
+    gas_test_js q, %rax, .Lvsha_fail
     movq  %rax, %r12
     movq  %r12, %rdi
     movq  %rsp, %rsi
     linux_syscall0 $STD_SYS_FSTAT
-    testq %rax, %rax
-    js    .Lvsha_close_fail
+    gas_test_js q, %rax, .Lvsha_close_fail
     movl  24(%rsp), %eax         # Linux x86-64 stat.st_mode
     andl  $0170000, %eax
     cmpl  $0100000, %eax
     jne   .Lvsha_close_fail
     movq  48(%rsp), %r15         # stat.st_size
-    testq %r15, %r15
-    js    .Lvsha_close_fail
+    gas_test_js q, %r15, .Lvsha_close_fail
     movq  $0, %r14
     jz    .Lvsha_close
     xorq  %rdi, %rdi
@@ -575,8 +573,7 @@ asmr_ensure_cas_extracted:
     subq  $48, %rsp
     movq  $-1, %r12
     call  asmr_cas_path
-    testq %rax, %rax
-    js    .Lcas_err_sha
+    gas_test_js q, %rax, .Lcas_err_sha
     path_exists asmr_pkg_extdir
     jnz   .Lcas_ok
 
@@ -587,8 +584,7 @@ asmr_ensure_cas_extracted:
     movq  $(STD_O_WRONLY | STD_O_CREAT | LINUX_O_CLOEXEC | LINUX_O_NOFOLLOW), %rsi
     movq  $0600, %rdx
     linux_syscall0 $STD_SYS_OPEN
-    testq %rax, %rax
-    js    .Lcas_err_cache
+    gas_test_js q, %rax, .Lcas_err_cache
     movq  %rax, %r12
 .Lcas_flock:
     movq  %r12, %rdi
@@ -596,8 +592,7 @@ asmr_ensure_cas_extracted:
     linux_syscall0 $REG_SYS_FLOCK
     cmpq  $-4, %rax
     je    .Lcas_flock
-    testq %rax, %rax
-    js    .Lcas_err_cache
+    gas_test_js q, %rax, .Lcas_err_cache
 
     path_exists asmr_pkg_extdir
     jnz   .Lcas_ok
@@ -643,8 +638,7 @@ asmr_ensure_cas_extracted:
     leaq  reg_temp_path(%rip), %rdi
     leaq  asmr_pkg_extdir(%rip), %rsi
     linux_syscall0 $STD_SYS_RENAME
-    testq %rax, %rax
-    js    .Lcas_err_stage
+    gas_test_js q, %rax, .Lcas_err_stage
 
 .Lcas_ok:
     xorl  %eax, %eax
@@ -668,8 +662,7 @@ asmr_ensure_cas_extracted:
     call  clasm_print_err
     movq  $-1, %rax
 .Lcas_done:
-    testq %r12, %r12
-    js    .Lcas_return
+    gas_test_js q, %r12, .Lcas_return
     movq  %rax, 0(%rsp)
     movq  %r12, %rdi
     linux_syscall0 $STD_SYS_CLOSE

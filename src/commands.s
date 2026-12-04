@@ -1,6 +1,7 @@
 # src/commands.s — All asmr CLI subcommands in pure x86_64 GAS assembly (zero libc)
 # Uses: std, clasm, sha256, toml, json
 
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
@@ -303,8 +304,7 @@ asmr_cmd_init:
     movq  asmr_g_argv(%rip), %rsi
     leaq  flag_lib(%rip), %rdx
     call  clasm_has_flag
-    testl %eax, %eax
-    jnz   1f
+    gas_test_jnz l, %eax, 1f
     leaq  val_bin(%rip), %r13
     jmp   2f
 1:
@@ -468,8 +468,7 @@ asmr_cmd_search:
     leaq  cmd_j_name(%rip), %rdi
     movq  %r12, %rsi
     call  mem_contains_ci
-    testl %eax, %eax
-    jnz   .Lsearch_print
+    gas_test_jnz l, %eax, .Lsearch_print
     leaq  cmd_j_desc(%rip), %rdi
     movq  %r12, %rsi
     call  mem_contains_ci
@@ -649,8 +648,7 @@ asmr_cmd_add:
 
 .Ladd_lines_done:
     gas_pop rcx
-    testq %rbx, %rbx
-    jnz   .Ladd_write_out
+    gas_test_jnz q, %rbx, .Ladd_write_out
     movq  %r14, %rdi
     leaq  cmd_msg_buf(%rip), %rsi
     call  mem_strcpy
@@ -736,8 +734,7 @@ cmd_run_prebuild_asff:
     movq  asmr_g_envp(%rip), %rdi
     leaq  str_asff_env(%rip), %rsi
     call  clasm_getenv
-    testq %rax, %rax
-    jnz   .Lasff_exec
+    gas_test_jnz q, %rax, .Lasff_exec
 
     # Check $HOME/.local/bin/asff
     copy_cstr cmd_path_buf, asmr_g_home(%rip)
@@ -827,8 +824,7 @@ asmr_cmd_build:
 
     # Resolve target (--target / ASMR_TARGET / default x86_64-linux) & toolchains
     call  asmr_target_resolve
-    testq %rax, %rax
-    jnz   .Lbld_ret
+    gas_test_jnz q, %rax, .Lbld_ret
 
     gas_call_addr str_reuse_lock, cmd_file_mtime
     gas_test_jz q, %rax, .Lbld_reuse_ready
@@ -852,8 +848,7 @@ asmr_cmd_build:
 
     # A manifest hook replaces the native GAS pipeline for this project.
     read_toml cmd_toml_buf, sec_build, key_build_script, cmd_build_script, 4096
-    testq %rax, %rax
-    jnz   .Lbld_script
+    gas_test_jnz q, %rax, .Lbld_script
 
     # Parse --release and --no-check flags
     movq  asmr_g_argc(%rip), %rdi
@@ -869,11 +864,9 @@ asmr_cmd_build:
     movq  asmr_g_argv(%rip), %rsi
     leaq  flag_no_check(%rip), %rdx
     call  clasm_has_flag
-    testl %eax, %eax
-    jnz   .Lbld_skip_asff
+    gas_test_jnz l, %eax, .Lbld_skip_asff
     gas_call_addr str_src_dir, cmd_run_prebuild_asff
-    testq %rax, %rax
-    jnz   .Lbld_err_asff
+    gas_test_jnz q, %rax, .Lbld_err_asff
 .Lbld_skip_asff:
 
     # Create target obj dir (build/obj or build/<arch>-<os>/obj)
@@ -977,8 +970,7 @@ asmr_cmd_build:
     movq  $0, (%rsp,%r8,8)
 
     spawn_stack_argv asmr_target_as_bin
-    testq %rax, %rax
-    jnz   .Lbld_err_as
+    gas_test_jnz q, %rax, .Lbld_err_as
 
 .Lbld_inc_cnt:
     incq  %r13
@@ -1005,8 +997,7 @@ asmr_cmd_build:
 .Lbld_chk_uptodate:
     # Re-link sparse projects so changed or removed archive members take effect.
     gas_call_addr str_reuse_lock, cmd_file_mtime
-    testq %rax, %rax
-    jnz   .Lbld_do_link
+    gas_test_jnz q, %rax, .Lbld_do_link
     # Skip linking if incremental and target binary is newer than all objects
     cmpq  $0, cmd_need_link(%rip)
     jne   .Lbld_do_link
@@ -1127,8 +1118,7 @@ asmr_cmd_build:
     movq  %r14, %rsi
     movq  asmr_g_envp(%rip), %rdx
     call  std_spawn_wait
-    testq %rax, %rax
-    jnz   .Lbld_err_ld
+    gas_test_jnz q, %rax, .Lbld_err_ld
 
     copy_str cmd_msg_buf, str_built_bin
     append_str cmd_path_buf2
@@ -1156,8 +1146,7 @@ asmr_cmd_build:
     movq  %r14, %rsi
     movq  asmr_g_envp(%rip), %rdx
     call  std_spawn_wait
-    testq %rax, %rax
-    jnz   .Lbld_err_ld
+    gas_test_jnz q, %rax, .Lbld_err_ld
 
     copy_str cmd_msg_buf, str_built_lib
     append_str cmd_path_buf2
@@ -1183,11 +1172,9 @@ asmr_cmd_build:
     movq  asmr_g_argv(%rip), %rsi
     leaq  flag_no_check(%rip), %rdx
     call  clasm_has_flag
-    testl %eax, %eax
-    jnz   .Lbld_header_ok
+    gas_test_jnz l, %eax, .Lbld_header_ok
     gas_call_addr str_inc_dir, cmd_run_prebuild_asff
-    testq %rax, %rax
-    jnz   .Lbld_err_asff
+    gas_test_jnz q, %rax, .Lbld_err_asff
 .Lbld_header_ok:
     gas_call_addr str_header_lib, clasm_print_ok
     xorq  %rax, %rax
@@ -1232,8 +1219,7 @@ asmr_cmd_build:
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
     call  std_spawn_wait
-    testq %rax, %rax
-    jnz   .Lbld_ret
+    gas_test_jnz q, %rax, .Lbld_ret
 
     copy_str cmd_path_buf2, asmr_target_out_dir
     append_str str_slash2, cmd_name_buf
@@ -1259,8 +1245,7 @@ asmr_cmd_build:
 asmr_cmd_run:
     gas_push rbx, r12, r13
     call  asmr_cmd_build
-    testq %rax, %rax
-    jnz   .Lrun_ret
+    gas_test_jnz q, %rax, .Lrun_ret
 
     # Reject if current project is kind="lib"
     leaq  cmd_kind_buf(%rip), %rdi
@@ -1389,8 +1374,7 @@ asmr_cmd_x:
 
     movq  %r12, %rdi
     call  cmd_fetch_bin_tool
-    testq %rax, %rax
-    jnz   .Lx_fail
+    gas_test_jnz q, %rax, .Lx_fail
 
     movq  $STD_SYS_CHMOD, %rax
     leaq  cmd_path_buf(%rip), %rdi
@@ -1463,8 +1447,7 @@ asmr_cmd_doctor:
     call  std_print
     movq  %r13, %rdi
     call  std_file_exists
-    testl %eax, %eax
-    jnz   .Ldoctor_next
+    gas_test_jnz l, %eax, .Ldoctor_next
     print_str str_doc_missing
 .Ldoctor_next:
     addq  $4, %r12

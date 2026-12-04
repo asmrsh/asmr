@@ -1,6 +1,7 @@
 # src/tools.s — Binary tool management: install, update (self/--all/tool@ver), uninstall
 # Pure x86_64 GAS assembly, zero libc
 
+.include "asmr-reuse/gas-macros/gas_test_jnz.inc"
 .include "asmr-reuse/gas-macros/gas_clear_qwords.inc"
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_index_addr_copy.inc"
@@ -338,8 +339,7 @@ tls_install_binary:
     movq  %r13, %rdi
     leaq  tls_tmp_path(%rip), %rsi
     call  std_hardlink_or_copy
-    testq %rax, %rax
-    jnz   .Lib_fail
+    gas_test_jnz q, %rax, .Lib_fail
 
     movq  $STD_SYS_CHMOD, %rax
     leaq  tls_tmp_path(%rip), %rdi
@@ -350,8 +350,7 @@ tls_install_binary:
     leaq  tls_tmp_path(%rip), %rdi
     leaq  tls_dst_path(%rip), %rsi
     syscall
-    testq %rax, %rax
-    jnz   .Lib_fail
+    gas_test_jnz q, %rax, .Lib_fail
 
     # POSIX rename(2) is a no-op if src & dst are hardlinks to the same inode; unlink any leftover .new
     movq  $STD_SYS_UNLINK, %rax
@@ -389,20 +388,17 @@ asmr_cmd_install:
     leaq  tls_flag_ver(%rip), %rsi
     call  mem_streq
     gas_pop rcx
-    testl %eax, %eax
-    jnz   .Lci_take_ver
+    gas_test_jnz l, %eax, .Lci_take_ver
     gas_push rcx
     movq  %rcx, %rdi
     leaq  tls_flag_v(%rip), %rsi
     call  mem_streq
     gas_pop rcx
-    testl %eax, %eax
-    jnz   .Lci_take_ver
+    gas_test_jnz l, %eax, .Lci_take_ver
     # Skip other flags
     cmpb  $'-', (%rcx)
     je    .Lci_next
-    testq %r12, %r12
-    jnz   .Lci_next
+    gas_test_jnz q, %r12, .Lci_next
     movq  %rcx, %r12
     jmp   .Lci_next
 .Lci_take_ver:
@@ -433,14 +429,12 @@ asmr_cmd_install:
 
     load_arg_ptrs tls_pkg_buf, tls_ver_buf, tls_src_path
     call  asmr_fetch_bin_tool_ver
-    testq %rax, %rax
-    jnz   .Lci_fail
+    gas_test_jnz q, %rax, .Lci_fail
 
     leaq  tls_pkg_buf(%rip), %rdi
     leaq  tls_src_path(%rip), %rsi
     call  tls_install_binary
-    testq %rax, %rax
-    jnz   .Lci_fail
+    gas_test_jnz q, %rax, .Lci_fail
 
     # Print "Installed <tool> v<vers> -> <dst>"
     copy_str tls_msg_buf, tls_inst_ok1
@@ -477,10 +471,8 @@ tls_update_self:
     leaq  asmr_pkg_vers(%rip), %rdi
     test_str asmr_version_str
     jz    .Lus_diff
-    testq %r12, %r12
-    jnz   .Lus_current
-    testq %r13, %r13
-    jnz   .Lus_do
+    gas_test_jnz q, %r12, .Lus_current
+    gas_test_jnz q, %r13, .Lus_do
 .Lus_current:
 
     # Batch updates summarize tools already at the requested version.
@@ -534,8 +526,7 @@ tls_update_self:
     leaq  tls_src_path(%rip), %rdi
     leaq  tls_tmp_path(%rip), %rsi
     call  std_hardlink_or_copy
-    testq %rax, %rax
-    jnz   .Lus_fail
+    gas_test_jnz q, %rax, .Lus_fail
 
     movq  $STD_SYS_CHMOD, %rax
     leaq  tls_tmp_path(%rip), %rdi
@@ -546,8 +537,7 @@ tls_update_self:
     leaq  tls_tmp_path(%rip), %rdi
     leaq  tls_dst_path(%rip), %rsi
     syscall
-    testq %rax, %rax
-    jnz   .Lus_fail
+    gas_test_jnz q, %rax, .Lus_fail
 
     movq  $STD_SYS_UNLINK, %rax
     leaq  tls_tmp_path(%rip), %rdi
@@ -604,10 +594,8 @@ tls_update_tool:
     leaq  tls_cur_ver(%rip), %rdi
     test_str asmr_pkg_vers
     jz    .Lut_needs_upd
-    testq %r14, %r14
-    jnz   .Lut_current
-    testq %r15, %r15
-    jnz   .Lut_do
+    gas_test_jnz q, %r14, .Lut_current
+    gas_test_jnz q, %r15, .Lut_do
 .Lut_current:
 
     cmpq  $0, tls_batch_update(%rip)
@@ -651,8 +639,7 @@ tls_update_tool:
     movq  %r12, %rdi
     leaq  tls_src_path(%rip), %rsi
     call  tls_install_binary
-    testq %rax, %rax
-    jnz   .Lut_fail
+    gas_test_jnz q, %rax, .Lut_fail
 
     copy_str tls_msg_buf, tls_upd_ok1
     append_cstr %r12
@@ -711,8 +698,7 @@ tls_add_discovered_tool:
     gas_index_addr_copy tls_list_buf, $6, %rbx, %rax, %rdi
     movq  %r12, %rsi
     call  mem_streq
-    testl %eax, %eax
-    jnz   .Ladt_ret
+    gas_test_jnz l, %eax, .Ladt_ret
     incq  %rbx
     jmp   .Ladt_dup
 
