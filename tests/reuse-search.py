@@ -300,6 +300,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     macros.write_text("".join(f".macro {name} source\n{text}.endm\n"
                                for name, text in (("alpha", macro_body), ("beta", macro_body),
                                                   ("gamma", macro_body.replace("$7", "$8")))))
+    second_macro_file = root / "second-macros.inc"
+    second_macro_file.write_text(".macro alpha source\n" + macro_body + ".endm\n")
     renamed_macros = root / "renamed-macros.inc"
     renamed_macros.write_text(
         ".macro positional value\n" + macro_body.replace("\\source", "\\value") + ".endm\n"
@@ -416,6 +418,16 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert match("--code", renamed) == {
                 "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
                 "next_page": None,
+            }
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert match("--functions", renamed, "--functions", full_module) == {
+                "checked": 2,
+                "matches": [{
+                    "files": [{"path": str(renamed), "symbols": ["renamed"]},
+                              {"path": str(full_module), "symbols": ["code_original"]}],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert match("--functions", recursive, "--extern-relocs") == {
@@ -536,6 +548,17 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert len(Handler.requests) == 2 and all("/reuse/v1/macros/" in path for path in Handler.requests)
             assert f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json" in Handler.requests
+            assert match("--macros", macros, "--macros", second_macro_file, "--macros", macros) == {
+                "checked": 4,
+                "matches": [{
+                    "files": [{"path": str(macros), "symbols": ["alpha", "beta"]},
+                              {"path": str(second_macro_file), "symbols": ["alpha"]}],
+                    "results": [{"export": "code::code_add", "version": "1.0.0", "kind": "macro"}],
+                    "next_page": None,
+                }],
+            }
+            assert len(Handler.requests) == 2
+            assert Handler.requests.count(f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json") == 1
             assert match("--macros", dependent_macros) == {"checked": 1, "matches": []}
             for flags, field, index_name in (
                 ([], "macro_deps_sha256", "macro-deps"),

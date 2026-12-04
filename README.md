@@ -156,6 +156,10 @@ accepts a sized local function that covers its section, or multiple strong
 exports that name the same section entry. ASMR skips sections with
 relocations by default and queries each distinct eligible code hash once.
 Results list the symbols for each match and omit ambiguous names.
+Repeat `--functions` or `--macros` to search multiple files in one command.
+The batch queries each distinct fingerprint once and groups matching symbols
+by input path. A batch accepts up to 64 files, 256 distinct fingerprints and
+4096 eligible definitions. When passing `--support`, use one primary object.
 Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the

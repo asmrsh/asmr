@@ -975,13 +975,61 @@ def api_records(specs, lock):
     return [records[spec] for spec in specs]
 
 
-def named_matches(fingerprints, page, index_name, *, contracts=False):
+def named_matches(inputs, page, index_name, *, contracts=False):
     by_hash = {}
-    for name, key in sorted(fingerprints.items()):
-        by_hash.setdefault(key, []).append(name)
+    checked = 0
+    for path, fingerprints in inputs:
+        checked += len(fingerprints)
+        for name, key in sorted(fingerprints.items()):
+            by_hash.setdefault(key, {}).setdefault(str(path), []).append(name)
+    if len(inputs) > 1 and (len(by_hash) > 256 or checked > 4096):
+        raise Error("batch matching accepts up to 256 fingerprints and 4096 definitions")
     matches = Index().match_artifacts(tuple(by_hash), page, index_name, contracts=contracts)
-    hits = [{"symbols": by_hash[key], **found} for key, found in matches.items() if found["results"]]
-    return {"checked": len(fingerprints), "matches": hits}
+    hits = []
+    for key, found in matches.items():
+        if not found["results"]:
+            continue
+        locations = by_hash[key]
+        if len(inputs) == 1:
+            hits.append({"symbols": next(iter(locations.values())), **found})
+        else:
+            hits.append({"files": [{"path": path, "symbols": names} for path, names in locations.items()], **found})
+    return {"checked": checked, "matches": hits}
+
+
+def match_input(path, limit):
+    if not path.is_file():
+        raise Error(f"expected a regular file: {path}")
+    with path.open("rb") as stream:
+        return stream.read(limit + 1)
+
+
+def match_function_input(data, opts):
+    if opts.private_relocs:
+        objects = [data]
+        remaining = CODE_OBJECT_LIMIT - len(data)
+        for path in opts.support:
+            if remaining <= 0:
+                raise Error(f"oversized private support object: {path}")
+            support = match_input(path, remaining)
+            objects.append(support)
+            remaining -= len(support)
+        fingerprints = code_fingerprints(link_private_objects(objects), private=True)
+    else:
+        fingerprints = code_fingerprints(data)
+    if fingerprints is None:
+        raise Error("expected a valid x86-64 relocatable object within the code size limit")
+    if opts.extern_relocs:
+        external = code_fingerprints(data, external=True)
+        if external is None:
+            raise Error("invalid symbol in external-relocation match input")
+        fingerprints.update(external)
+    if opts.rodata:
+        constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True)
+        if constants is None:
+            raise Error("invalid read-only-data match input")
+        fingerprints.update(constants)
+    return fingerprints
 
 
 def prepend(requests, pending=None):
@@ -1904,8 +1952,10 @@ def main():
     source.add_argument("sha256", nargs="?")
     source.add_argument("--file", type=Path, help="hash a local sparse artifact")
     source.add_argument("--code", type=Path, help="match code in a standalone x86-64 function object")
-    source.add_argument("--functions", type=Path, help="match independent function sections in one object")
-    source.add_argument("--macros", type=Path, help="match GAS macro definitions by parameters and body")
+    source.add_argument("--functions", type=Path, action="append",
+                        help="match function sections in an object (repeatable)")
+    source.add_argument("--macros", type=Path, action="append",
+                        help="match GAS macro definitions in a source file (repeatable)")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
     match.add_argument("--macro-deps", action="store_true", help="search macro templates with sparse dependencies")
     match.add_argument("--page", type=int, default=1)
@@ -1973,60 +2023,34 @@ def main():
             raise Error("--support requires --private-relocs")
         if len(opts.support) >= 16:
             raise Error("private matching accepts up to 15 support objects")
-        sha = opts.sha256
-        path = opts.file or opts.code or opts.functions or opts.macros
-        if path is not None:
-            if not path.is_file():
-                raise Error(f"expected a regular file: {path}")
-            with path.open("rb") as stream:
-                if opts.file is not None:
-                    sha = hashlib.file_digest(stream, "sha256").hexdigest()
-                elif opts.macros is not None:
-                    data = stream.read(METADATA_LIMIT + 1)
-                else:
-                    data = stream.read(CODE_OBJECT_LIMIT + 1)
-            if opts.macros is not None:
-                fingerprints = macro_fingerprints(data, opts.ignore_param_names)
+        if opts.macros or opts.functions:
+            paths = list(dict.fromkeys(opts.macros or opts.functions))
+            if len(paths) > 64:
+                raise Error("batch matching accepts up to 64 input files")
+            if opts.support and len(paths) != 1:
+                raise Error("--support requires a single --functions input")
+            if opts.macros:
                 if opts.macro_deps:
                     index_name = "macro-deps-params" if opts.ignore_param_names else "macro-deps"
                 else:
                     index_name = "macro-params" if opts.ignore_param_names else "macros"
-                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, index_name,
-                                                           contracts=opts.contracts)))
-                return
-            if opts.code is not None:
-                sha = code_fingerprint(data)
-                if sha is None:
-                    raise Error("code matching requires one exported x86-64 function without relocations or data")
-            if opts.functions is not None:
-                if opts.private_relocs:
-                    objects = [data]
-                    remaining = CODE_OBJECT_LIMIT - len(data)
-                    for path in opts.support:
-                        if not path.is_file() or remaining <= 0:
-                            raise Error(f"invalid or oversized private support object: {path}")
-                        with path.open("rb") as stream:
-                            support = stream.read(remaining + 1)
-                        objects.append(support)
-                        remaining -= len(support)
-                    fingerprints = code_fingerprints(link_private_objects(objects), private=True)
-                else:
-                    fingerprints = code_fingerprints(data)
-                if fingerprints is None:
-                    raise Error("expected a valid x86-64 relocatable object within the code size limit")
-                if opts.extern_relocs:
-                    external = code_fingerprints(data, external=True)
-                    if external is None:
-                        raise Error("invalid symbol in external-relocation match input")
-                    fingerprints.update(external)
-                if opts.rodata:
-                    constants = code_fingerprints(data, external=opts.extern_relocs, read_only=True)
-                    if constants is None:
-                        raise Error("invalid read-only-data match input")
-                    fingerprints.update(constants)
-                sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, "code",
-                                                           contracts=opts.contracts)))
-                return
+                inputs = [(path, macro_fingerprints(match_input(path, METADATA_LIMIT), opts.ignore_param_names))
+                          for path in paths]
+            else:
+                index_name = "code"
+                inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]
+            sys.stdout.buffer.write(encode(named_matches(inputs, opts.page, index_name, contracts=opts.contracts)))
+            return
+        sha = opts.sha256
+        if opts.file is not None:
+            if not opts.file.is_file():
+                raise Error(f"expected a regular file: {opts.file}")
+            with opts.file.open("rb") as stream:
+                sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        elif opts.code is not None:
+            sha = code_fingerprint(match_input(opts.code, CODE_OBJECT_LIMIT))
+            if sha is None:
+                raise Error("code matching requires one exported x86-64 function without relocations or data")
         index_name = "code" if opts.code is not None else "artifacts"
         sys.stdout.buffer.write(encode(Index().match_artifact(sha, opts.page, index_name,
                                                              contracts=opts.contracts)))
