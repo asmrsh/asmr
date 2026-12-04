@@ -43,8 +43,7 @@ asmr_reuse_after_sync:
     testq %rax, %rax
     js    .Lreuse_absent
     movq  %rax, %rdi
-    movq  $STD_SYS_CLOSE, %rax
-    syscall
+    linux_syscall0 $STD_SYS_CLOSE
     leaq  reuse_program(%rip), %r10
     movq  $1, %r8
     jmp   .Lpython
@@ -98,8 +97,7 @@ asmr_reuse_after_sync:
     leaq  docs_env(%rip), %rdi
     movq  %rsp, %rsi
     movq  asmr_g_envp(%rip), %rdx
-    movq  $STD_SYS_EXECVE, %rax
-    syscall
+    linux_syscall0 $STD_SYS_EXECVE
     movq  %rbp, %rsp
     print_error docs_exec_error
     popq  %rbp

@@ -60,7 +60,7 @@ api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, gas_call_addr, syscall, pushq, gas_push, gas_pop
+.irp name, call, gas_call_addr, syscall, linux_syscall0, pushq, gas_push, gas_pop
 api_mn_\name: .asciz "\name"
 .endr
 .irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
@@ -631,8 +631,18 @@ api_analyze_insn:
 .Laai_chk_sys:
     movq  %r12, %rdi
     test_str api_mn_syscall
+    jnz   .Laai_sys_effects
+    cmpb  $'l', (%r12)
+    jne   .Laai_chk_push
+    movq  %r12, %rdi
+    test_str api_mn_linux_syscall0
     jz    .Laai_chk_push
-    # syscall reads rdi,rsi,rdx,r10,r8,r9 if not already written, clobbers rax,rcx,r11
+    leaq  api_op1_buf(%rip), %rdi
+    call  api_scan_regs_in_str
+    movq  %rax, %rdi
+    call  api_record_reads
+.Laai_sys_effects:
+    # Syscall arity is unknown; record its written registers.
     orq   $API_SYSCALL_CLOB, api_cur_wr(%rip)
     jmp   .Laai_done
 

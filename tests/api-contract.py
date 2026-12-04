@@ -101,6 +101,15 @@ sample_address_macro:
     movq %rsi, %rdx
     gas_call_addr data, consume
     ret
+.globl sample_syscall_raw
+sample_syscall_raw:
+    movq %rsi, %rax
+    syscall
+    ret
+.globl sample_syscall_macro
+sample_syscall_macro:
+    linux_syscall0 %rsi
+    ret
 """
     (project / "src" / "main.s").write_bytes(source.replace("\n", "\r\n").encode())
     for command in ("api", "tree"):
@@ -121,6 +130,9 @@ sample_address_macro:
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_address_raw " in line or "sample_address_macro " in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11 | ret: rax"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines
+                     if "sample_syscall_raw " in line or "sample_syscall_macro " in line]
+        assert contracts == ["in: rsi | clobber: rax, rcx, r11 | ret: rax"] * 2, output
 
     # A checkout build must use its own API extractor even when another asmr
     # appears first on PATH.
