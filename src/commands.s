@@ -60,6 +60,7 @@ arg_begin_group:   .asciz "--start-group"
 arg_end_group:     .asciz "--end-group"
 str_asmr_lib:      .asciz ".asmr/lib"
 str_api_inc:       .asciz "api.inc"
+str_asff_env:      .asciz "ASMR_ASFF="
 str_asff_local:    .asciz "/.local/bin/asff"
 str_asff_usrlocal: .asciz "/usr/local/bin/asff"
 str_asff_usr:      .asciz "/usr/bin/asff"
@@ -789,6 +790,12 @@ cmd_dep_inc_ctime_cb:
 cmd_run_prebuild_asff:
     subq  $40, %rsp
     movq  %rdi, 16(%rsp)
+    movq  asmr_g_envp(%rip), %rdi
+    leaq  str_asff_env(%rip), %rsi
+    call  clasm_getenv
+    testq %rax, %rax
+    jnz   .Lasff_exec
+
     # Check $HOME/.local/bin/asff
     leaq  cmd_path_buf(%rip), %rdi
     movq  asmr_g_home(%rip), %rsi
@@ -809,11 +816,15 @@ cmd_run_prebuild_asff:
 
 .Lasff_run:
     leaq  cmd_path_buf(%rip), %rax
+.Lasff_exec:
     movq  %rax, 0(%rsp)
     leaq  str_asff_check(%rip), %rax
     movq  %rax, 8(%rsp)
     movq  $0, 24(%rsp)
-    spawn_stack_argv cmd_path_buf
+    movq  (%rsp), %rdi
+    movq  %rsp, %rsi
+    movq  asmr_g_envp(%rip), %rdx
+    call  std_spawn_wait
     addq  $40, %rsp
     ret
 

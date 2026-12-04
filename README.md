@@ -68,6 +68,9 @@ asmr sync      # fetches deps from asmrsh.github.io/asmr-index, verifies SHA-256
 asmr run       # assembles with -I .asmr/include, links -nostdlib -static, executes
 ```
 
+Set `ASMR_ASFF=/path/to/asff` to select a checker for native builds and tests.
+This lets you verify new macro syntax with a workspace ASFF build.
+
 ```toml
 # asmr.toml
 [package]

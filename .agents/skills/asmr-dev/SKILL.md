@@ -22,6 +22,9 @@ asff check                # Run static safety verifier (S001-S012, A001, I001, N
 asff format               # Format assembly files to canonical 4-space style
 ```
 
+Use `ASMR_ASFF=/path/to/asff asmr test` to select a checker that supports the
+macros in the project without replacing the installed ASFF.
+
 ## Directory & SemVer Conventions (v0.4.0+)
 
 - **Fixed layout**: `src/*.s` (auto-discovered), `include/` (project headers), `.asmr/include/` & `.asmr/lib/` (`asmr sync`), `build/obj/*.o`, `build/<name>` (`kind="bin"`), `build/lib<name>.a` (`kind="lib"`).
