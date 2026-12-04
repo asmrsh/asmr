@@ -204,6 +204,7 @@ class Index:
         self.pin_index = None
         self.history_index = None
         self.history_pages = {}
+        self.release_head_index = None
 
     def find(self, symbol):
         if symbol not in self.entries:
@@ -350,6 +351,31 @@ class Index:
         for name in sorted(available, key=version, reverse=True):
             if name != primary and (not fixed or name == fixed) and allows(name, rule):
                 yield name, available[name]
+
+    def release_head(self, package, prefix):
+        if self.release_head_index is False:
+            return None
+        scope = ".".join(map(str, prefix)) if prefix else "*"
+        key = digest(f"{identity(package)}@{scope}".encode())
+        path = f"{SCHEMA}/release-heads"
+        try:
+            row = json.loads(get(urljoin(self.base, f"{path}/{key[:2]}/{key}.json"), 256))
+        except Missing:
+            if self.release_head_index is None:
+                try:
+                    schema = json.loads(get(urljoin(self.base, f"{path}/index.json"), 256))
+                except Missing:
+                    self.release_head_index = False
+                else:
+                    if schema != {"schema": 1}:
+                        raise Error("unsupported release head index schema")
+                    self.release_head_index = True
+            return None
+        selected = row.get("version") if isinstance(row, dict) else None
+        if not isinstance(selected, str) or version(selected)[:len(prefix)] != prefix:
+            raise Error(f"invalid release head for {package}")
+        self.release_head_index = True
+        return selected
 
     def search(self, term, page, package=None, kind=None):
         if page < 1:
@@ -605,6 +631,32 @@ def api_upgrade_changes(index, old, new):
                     or implementation(old_record) != implementation(new_record)):
                 changes.append(f"{label}: compatibility cannot be verified from its published contract")
     return changes
+
+
+def check_removed_exports(index, new, pinned):
+    direct = {}
+    for root in new["roots"]:
+        entry, rule = parse_spec(root)
+        package, symbol = entry.split("::")
+        if package not in pinned:
+            direct.setdefault(package, []).append((symbol, rule))
+    missing = []
+    for package, exports in sorted(direct.items()):
+        rules = [rule for _, rule in exports]
+        if any(exact_release(rule) is not None for rule in rules):
+            continue
+        prefix = max((caret_prefix(rule, version(rule.removeprefix("^")))
+                      for rule in rules if rule and rule != "*"), default=(), key=len)
+        head = index.release_head(package, prefix)
+        if (head is None or version(head) <= version(new["versions"][package])
+                or not all(allows(head, rule) for rule in rules)):
+            continue
+        lost = [f"{package}::{symbol}" for symbol, _ in exports
+                if index.pinned_versions(package, symbol, head) == {}]
+        if lost:
+            missing.append(f"{package}@{head} has no published sparse exports for {', '.join(lost)}")
+    if missing:
+        raise Error("Newer releases are missing requested APIs:\n  " + "\n  ".join(missing))
 
 
 def check_versions(lock, full):
@@ -983,6 +1035,8 @@ def main():
         index = Index()
         new = Resolver(index, pinned, old, approved).plan(roots.values())
         check_unchanged_releases(old, new)
+        if opts.mode == "upgrade" and approved is None:
+            check_removed_exports(index, new, pinned)
         if opts.mode in ("add", "upgrade"):
             changes = api_upgrade_changes(index, old, new)
             if changes:

@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     public = root / "public"
 
-    def deploy(site, withdrawn=()):
+    def deploy(site, withdrawn=(), missing=()):
         schema = site / "reuse/v1"
         for package, versions in {"widget": ("1.0.0", "1.1.0"), "gone": ("1.0.0",)}.items():
             rows = []
@@ -60,7 +60,8 @@ with tempfile.TemporaryDirectory() as work:
                 record = schema / "packages" / package / version / f"{key}.json"
                 record.parent.mkdir(parents=True, exist_ok=True)
                 record.write_bytes(metadata)
-                exact[version] = key
+                if (package, version) not in missing:
+                    exact[version] = key
             shard = site / package[:2] / package[2:4] / package
             shard.parent.mkdir(parents=True)
             shard.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -127,4 +128,16 @@ with tempfile.TemporaryDirectory() as work:
     deploy(root / "unyanked")
     assert json.loads(cli(fresh, "reuse", "api", "widget::widget_macro"))["version"] == "1.1.0"
 
-print("Verified yank and unyank for whole and sparse installs, with cold restores preserving old locks.")
+    deploy(root / "removed-api", missing=(("widget", "1.1.0"),))
+    removed = checkout("removed-api-consumer")
+    cli(removed, "reuse", "add", "widget::widget_macro@^1")
+    lock_path = removed / "asmr.reuse.lock"
+    locked = lock_path.read_bytes()
+    assert json.loads(locked)["versions"]["widget"] == "1.0.0"
+    for flag in ("--dry-run", "--allow-api-change"):
+        cli(removed, "reuse", "upgrade", "widget", flag,
+            error="widget@1.1.0 has no published sparse exports for widget::widget_macro")
+        assert lock_path.read_bytes() == locked
+    assert (removed / ".asmr/include/asmr-reuse/widget/widget_macro.inc").read_text() == "# Sparse release 1.0.0\n"
+
+print("Verified yank, unyank, restoration of old locks, and upgrades blocked by a removed export.")

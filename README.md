@@ -130,6 +130,8 @@ version changes, ASMR checks the published function register contracts, macro
 signatures, constant values, and alias targets. A changed or unverifiable
 contract blocks the upgrade before the lock or installed files are changed.
 Use `--allow-api-change` after reviewing those items. Exact pins stay exact.
+When the registry publishes package release heads, an upgrade also reports
+direct imports missing from a newer release within the requested version range.
 To update all direct imports from one package to a new exact pin, use
 `asmr reuse upgrade mem --to 0.3.2`. The same compatibility checks apply.
 Specify a range with
