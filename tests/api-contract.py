@@ -66,6 +66,23 @@ sample_cases_macro:
     gas_je_cases b, %dil, $'h', 1f, $'v', 1f
 1:
     ret
+.globl sample_test_raw
+sample_test_raw:
+    testq %rdi, %rdi
+    jz 1f
+    testl %esi, %esi
+    jnz 1f
+    testb %dl, %dl
+    js 1f
+1:
+    ret
+.globl sample_test_macro
+sample_test_macro:
+    gas_test_jz q, %rdi, 1f
+    gas_test_jnz l, %esi, 1f
+    gas_test_js b, %dl, 1f
+1:
+    ret
 """
     (project / "src" / "main.s").write_bytes(source.replace("\n", "\r\n").encode())
     for command in ("api", "tree"):
@@ -80,4 +97,7 @@ sample_cases_macro:
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_cases_raw " in line or "sample_cases_macro " in line]
         assert contracts == ["in: rdi | clobber: none | ret: void"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines
+                     if "sample_test_raw " in line or "sample_test_macro " in line]
+        assert contracts == ["in: rdi, rsi, rdx | clobber: none | ret: void"] * 2, output
 print("Declared contracts and ordinary source inference verified.")
