@@ -121,13 +121,34 @@ with tempfile.TemporaryDirectory() as temp:
     original = lock.read_bytes()
     publish("abi", "invoke", "1.1.0", **contract)
     assert "abi: 1.0.0 → 1.1.0" in cli("upgrade", "abi", "--dry-run")
+    preview = json.loads(cli("upgrade", "abi", "--dry-run", "--json"))
+    assert preview == {"updates": {"abi": {"from": "1.0.0", "to": "1.1.0"}},
+                       "api_changes": [], "missing_exports": [], "review_required": False}, preview
+    cli("upgrade", "abi", "--json", error="upgrade --json requires --dry-run")
     assert lock.read_bytes() == original
     cli("upgrade", "abi")
     original = lock.read_bytes()
     assert json.loads(original)["versions"]["abi"] == "1.1.0"
-    publish("abi", "invoke", "1.2.0", kind="function",
-            declared_contract="in: rdi, rsi | clobber: rax | ret: rax, rdx")
+    changed_contract = "in: rdi, rsi | clobber: rax | ret: rax, rdx"
+    publish("abi", "invoke", "1.2.0", kind="function", declared_contract=changed_contract)
     cli("upgrade", "abi", error="declared_contract changed")
+    assert lock.read_bytes() == original
+    report = subprocess.run([asmr, "reuse", "upgrade", "abi", "--dry-run", "--json"], cwd=project, env=env,
+                            text=True, capture_output=True)
+    assert report.returncode == 1, report
+    preview = json.loads(report.stdout)
+    assert preview == {
+        "updates": {"abi": {"from": "1.1.0", "to": "1.2.0"}},
+        "api_changes": [{
+            "export": "abi::invoke", "field": "declared_contract", "reason": "changed",
+            "from_version": "1.1.0", "to_version": "1.2.0",
+            "before": contract["declared_contract"], "after": changed_contract,
+        }],
+        "missing_exports": [],
+        "review_required": True,
+    }, preview
+    approved_preview = json.loads(cli("upgrade", "abi", "--dry-run", "--json", "--allow-api-change"))
+    assert approved_preview == {**preview, "review_required": False}, approved_preview
     assert lock.read_bytes() == original
     cli("upgrade", "abi", "--allow-api-change")
     assert json.loads(lock.read_bytes())["versions"]["abi"] == "1.2.0"
@@ -191,6 +212,24 @@ with tempfile.TemporaryDirectory() as temp:
     publish("unannotated", "load", "1.3.0", content="# unchanged\n", declared_contract=registers, **macro)
     cli("upgrade", "unannotated")
     cli("remove", "unannotated::load")
+
+    publish("withdraw", "invoke", "1.0.0", **contract)
+    cli("add", "withdraw::invoke@^1")
+    original = lock.read_bytes()
+    head = digest(b"withdraw@1")
+    head_file = schema / "release-heads" / head[:2] / f"{head}.json"
+    head_file.parent.mkdir(parents=True)
+    head_file.write_text('{"version":"1.1.0"}')
+    cli("upgrade", "withdraw", error="Newer releases are missing requested APIs")
+    report = subprocess.run([asmr, "reuse", "upgrade", "withdraw", "--dry-run", "--json", "--allow-api-change"],
+                            cwd=project, env=env, text=True, capture_output=True)
+    assert report.returncode == 1, report
+    preview = json.loads(report.stdout)
+    assert preview == {"updates": {}, "api_changes": [], "review_required": False,
+                       "missing_exports": [{"package": "withdraw", "version": "1.1.0",
+                                            "exports": ["withdraw::invoke"]}]}, preview
+    assert lock.read_bytes() == original
+    cli("remove", "withdraw::invoke")
 
     # An unconstrained upgrade also checks transitive APIs whose versions change.
     publish("dep", "token", "1.0.0", kind="constant", value="7")

@@ -4,7 +4,7 @@ import argparse
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import fcntl
 import gzip
 import hashlib
@@ -1073,6 +1073,27 @@ def api_implementation(record):
     return (sorted((f["kind"], f["name"], f["sha256"]) for f in record["files"]), sorted(record["requires"]))
 
 
+@dataclass(frozen=True)
+class ApiChange:
+    export: str
+    from_version: str
+    to_version: str
+    reason: str
+    field: str | None = None
+    before: str | tuple | None = None
+    after: str | tuple | None = None
+
+    def describe(self):
+        label = f"{self.export} ({self.from_version} → {self.to_version})"
+        if self.field == "kind":
+            return f"{label}: kind {self.before} → {self.after}"
+        if self.field is None:
+            return f"{label}: {self.reason}"
+        before = "(missing)" if self.before is None else self.before
+        after = "(missing)" if self.after is None else self.after
+        return f"{label}: {self.field} {self.reason}\n    before: {before}\n    after:  {after}"
+
+
 def api_upgrade_changes(index, old, new):
     previous_records = old.get("records")
     changes = []
@@ -1082,9 +1103,11 @@ def api_upgrade_changes(index, old, new):
         after = new["versions"][package]
         if before is None or before == after:
             continue
-        label = f"{entry} ({before} → {after})"
+        def record(reason, field=None, old_value=None, new_value=None):
+            changes.append(ApiChange(entry, before, after, reason, field, old_value, new_value))
+
         if previous_records is None:
-            changes.append(f"{label}: previous lock has no API metadata hash")
+            record("previous lock has no API metadata hash")
             continue
         previous = previous_records.get(entry)
         if previous is None:
@@ -1094,31 +1117,30 @@ def api_upgrade_changes(index, old, new):
         try:
             old_record = index.object(package, before, previous)
         except Missing:
-            changes.append(f"{label}: previous API metadata is unavailable")
+            record("previous API metadata is unavailable")
             continue
         new_record = index.object(package, after, pointer)
         old_kind, field, old_value = api_contract(old_record)
         new_kind, _, new_value = api_contract(new_record)
         if old_kind and new_kind and old_kind != new_kind:
-            changes.append(f"{label}: kind {old_kind} → {new_kind}")
+            record("changed", "kind", old_kind, new_kind)
         elif old_kind == new_kind and old_value is not None and new_value is not None:
             if old_value != new_value:
-                changes.append(f"{label}: {field} changed\n    before: {old_value}\n    after:  {new_value}")
+                record("changed", field, old_value, new_value)
             if old_kind == "macro":
                 previous_contract = api_field(old_record, "declared_contract")
                 current_contract = api_field(new_record, "declared_contract")
                 if previous_contract is not None and previous_contract != current_contract:
-                    changes.append(f"{label}: declared_contract changed\n    before: {previous_contract}\n"
-                                   f"    after:  {current_contract or '(missing)'}")
+                    record("changed", "declared_contract", previous_contract, current_contract)
                 elif previous_contract is None and api_implementation(old_record) != api_implementation(new_record):
-                    changes.append(f"{label}: compatibility cannot be verified without the previous macro contract")
+                    record("compatibility cannot be verified without the previous macro contract")
         else:
             # A first function declaration describes the same implementation only
             # when the code and its requirements are identical.
             first_function_contract = old_kind == new_kind == "function" and old_value is None
             if (old_value is not None or (new_value is not None and not first_function_contract)
                     or old_kind != new_kind or api_implementation(old_record) != api_implementation(new_record)):
-                changes.append(f"{label}: compatibility cannot be verified from its published contract")
+                record("compatibility cannot be verified from its published contract")
     return changes
 
 
@@ -1146,7 +1168,7 @@ def upgrade_scope(index, lock, target):
     return packages
 
 
-def check_removed_exports(index, new, pinned):
+def removed_exports(index, new, pinned):
     direct = {}
     for root in new["roots"]:
         entry, rule = parse_spec(root)
@@ -1167,9 +1189,8 @@ def check_removed_exports(index, new, pinned):
         lost = [f"{package}::{symbol}" for symbol, _ in exports
                 if index.pinned_versions(package, symbol, head) == {}]
         if lost:
-            missing.append(f"{package}@{head} has no published sparse exports for {', '.join(lost)}")
-    if missing:
-        raise Error("Newer releases are missing requested APIs:\n  " + "\n  ".join(missing))
+            missing.append({"package": package, "version": head, "exports": lost})
+    return missing
 
 
 def check_versions(lock, full):
@@ -1671,6 +1692,7 @@ def main():
     upgrade.add_argument("--with-deps", action="store_true", help="also update the named package's locked dependency closure")
     upgrade.add_argument("--prefer-locked", action="store_true", help="reuse export pins outside the upgrade scope")
     upgrade.add_argument("--dry-run", action="store_true", help="check API compatibility without installing")
+    upgrade.add_argument("--json", action="store_true", help="show proposed versions and API changes with --dry-run")
     upgrade.add_argument("--allow-api-change", action="store_true", help="accept reviewed changes or missing API contracts")
     scan = commands.add_parser("scan")
     scan.add_argument("--staged", action="store_true", required=True)
@@ -1688,6 +1710,8 @@ def main():
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
+    if opts.mode == "upgrade" and opts.json and not opts.dry_run:
+        parser.error("upgrade --json requires --dry-run")
     if opts.mode == "match":
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
@@ -1843,22 +1867,35 @@ def main():
         pinned.update((k, v["version"]) for k, v in full.items())
         new = Resolver(index, pinned, old, approved, locked_pins_only=opts.mode == "upgrade").plan(roots.values())
         check_unchanged_releases(old, new)
-        if opts.mode == "upgrade" and approved is None:
-            check_removed_exports(index, new, pinned)
-        if opts.mode in ("add", "upgrade"):
-            changes = api_upgrade_changes(index, old, new)
-            if changes:
-                report = "\n  ".join(changes)
-                if not opts.allow_api_change:
-                    raise Error(f"API review required:\n  {report}\n"
-                                "After reviewing the changes, rerun with --allow-api-change.")
-                print(f"Accepted API review items:\n  {report}", file=sys.stderr)
+        missing = removed_exports(index, new, pinned) if opts.mode == "upgrade" and approved is None else []
+        json_preview = opts.mode == "upgrade" and getattr(opts, "json", False)
+        if missing and not json_preview:
+            report = "\n  ".join(f"{row['package']}@{row['version']} has no published sparse exports for "
+                                 + ", ".join(row["exports"]) for row in missing)
+            raise Error("Newer releases are missing requested APIs:\n  " + report)
+        changes = api_upgrade_changes(index, old, new) if opts.mode in ("add", "upgrade") else []
         if opts.mode == "upgrade":
-            updates = {package: (old["versions"][package], after)
+            updates = {package: {"from": old["versions"][package], "to": after}
                        for package, after in new["versions"].items()
                        if package in old["versions"] and old["versions"][package] != after}
-            for package, (before, after) in sorted(updates.items()):
-                print(f"{package}: {before} → {after}")
+            if json_preview:
+                review_required = bool(changes) and not opts.allow_api_change
+                sys.stdout.buffer.write(encode({
+                    "updates": updates, "api_changes": [asdict(change) for change in changes],
+                    "missing_exports": missing, "review_required": review_required,
+                }))
+                if review_required or missing:
+                    raise SystemExit(1)
+                return
+        if changes:
+            report = "\n  ".join(change.describe() for change in changes)
+            if not opts.allow_api_change:
+                raise Error(f"API review required:\n  {report}\n"
+                            "After reviewing the changes, rerun with --allow-api-change.")
+            print(f"Accepted API review items:\n  {report}", file=sys.stderr)
+        if opts.mode == "upgrade":
+            for package, update in sorted(updates.items()):
+                print(f"{package}: {update['from']} → {update['to']}")
             if not updates:
                 print("No dependency versions changed.")
         if opts.mode == "plan" and opts.json:

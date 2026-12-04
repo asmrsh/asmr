@@ -200,6 +200,11 @@ upgrade without downloading or installing implementations. When a selected
 version changes, ASMR checks published register contracts, macro signatures,
 constant values, and alias targets. A changed or unverifiable
 contract blocks the upgrade before the lock or installed files are changed.
+Add `--dry-run --json` to read the proposed versions and each API change's old
+and new value. A preview requiring API review returns exit status 1 and still
+writes the JSON report, with `review_required` set to true.
+If a newer release lacks a requested export, the preview lists it under
+`missing_exports` and returns exit status 1 even with `--allow-api-change`.
 If a macro has no previous declared contract, automatic upgrading requires
 identical implementation hashes and requirements.
 A function can add its first register contract automatically when its
