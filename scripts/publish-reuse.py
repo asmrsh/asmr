@@ -28,6 +28,7 @@ MACRO_EVENT = re.compile(
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
+MACRO_OPCODE = re.compile(r"^[ \t]*(?:(?:[.\w$@\\]|\\\(\))+:[ \t]*)*([.\w]+)(?=[ \t#;]|$)")
 
 def run(args, cwd):
     subprocess.run(args, cwd=cwd, check=True)
@@ -331,7 +332,10 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
             headers = set()
             tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))
             for line in macro.splitlines()[1:]:
-                operator = line.strip().partition(" ")[0].partition("\t")[0]
+                match = MACRO_OPCODE.match(line)
+                if match is None:
+                    continue
+                operator = match[1]
                 providers = macro_owners.get(operator, {})
                 pinned = pkg.sparse_macros.get(operator, [])
                 if operator != name and (providers or pinned):

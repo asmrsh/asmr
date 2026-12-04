@@ -54,7 +54,7 @@ middle_value:
 """, """
 .include "asmr-reuse/provider/provider_add.inc"
 .macro middle_add
-    provider_add
+1:  provider_add
 .endm
 """)
     run(middle, "reuse", "add", "provider::provider_value", "provider::provider_add")
