@@ -60,7 +60,7 @@ api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop
+.irp name, call, gas_call_addr, gas_test_cstr, syscall, close_fd, pushq, gas_push, gas_pop, gas_save_args
 api_mn_\name: .asciz "\name"
 .endr
 api_linux_prefix:   .asciz "linux_syscall"
@@ -100,6 +100,12 @@ api_reg_names:
 
 # Order for printing argument registers: rdi(7), rsi(6), rdx(2), rcx(1), r8(8), r9(9)
 api_arg_order:     .byte 7, 6, 2, 1, 8, 9
+.balign 8
+api_save_arg_names:
+.irp name, first, second, third, fourth, fifth, sixth
+    .asciz "\name"
+    .balign 8
+.endr
 # Order for printing clobber registers: rax(0), rcx(1), rdx(2), rsi(6), rdi(7), r8..r11, rbx, rbp, r12..r15
 api_clob_order:    .byte 0, 1, 2, 6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15
 
@@ -317,6 +323,126 @@ api_record_reads:
     orq   %rax, api_cur_in(%rip)
     ret
 
+# Apply the ordered moves emitted by gas_save_args, including keyword slots.
+api_analyze_save_args:
+    gas_push rbx, r12, r13, r14, r15
+    subq  $48, %rsp
+    movq  %rdi, %r13
+    movq  %rsp, %rdi
+    movq  $-1, %rax
+    movl  $6, %ecx
+    rep   stosq
+    xorl  %r14d, %r14d
+.Lasa_next:
+    movzbl (%r13), %eax
+    testl %eax, %eax
+    jz    .Lasa_apply
+    gas_je_any b, %al, .Lasa_apply, $'#', $'\n', $'\r'
+    gas_je_any b, %al, .Lasa_advance, $' ', $'\t'
+    cmpb  $',', %al
+    je    .Lasa_empty
+
+    movq  %r13, %r12            # start of register or keyword
+    movq  %r13, %rdi
+    call  api_save_arg_end
+    movq  %rax, %r15
+    movq  %rax, %rdi
+    call  api_save_arg_space
+    movq  %rax, %r13
+    movq  %r14, %rbx
+    cmpb  $'=', (%r13)
+    jne   .Lasa_store
+
+    # Compare the keyword with the padded formal names.
+    subq  %r12, %r15
+    movl  $6, %ebx
+    cmpq  $8, %r15
+    jae   .Lasa_value
+    movq  %r12, %rsi
+    leaq  api_op1_buf(%rip), %rdi
+    movq  $0, (%rdi)
+    movq  %r15, %rcx
+    rep   movsb
+    movq  api_op1_buf(%rip), %rax
+    leaq  api_save_arg_names(%rip), %rsi
+    xorl  %ebx, %ebx
+.Lasa_keyword:
+    cmpq  %rax, (%rsi,%rbx,8)
+    jz    .Lasa_value
+    incq  %rbx
+    cmpq  $6, %rbx
+    jb    .Lasa_keyword
+.Lasa_value:
+    leaq  1(%r13), %rdi
+    call  api_save_arg_space
+    movq  %rax, %r12
+    movq  %rax, %rdi
+    call  api_save_arg_end
+    movq  %rax, %r13
+.Lasa_store:
+    cmpq  $6, %rbx
+    jae   .Lasa_end_arg
+    movq  %r12, %rdi
+    cmpb  $'"', (%rdi)
+    jne   1f
+    incq  %rdi
+1:
+    call  api_parse_reg
+    movq  %rax, (%rsp,%rbx,8)
+.Lasa_end_arg:
+    incq  %r14
+    movq  %r13, %rdi
+    call  api_save_arg_space
+    movq  %rax, %r13
+    cmpb  $',', (%r13)
+    jne   .Lasa_next
+    jmp   .Lasa_advance
+.Lasa_empty:
+    incq  %r14
+.Lasa_advance:
+    incq  %r13
+    jmp   .Lasa_next
+
+.Lasa_apply:
+    xorl  %r14d, %r14d
+1:
+    movq  (%rsp,%r14,8), %r12
+    testq %r12, %r12
+    js    2f
+    leaq  api_arg_order(%rip), %rax
+    movzbl (%rax,%r14), %ecx
+    movl  $1, %edi
+    shll  %cl, %edi
+    call  api_record_reads
+    btsq  %r12, api_cur_wr(%rip)
+2:
+    incq  %r14
+    cmpq  $6, %r14
+    jb    1b
+    addq  $48, %rsp
+    gas_pop r15, r14, r13, r12, rbx
+    ret
+
+api_save_arg_end:
+    movzbl (%rdi), %eax
+    testl %eax, %eax
+    jz    1f
+    gas_je_any b, %al, 1f, $' ', $'\t', $',', $'=', $'#', $'\n', $'\r'
+    incq  %rdi
+    jmp   api_save_arg_end
+1:
+    movq  %rdi, %rax
+    ret
+
+api_save_arg_space:
+    movzbl (%rdi), %eax
+    gas_je_space_tab l, %eax, 1f
+    movq  %rdi, %rax
+    ret
+1:
+    incq  %rdi
+    jmp   api_save_arg_space
+
 # Apply a stack operand's effects. rdi = register index, esi = 0 push, 1 pop.
 api_stack_reg:
     testq %rdi, %rdi
@@ -501,7 +627,7 @@ api_analyze_insn:
 .Laai_macro_pop:
     movq  %r12, %rdi
     test_str api_mn_gas_pop
-    jz    .Laai_split_ops
+    jz    .Laai_try_save_args
     movl  $1, %esi
 .Laai_macro_stack:
     # Process bare stack registers in the same order as their expansion.
@@ -529,6 +655,14 @@ api_analyze_insn:
 3:
     incq  %r13
     jmp   1b
+
+.Laai_try_save_args:
+    movq  %r12, %rdi
+    test_str api_mn_gas_save_args
+    jz    .Laai_split_ops
+    movq  %r13, %rdi
+    call  api_analyze_save_args
+    jmp   .Laai_done
 
 .Laai_split_ops:
     # Split operands into api_op1_buf and api_op2_buf (comma outside parentheses)
