@@ -263,6 +263,10 @@ When the registry publishes package release heads, an upgrade also reports
 direct imports missing from a newer release within the requested version range.
 To update all direct imports from one package to a new exact pin, use
 `asmr reuse upgrade mem --to 0.3.2`. The same compatibility checks apply.
+To bring in an additional export during an exact upgrade, append `--add SYMBOL`
+for each new direct import from that package. The upgrade checks the old APIs
+and resolves the new imports together before installing anything. JSON previews
+list the new direct imports in `added_exports`.
 Use `asmr reuse upgrade package --with-deps --dry-run` to preview a coordinated
 upgrade of the package and its currently locked dependency closure. Other
 installed packages stay pinned. The solver respects every declared constraint,

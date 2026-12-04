@@ -274,6 +274,39 @@ with tempfile.TemporaryDirectory() as temp:
     assert lock.read_bytes() == original
     cli("remove", "exact-api::keep", "exact-api::read", "exact-api::write")
 
+    # Add a macro while moving the existing imports to its release.
+    macro_contract = {"kind": "macro", "declared_contract": "in: value | clobber: none | ret: value"}
+    publish("rollout", "existing", "1.0.0", content="# old macro\n", signature="existing value", **macro_contract)
+    cli("add", "rollout::existing@=1.0.0")
+    original = lock.read_bytes()
+    headers = project / ".asmr/include/asmr-reuse/rollout"
+    publish("rollout", "existing", "2.0.0", content="# new macro\n", signature="existing value, target", **macro_contract)
+    publish("rollout", "branch", "2.0.0", content="# branch macro\n", kind="macro", signature="branch target",
+            damage="asset")
+    cli("upgrade", "rollout", "--add", "branch", error="upgrade --add requires a package and --to VERSION")
+    upgrade = ("upgrade", "rollout", "--to", "2.0.0", "--add", "branch")
+    cli(*upgrade, "--add", "missing", error="rollout@2.0.0 has no published sparse exports for rollout::missing")
+    cli(*upgrade, error="signature changed")
+    preview = json.loads(cli(*upgrade, "--dry-run", "--brief", "--allow-api-change"))
+    assert preview["updates"] == {"rollout": {"from": "1.0.0", "to": "2.0.0"}}, preview
+    assert preview["added_exports"] == ["rollout::branch"], preview
+    assert preview["api_changes"] == [{"export": "rollout::existing", "reason": "changed", "field": "signature",
+                                      "before": "existing value", "after": "existing value, target"}], preview
+    cli(*upgrade, "--allow-api-change", error="SHA-256")
+    assert lock.read_bytes() == original
+    assert sorted(path.name for path in headers.glob("*.inc")) == ["existing.inc"]
+    assert (headers / "existing.inc").read_text() == "# old macro\n"
+    publish("rollout", "branch", "2.0.0", content="# branch macro\n", kind="macro", signature="branch target")
+    cli(*upgrade, "--allow-api-change")
+    selected = json.loads(lock.read_bytes())
+    assert selected["versions"]["rollout"] == "2.0.0"
+    assert [root for root in selected["roots"] if root.startswith("rollout::")] == [
+        "rollout::branch@=2.0.0", "rollout::existing@=2.0.0",
+    ]
+    assert (headers / "branch.inc").read_text() == "# branch macro\n"
+    assert (headers / "existing.inc").read_text() == "# new macro\n"
+    cli("remove", "rollout::branch", "rollout::existing")
+
     # An unconstrained upgrade also checks transitive APIs whose versions change.
     publish("dep", "token", "1.0.0", kind="constant", value="7")
     publish("client2", "entry", "1.0.0", [("dep::token", "^1")], kind="macro", signature="entry target")

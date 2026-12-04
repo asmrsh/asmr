@@ -1501,12 +1501,15 @@ def removed_exports(index, new, pinned):
     return missing
 
 
-def upgrade_preview(updates, changes, missing, allow_api_change, *, brief=False):
+def upgrade_preview(updates, changes, missing, allow_api_change, *, brief=False, added_exports=()):
     review_required = bool(changes) and not allow_api_change
-    sys.stdout.buffer.write(encode({
+    report = {
         "updates": updates, "api_changes": [change.brief() if brief else asdict(change) for change in changes],
         "missing_exports": missing, "review_required": review_required,
-    }))
+    }
+    if added_exports:
+        report["added_exports"] = added_exports
+    sys.stdout.buffer.write(encode(report))
     if review_required or missing:
         raise SystemExit(1)
 
@@ -2044,6 +2047,8 @@ def main():
     upgrade = commands.add_parser("upgrade")
     upgrade.add_argument("package", nargs="?")
     upgrade.add_argument("--to", metavar="VERSION", help="set a new exact version for a direct dependency")
+    upgrade.add_argument("--add", dest="add_exports", metavar="SYMBOL", action="append", default=[],
+                         help="also import a symbol from the named package with --to (repeatable)")
     upgrade.add_argument("--with-deps", action="store_true", help="also update the named package's locked dependency closure")
     upgrade.add_argument("--prefer-locked", action="store_true", help="reuse export pins outside the upgrade scope")
     upgrade.add_argument("--dry-run", action="store_true", help="check API compatibility without installing")
@@ -2072,6 +2077,8 @@ def main():
                       help="verify one staged header through a GAS source that directly includes it")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
+    if opts.mode == "upgrade" and opts.add_exports and (opts.to is None or opts.package is None):
+        parser.error("upgrade --add requires a package and --to VERSION")
     if opts.mode == "upgrade" and (opts.json or opts.brief) and not opts.dry_run:
         parser.error(f"upgrade {'--brief' if opts.brief else '--json'} requires --dry-run")
     if opts.mode == "match":
@@ -2218,6 +2225,7 @@ def main():
             for spec in opts.exports:
                 roots.pop(parse_spec(spec)[0], None)
         target_exports = []
+        added_exports = []
         if opts.mode == "upgrade":
             target = identity(opts.package) if opts.package is not None else None
             if opts.with_deps and target is None:
@@ -2231,6 +2239,9 @@ def main():
                 target_exports = [entry for entry in roots if entry.split("::", 1)[0] == target]
                 if not target_exports:
                     raise Error(f"{target} has no direct sparse dependency to pin")
+                wanted = {f"{target}::{identity(symbol)}" for symbol in opts.add_exports}
+                added_exports = sorted(wanted.difference(roots))
+                target_exports.extend(added_exports)
                 for entry in target_exports:
                     roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
@@ -2262,7 +2273,8 @@ def main():
                        for package, after in new["versions"].items()
                        if package in old["versions"] and old["versions"][package] != after}
             if json_preview:
-                upgrade_preview(updates, changes, missing, opts.allow_api_change, brief=brief_preview)
+                upgrade_preview(updates, changes, missing, opts.allow_api_change,
+                                brief=brief_preview, added_exports=added_exports)
                 return
         if changes:
             report = "\n  ".join(change.describe() for change in changes)
@@ -2275,6 +2287,8 @@ def main():
                 print(f"{package}: {update['from']} → {update['to']}")
             if not updates:
                 print("No dependency versions changed.")
+            for entry in added_exports:
+                print(f"{'Would add' if opts.dry_run else 'Adding'} {entry}@={opts.to}")
         if opts.mode == "plan" and opts.json:
             sys.stdout.buffer.write(encode(new))
         else:
