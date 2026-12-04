@@ -277,7 +277,7 @@ dup_ingest_file:
     jmp   .Ldif_eol
 .Ldif_have_eol:
     movzbl (%rbx), %ecx
-    pushq %rcx
+    gas_push rcx
     movb  $0, (%rbx)
 
     # Normalize line
@@ -317,7 +317,7 @@ dup_ingest_file:
     incq  dup_insn_cnt(%rip)
 
 .Ldif_next_line:
-    popq  %rcx
+    gas_pop rcx
     testl %ecx, %ecx
     jz    .Ldif_ret
     movb  %cl, (%rbx)
@@ -369,7 +369,7 @@ dup_print_path:
 
 # rdi = instruction index
 dup_print_location:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     leaq  dup_insn_file(%rip), %rcx
     movl  (%rcx,%r12,4), %edi
@@ -377,18 +377,18 @@ dup_print_location:
     print_str dup_str_colon
     leaq  dup_insn_line(%rip), %rcx
     movl  (%rcx,%r12,4), %edi
-    popq  %r12
+    gas_pop r12
     jmp   dup_print_u64
 
 # rdi = match length
 dup_print_length:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     print_str dup_str_lparen
     movq  %r12, %rdi
     call  dup_print_u64
     leaq  dup_str_insns(%rip), %rdi
-    popq  %r12
+    gas_pop r12
     jmp   std_print
 
 # rdi = earlier instruction index, rsi = later index, rdx = length

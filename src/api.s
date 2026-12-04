@@ -387,13 +387,13 @@ api_print_reg_list:
     jz    .Laprl_no_comma
     print_str api_str_comma
 .Laprl_no_comma:
-    popq  %rcx
+    gas_pop rcx
     shlq  $2, %rcx
     leaq  api_reg_names(%rip), %rdi
     addq  %rcx, %rdi
     call  std_print
     incq  %rbx
-    popq  %r8
+    gas_pop r8
 .Laprl_next:
     incq  %r8
     jmp   .Laprl_loop
@@ -409,7 +409,7 @@ api_print_reg_list:
 
 # Helper: api_flush_func() — emit `.extern <name> # in: ... | clobber: ... | ret: ...`
 api_flush_func:
-    pushq %r12
+    gas_push r12
     cmpq  $0, api_cur_active(%rip)
     je    .Laff_ret
     cmpq  $0, api_cur_has_insn(%rip)
@@ -480,7 +480,7 @@ api_flush_func:
 .Laff_clear:
     api_reset_function
 .Laff_ret:
-    popq  %r12
+    gas_pop r12
     ret
 
 # Helper: api_analyze_insn(rdi=mnem, rsi=rest_of_line)
@@ -889,7 +889,7 @@ api_scan_file:
     jmp   .Lasf_eol
 .Lasf_have_eol:
     movzbl (%rbx), %ecx
-    pushq %rcx
+    gas_push rcx
     movb  $0, (%rbx)
 
     # Skip leading whitespace
@@ -1115,7 +1115,7 @@ api_scan_file:
     call  api_analyze_insn
 
 .Lasf_next:
-    popq  %rcx
+    gas_pop rcx
     testl %ecx, %ecx
     jz    .Lasf_eof
     movb  %cl, (%rbx)
@@ -1170,9 +1170,9 @@ asmr_cmd_api:
 # ============================================================================
 .globl asmr_api_scan_file_prefixed
 asmr_api_scan_file_prefixed:
-    pushq %rbx
+    gas_push rbx
     movq  %rsi, api_line_prefix(%rip)
     call  api_scan_file
     movq  $0, api_line_prefix(%rip)
-    popq  %rbx
+    gas_pop rbx
     ret

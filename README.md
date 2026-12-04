@@ -372,6 +372,8 @@ to apply verified replacements across the workspace. This uses available
 dependencies and skips files with existing Git edits.
 Add `--asff-check` to run the project’s ASFF checker on the proposed units
 before writing. The scanner uses `ASMR_ASFF` when set.
+Add `--skip-failed` with `--apply` to apply independent changes that pass
+verification and report candidates rejected by the checks.
 Repeat `--only-rule NAME` with rule names from the scan report when applying
 only selected kinds of replacements. For example, use `--strings --only-rule irp_asciz`
 to apply only groups of matching string declarations.

@@ -172,14 +172,14 @@ tr_print_inc_list:
     cmpb  $'.', (%rdi)
     je    .Ltpil_ent
 
-    pushq %rdi
+    gas_push rdi
     leaq  tr_ext_inc(%rip), %rsi
     call  tr_ends_with
-    popq  %rdi
+    gas_pop rdi
     testl %eax, %eax
     jz    .Ltpil_ent
 
-    pushq %rdi
+    gas_push rdi
     testq %r15, %r15
     jnz   .Ltpil_comma
     print_str tr_s_lp
@@ -191,7 +191,7 @@ tr_print_inc_list:
     movq  %r12, %rdi
     call  std_print
     print_str tr_s_slash
-    popq  %rdi
+    gas_pop rdi
     call  std_print
     print_str tr_s_quote
     incq  %r15
@@ -237,7 +237,7 @@ tr_print_dep_api_inc:
 
 .Ltpd_check:
     movzbl (%rbx), %ecx
-    pushq %rcx
+    gas_push rcx
     movb  $0, (%rbx)
 
     # Check if line starts with ".extern "
@@ -255,7 +255,7 @@ tr_print_dep_api_inc:
     incq  %r14
 
 .Ltpd_next:
-    popq  %rcx
+    gas_pop rcx
     testl %ecx, %ecx
     jz    .Ltpd_done
     movb  %cl, (%rbx)
@@ -336,16 +336,16 @@ tr_print_dep_api:
     gas_push rcx, rdi
     leaq  tr_ext_inc(%rip), %rsi
     call  tr_ends_with
-    popq  %rdi
+    gas_pop rdi
     testl %eax, %eax
     jz    .Ltpda_ent_pop
 
     # Build ".asmr/include/<dep>/<file>"
-    pushq %rdi
+    gas_push rdi
     copy_str tr_inc_file_buf, tr_path_buf
     append_str tr_s_slash
     movq  %rax, %rdi
-    popq  %rsi
+    gas_pop rsi
     call  mem_strcpy
 
     leaq  tr_inc_file_buf(%rip), %rdi
@@ -353,11 +353,11 @@ tr_print_dep_api:
     call  asmr_api_scan_file_prefixed
 
 .Ltpda_ent_pop:
-    popq  %rcx
+    gas_pop rcx
     jmp   .Ltpda_ent
 
 .Ltpda_next_read:
-    popq  %rax
+    gas_pop rax
     jmp   .Ltpda_read
 
 .Ltpda_close:
@@ -440,7 +440,7 @@ tr_dep_cb:
 
 # Callback for std_walk_asm(rdi=src_file_path)
 tr_src_file_cb:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     print_str tr_src_file_pfx
     movq  %r12, %rdi
@@ -450,7 +450,7 @@ tr_src_file_cb:
     movq  %r12, %rdi
     leaq  tr_src_sym_pfx(%rip), %rsi
     call  asmr_api_scan_file_prefixed
-    popq  %r12
+    gas_pop r12
     ret
 
 # ============================================================================

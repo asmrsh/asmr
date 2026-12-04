@@ -214,7 +214,7 @@ asmr_cmd_task:
 # ============================================================================
 .globl asmr_try_run_task
 asmr_try_run_task:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
 
     leaq  tsk_fn_toml(%rip), %rdi
@@ -242,5 +242,5 @@ asmr_try_run_task:
 .Ltrt_none:
     movq  $-1, %rax
 .Ltrt_ret:
-    popq  %r12
+    gas_pop r12
     ret

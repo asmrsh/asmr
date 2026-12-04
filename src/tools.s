@@ -164,7 +164,7 @@ tls_copy_ver:
 
 # Helper: tls_is_safe_name(rdi=name) -> eax = 1 if valid single path component, else 0
 tls_is_safe_name:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     testq %r12, %r12
     jz    .Lisn_no
@@ -182,11 +182,11 @@ tls_is_safe_name:
     jmp   .Lisn_scan
 .Lisn_yes:
     movl  $1, %eax
-    popq  %r12
+    gas_pop r12
     ret
 .Lisn_no:
     xorl  %eax, %eax
-    popq  %r12
+    gas_pop r12
     ret
 
 # Helper: tls_bin_path(rdi=out_buf, rsi=tool) -> rax = out_buf
@@ -219,7 +219,7 @@ tls_meta_path:
 
 # Helper: tls_read_installed_ver(rdi=tool, rsi=out_ver) -> eax = 1 if found else 0
 tls_read_installed_ver:
-    pushq %r12
+    gas_push r12
     movq  %rsi, %r12
     movb  $0, (%r12)
     movq  %rdi, %rsi
@@ -245,11 +245,11 @@ tls_read_installed_ver:
     jmp   .Lriv_trim
 .Lriv_yes:
     movl  $1, %eax
-    popq  %r12
+    gas_pop r12
     ret
 .Lriv_no:
     xorl  %eax, %eax
-    popq  %r12
+    gas_pop r12
     ret
 
 # Helper: tls_write_installed_ver(rdi=tool, rsi=vers)
@@ -396,18 +396,18 @@ asmr_cmd_install:
     movq  asmr_g_argv(%rip), %rax
     movq  (%rax,%rbx,8), %rcx
     # Check --version / -v
-    pushq %rcx
+    gas_push rcx
     movq  %rcx, %rdi
     leaq  tls_flag_ver(%rip), %rsi
     call  mem_streq
-    popq  %rcx
+    gas_pop rcx
     testl %eax, %eax
     jnz   .Lci_take_ver
-    pushq %rcx
+    gas_push rcx
     movq  %rcx, %rdi
     leaq  tls_flag_v(%rip), %rsi
     call  mem_streq
-    popq  %rcx
+    gas_pop rcx
     testl %eax, %eax
     jnz   .Lci_take_ver
     # Skip other flags

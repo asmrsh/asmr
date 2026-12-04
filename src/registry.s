@@ -589,7 +589,7 @@ asmr_cas_path: # asmr-api: in: none | clobber: rax, rcx, rdx, rsi, rdi, r8, r9, 
 # -> rax = 0 on success (path stored in asmr_pkg_extdir), -1 on failure
 .globl asmr_ensure_cas_extracted
 asmr_ensure_cas_extracted:
-    pushq %r12
+    gas_push r12
     subq  $48, %rsp
     movq  $-1, %r12
     call  asmr_cas_path
@@ -696,7 +696,7 @@ asmr_ensure_cas_extracted:
     movq  0(%rsp), %rax
 .Lcas_return:
     addq  $48, %rsp
-    popq  %r12
+    gas_pop r12
     ret
 
 # Sync one package: rdi = pkg_name -> rax = number of files hardlinked (or <0 on error)
@@ -752,7 +752,7 @@ asmr_sync_one_pkg:
     leaq  19(%rax), %rdi   # d_name
     cmpb  $'.', (%rdi)     # skip . and ..
     je    .Ldents_entry
-    pushq %rdi
+    gas_push rdi
 
     # src = reg_src_dir + "/" + d_name
     copy_str reg_src_file, reg_src_dir
@@ -763,7 +763,7 @@ asmr_sync_one_pkg:
     copy_str reg_dst_file, reg_dst_dir
     append_str str_slash
     movq  %rax, %rdi
-    popq  %rsi
+    gas_pop rsi
     call  mem_strcpy
 
     leaq  reg_src_file(%rip), %rdi

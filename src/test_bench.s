@@ -150,7 +150,7 @@ tb_access_ok:
 
 # Internal: tb_load_manifest() -> populates tb_pkg_name and tb_pkg_kind
 tb_load_manifest:
-    pushq %r12
+    gas_push r12
     movb  $0, tb_pkg_name(%rip)
     movb  $0, tb_pkg_kind(%rip)
     leaq  tb_asmr_toml(%rip), %rdi
@@ -162,12 +162,12 @@ tb_load_manifest:
 
     read_toml tb_toml_buf, tb_pkg_sec, tb_key_kind, tb_pkg_kind, 32
 .Ltlm_done:
-    popq  %r12
+    gas_pop r12
     ret
 
 # Internal: tb_compile_and_link_s(rdi=src_path, rsi=out_bin_path) -> rax = 0 ok, !=0 err
 tb_compile_and_link_s:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $88, %rsp
@@ -234,7 +234,7 @@ tb_compile_and_link_s:
     syscall
     pushq %rax                  # nread
     close_fd %rbx
-    popq  %rcx                  # nread
+    gas_pop rcx  # nread
     testq %rcx, %rcx
     jle   .Ltcal_link
 
@@ -263,7 +263,7 @@ tb_compile_and_link_s:
     movq  %r8, %rdi
     leaq  tb_str_asmr_lib_p(%rip), %rsi
     call  mem_strcpy
-    popq  %rsi                  # d_name
+    gas_pop rsi  # d_name
     movq  %rax, %rdi
     call  mem_strcpy
     leaq  1(%rax), %r8
@@ -292,7 +292,7 @@ tb_compile_and_link_s:
 # asmr_cmd_test — `asmr test`
 .globl asmr_cmd_test
 asmr_cmd_test:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $56, %rsp             # [rsp..31]=argv, [rsp+32]=passed, [rsp+40]=failed, [rsp+48]=total_t0
@@ -487,7 +487,7 @@ tb_quiet_stdout:
 
 # Internal: tb_bench_one(rdi=exe_path, rsi=iters, rdx=arg1_or_null)
 tb_bench_one:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $88, %rsp             # [0..23]=argv, [24]=min_ns, [32]=max_ns, [40]=sum_ns, [48]=sum_cyc, [56]=t0, [64]=c0
@@ -613,7 +613,7 @@ tb_bench_one:
 # asmr_cmd_bench — `asmr bench [--iters N] [target]`
 .globl asmr_cmd_bench
 asmr_cmd_bench:
-    pushq %rbp
+    gas_push rbp
     movq  %rsp, %rbp
     gas_push rbx, r12, r13, r14, r15
     subq  $24, %rsp
@@ -714,7 +714,7 @@ asmr_cmd_bench:
     leaq  (%rax,%r15,1), %rcx
     movzwl 16(%rcx), %edx       # d_reclen
     leaq  19(%rcx), %rbx        # d_name
-    pushq %rdx
+    gas_push rdx
 
     movq  %rbx, %rdi
     leaq  tb_prefix_bench(%rip), %rsi
@@ -747,7 +747,7 @@ asmr_cmd_bench:
     call  tb_bench_one
 
 .Ltcb_bnext:
-    popq  %rdx
+    gas_pop rdx
     addq  %rdx, %r15
     jmp   .Ltcb_bloop
 

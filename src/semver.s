@@ -756,7 +756,7 @@ sv_resolve_from_index:
     leaq  sv_pkg_hi(%rip), %rcx
     movq  (%rcx,%r12,8), %rdx
     call  asmr_semver_in_range
-    popq  %rdx                  # packed_ver
+    gas_pop rdx  # packed_ver
     testl %eax, %eax
     jz    .Lsri_line
 
@@ -875,7 +875,7 @@ sv_resolve_from_index:
 # Returns the number of files processed.
 sv_hardlink_dir:
     gas_push rbx, r12, r13, r14, r15
-    pushq %rdx
+    gas_push rdx
     movq  %rdi, %r12            # src_dir
     movq  %rsi, %r13            # dst_dir
 
@@ -1009,7 +1009,7 @@ sv_project_directory:
 
 # rdi = removed package name. No registry lookups are needed.
 sv_prune_package:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     copy_str sv_sec_buf, sv_pkg_pfx
     append_cstr %r12
@@ -1043,7 +1043,7 @@ sv_prune_package:
     leaq  sv_pkg_cksum(%rip), %r12
     imulq $80, sv_pkg_cnt(%rip), %rax
     leaq  (%r12,%rax), %rdi
-    pushq %rdi
+    gas_push rdi
 .Lprune_shared:
     cmpq  (%rsp), %r12
     je    .Lprune_unlink_lib
@@ -1062,7 +1062,7 @@ sv_prune_package:
 .Lprune_shared_done:
     addq  $8, %rsp
 .Lprune_done:
-    popq  %r12
+    gas_pop r12
     ret
 
 # Compare the previous canonical package tables with the resolved closure.
@@ -1136,7 +1136,7 @@ sv_prune_lock:
 
 # Write the lock table name for package index rdi.
 sv_lock_section:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     copy_str sv_sec_buf, sv_pkg_pfx
     movq  %rax, %rdi
@@ -1144,13 +1144,13 @@ sv_lock_section:
     leaq  sv_pkg_names(%rip), %rsi
     addq  %r12, %rsi
     call  mem_strcpy
-    popq  %r12
+    gas_pop r12
     ret
 
 # A fresh resolution must never replace a locked release in place.
 # rdi = package index, eax = 2 for a known release, 1 for a new release, 0 if replaced.
 sv_check_unchanged_release:
-    pushq %r12
+    gas_push r12
     movq  %rdi, %r12
     cmpq  $0, sv_has_lock(%rip)
     je    .Lunchanged
@@ -1187,12 +1187,12 @@ sv_check_unchanged_release:
 .Lunchanged:
     movl  $1, %eax
 .Lrelease_changed:
-    popq  %r12
+    gas_pop r12
     ret
 
 # rdi=index -> 0 if its verified archive is present in the cache.
 sv_cache_package:
-    pushq %rbx
+    gas_push rbx
     movq  %rdi, %rbx
     movq  %rbx, %rax
     shlq  $6, %rax
@@ -1222,11 +1222,11 @@ sv_cache_package:
     addq  %rax, %rsi
     call  mem_strcpy
 
-    popq  %rbx
+    gas_pop rbx
     jmp   asmr_ensure_cas_extracted
 .Lcache_bad_source:
     movq  $-1, %rax
-    popq  %rbx
+    gas_pop rbx
     ret
 
 # asmr_resolve_and_sync(rdi=mode [0=sync, 1=upgrade], rsi=target_pkg or NULL)
@@ -1479,7 +1479,7 @@ asmr_resolve_and_sync:
     movq  sv_pkg_cnt(%rip), %rdi
     leaq  sv_num_buf(%rip), %rsi
     call  mem_u64_to_dec
-    popq  %rdi
+    gas_pop rdi
     leaq  sv_num_buf(%rip), %rsi
     call  mem_strcpy
     movq  %rax, %rdi
@@ -1495,7 +1495,7 @@ asmr_resolve_and_sync:
     movq  sv_total_files(%rip), %rdi
     leaq  sv_num_buf(%rip), %rsi
     call  mem_u64_to_dec
-    popq  %rdi
+    gas_pop rdi
     leaq  sv_num_buf(%rip), %rsi
     call  mem_strcpy
     append_str sv_sum_3
