@@ -35,6 +35,7 @@ INCLUDE_ALIASES = INC / ".aliases"
 IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 HASH = re.compile(r"[0-9a-f]{64}")
 BUNDLE_LIMIT = 4 << 20
+METADATA_LIMIT = 1 << 20
 
 class Error(Exception):
     pass
@@ -194,8 +195,13 @@ def cached(key, size):
     except FileNotFoundError:
         return False
 
+def metadata_cache_path(key):
+    return cache_root().parent / "metadata" / key[:2] / key
+
+
 class Index:
-    def __init__(self):
+    def __init__(self, prefer_locked=False):
+        self.prefer_locked = prefer_locked
         self.base = registry() + "/"
         self.entries = {}
         self.exports = {}
@@ -421,10 +427,20 @@ class Index:
             path = f"{SCHEMA}/packages/{identity(package)}/{identity(selected)}/{key}.json"
             if not HASH.fullmatch(key):
                 raise Error("invalid object metadata hash")
-            data = get(urljoin(self.base, path), 1 << 20)
+            cached_path = metadata_cache_path(key)
+            if self.prefer_locked:
+                with contextlib.suppress(OSError):
+                    with cached_path.open("rb") as cached_file:
+                        data = cached_file.read(METADATA_LIMIT + 1)
+                    if len(data) <= METADATA_LIMIT and digest(data) == key:
+                        self.objects[cache_key] = json.loads(data)
+                        return self.objects[cache_key]
+            data = get(urljoin(self.base, path), METADATA_LIMIT)
             if digest(data) != key:
                 raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
             self.objects[cache_key] = json.loads(data)
+            with contextlib.suppress(OSError):
+                atomic(cached_path, data)
         return self.objects[cache_key]
 
 def prepend(requests, pending=None):
@@ -450,6 +466,13 @@ class Resolver:
         self.approved = approved
 
     def candidates(self, entry, package, symbol, rule, fixed):
+        if (self.index.prefer_locked and fixed and self.old
+                and self.old["versions"].get(package) == fixed):
+            pointer = self.old.get("records", {}).get(entry)
+            if pointer is not None and (self.approved is None
+                                        or self.approved.get(entry, {}).get(fixed) == pointer):
+                yield fixed, pointer
+                return
         if self.approved is None:
             yield from self.index.candidates(package, symbol, rule, fixed)
             return
@@ -1040,6 +1063,8 @@ def main():
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
         action.add_argument("exports", nargs="+")
+        action.add_argument("--prefer-locked", action="store_true",
+                            help="reuse unchanged export pins and their verified metadata")
         if command == "plan":
             action.add_argument("--json", action="store_true", help="show the lock without downloading artifacts")
         if command == "add":
@@ -1133,7 +1158,7 @@ def main():
                 for entry in entries:
                     roots[entry] = f"{entry}@={opts.to}"
         pinned.update((k, v["version"]) for k, v in full.items())
-        index = Index()
+        index = Index(prefer_locked=getattr(opts, "prefer_locked", False))
         new = Resolver(index, pinned, old, approved).plan(roots.values())
         check_unchanged_releases(old, new)
         if opts.mode == "upgrade" and approved is None:

@@ -216,6 +216,30 @@ with tempfile.TemporaryDirectory() as directory:
             assert len(SparseRegistry.requests) == 1 and changed not in SparseRegistry.requests
 
             trust.unlink()
+            extra, extra_path = publish("extra", "1.0.0", [["child::api", "^1"]])
+            extra_pin = hashlib.sha256(b"extra::api@latest").hexdigest()
+            extra_requests = [f"/reuse/v1/pins/{extra_pin[:2]}/{extra_pin}.json", extra_path]
+            result = run("add", "--prefer-locked", "extra::api")
+            assert result.returncode == 0 and SparseRegistry.requests == extra_requests, result
+            combined = json.loads(lock.read_bytes())
+            assert combined["records"] == {**planned["records"], "extra::api": extra}
+            result = run("remove", "--prefer-locked", "extra::api")
+            assert result.returncode == 0 and not SparseRegistry.requests, result
+            assert json.loads(lock.read_bytes()) == planned
+
+            metadata = root / "cache/asmr/reuse/metadata" / child[:2] / child
+            metadata.write_bytes(b"corrupt cache entry")
+            result = run("plan", "--prefer-locked", "--json", "main::api")
+            assert result.returncode == 0 and json.loads(result.stdout) == planned, result
+            assert SparseRegistry.requests == [child_path], SparseRegistry.requests
+            assert hashlib.sha256(metadata.read_bytes()).hexdigest() == child
+
+            approve(False)
+            result = run("plan", "--prefer-locked", "main::api")
+            assert result.returncode and "no approved and published sparse release for child::api" in result.stderr
+            assert not SparseRegistry.requests
+            trust.unlink()
+
             _, changed = publish("child", "1.0.0", [["imposter::api", "=1.0.0"]])
             publish("main", "1.0.0", [["child::api", "=1.0.0"]])
             result = run("add", "main::api")
