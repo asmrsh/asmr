@@ -222,6 +222,30 @@ with tempfile.TemporaryDirectory() as directory:
             assert json.loads(lock.read_bytes()) == planned
             assert run("sync").returncode == 0 and not SparseRegistry.requests
 
+            invalid_files = planned | {"files": [{
+                "kind": "inc", "name": "main/unapproved", "size": 7,
+                "sha256": hashlib.sha256(b"fixture").hexdigest(),
+                "url": f"{base}/assets/main/unapproved.inc",
+            }]}
+            lock.write_text(json.dumps(invalid_files))
+            result = run("sync")
+            assert result.returncode and "files do not match the approved dependency closure" in result.stderr, result
+            assert not SparseRegistry.requests and json.loads(lock.read_bytes()) == invalid_files
+            assert not (root / ".asmr/include/asmr-reuse/main/unapproved.inc").exists()
+
+            missing_child = planned | {"records": {"main::api": main}, "versions": {"main": "1.0.0"}}
+            lock.write_text(json.dumps(missing_child))
+            result = run("sync")
+            assert result.returncode and "missing a required export: child::api" in result.stderr, result
+            assert not SparseRegistry.requests and json.loads(lock.read_bytes()) == missing_child
+
+            lock.write_text(json.dumps(planned))
+            cached_child = root / "cache/asmr/reuse/metadata" / child[:2] / child
+            cached_child.write_bytes(b"damaged approved record")
+            result = run("sync")
+            assert result.returncode == 0 and SparseRegistry.requests == [child_path], result
+            assert hashlib.sha256(cached_child.read_bytes()).hexdigest() == child
+
             lookup = run("api", "--locked", "--brief", "main::api", "child::api")
             assert lookup.returncode == 0 and not SparseRegistry.requests, lookup
             assert [item["version"] for item in json.loads(lookup.stdout)] == ["1.0.0", "1.0.0"]

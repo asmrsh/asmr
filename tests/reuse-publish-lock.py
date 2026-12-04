@@ -116,6 +116,16 @@ _start:
     approval.write_text(f'registry = "{env["ASMR_INDEX"]}"\n[exports]\n')
     unapproved = publish(middle, root / "unapproved", check=False)
     assert unapproved.returncode and "sparse metadata is not approved" in unapproved.stderr
+    middle_lock = json.loads((middle / "asmr.reuse.lock").read_text())
+    policy = [f'registry = "{env["ASMR_INDEX"]}"']
+    for entry, digest in middle_lock["records"].items():
+        package, _ = entry.split("::")
+        version = middle_lock["versions"][package]
+        policy.extend((f'[exports."{entry}"]', f'"{version}" = "{digest}"'))
+    approval.write_text("\n".join(policy) + "\n")
+    run(middle, "reuse", "sync")
+    approved = publish(middle, root / "approved", check=False)
+    assert approved.returncode == 0, approved.stderr
     approval.unlink()
 
     # Publishing uses verified build inputs instead of inferring ownership from a forged include.
@@ -126,7 +136,6 @@ _start:
     assert rejected.returncode and "does not match asmr.reuse.lock" in rejected.stderr, rejected.stderr
     assert not (root / "rejected").exists()
     header.write_bytes(original)
-    middle_lock = json.loads((middle / "asmr.reuse.lock").read_text())
     obj = next(f for f in middle_lock["files"] if f["kind"] == "o")
     archive = middle / ".asmr/lib/libasmr-reuse.a"
     subprocess.run(["ar", "d", archive, f"{obj['sha256']}.o"], check=True)

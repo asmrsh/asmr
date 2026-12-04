@@ -787,14 +787,21 @@ class Alternatives:
 
 
 class Resolver:
-    def __init__(self, index, pinned, old=None, approved=None, *, locked_pins_only=False):
+    def __init__(self, index, pinned, old=None, approved=None, *, locked_pins_only=False, restore=False):
         self.index = index
         self.pinned = pinned
         self.old = old
         self.approved = approved
         self.locked_pins_only = locked_pins_only
+        self.restore = restore
 
     def candidates(self, entry, package, symbol, rule, fixed):
+        if self.restore:
+            pointer = self.old["records"].get(entry)
+            if fixed is None or pointer is None:
+                raise Error(f"approved sparse lock is missing a required export: {entry}")
+            yield fixed, pointer
+            return
         if (self.index.prefer_locked and fixed and self.old
                 and (not self.locked_pins_only or package in self.pinned)
                 and self.old["versions"].get(package) == fixed):
@@ -1142,6 +1149,7 @@ def check_versions(lock, full):
             raise Error(f"{name}: asmr.lock uses {installed}, asmr.reuse.lock uses {selected}")
 
 def check_approvals(lock, approved):
+    validate_sources(lock)
     records = lock.get("records")
     if not isinstance(records, dict):
         raise Error("sparse dependency approval requires a lock with export metadata hashes")
@@ -1154,6 +1162,13 @@ def check_approvals(lock, approved):
         covered.add(package)
     if covered != lock["versions"].keys() or any(parse_spec(root)[0] not in records for root in lock["roots"]):
         raise Error("sparse lock is missing approved export records")
+    # The approved digests authenticate export records, not the derived lock
+    # lists. Rebuild those lists using only the exact approved metadata records.
+    restored = Resolver(Index(), lock["versions"], lock, approved, restore=True).plan(lock["roots"])
+    grouped = (field for _, field, _ in GROUP_BUNDLES)
+    for field in ("versions", "records", "files", "bundles", *grouped):
+        if lock.get(field) != restored.get(field):
+            raise Error(f"sparse lock {field} do not match the approved dependency closure")
 
 def validate_transfer(base, package, selected, artifact, filename):
     if (type(artifact["size"]) is not int or artifact["size"] < 0

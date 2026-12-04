@@ -329,8 +329,11 @@ registry = "https://asmrsh.github.io/asmr-index"
 With the policy present, ASMR queries only approved sparse versions. It rejects
 a changed metadata pointer before fetching that record or following its
 dependencies. `asmr sync` also checks the committed sparse lock against the
-approval file without querying registry metadata. Review both files as project
-source. The approval file covers sparse exports; whole packages use `asmr.lock`.
+approval file and rebuilds the dependency closure from the approved metadata.
+Verified cache records suffice. Missing or damaged records are fetched by
+exact SHA-256, with no version lookup. A changed file or bundle list blocks
+the restore before artifact downloads. Review both files as project source.
+The approval file covers sparse exports. Whole packages use `asmr.lock`.
 
 The public registry omits withdrawn releases from new resolution. Existing
 locks can restore the pinned bytes as long as the release assets are available.
