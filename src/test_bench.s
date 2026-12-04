@@ -371,9 +371,7 @@ tb_compile_and_link_s:
     gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
-# =============================================================================
 # asmr_cmd_test — `asmr test`
-# =============================================================================
 .globl asmr_cmd_test
 asmr_cmd_test:
     pushq %rbp
@@ -579,9 +577,7 @@ tb_quiet_stdout:
     gas_pop r13, r12
     ret
 
-# =============================================================================
 # Internal: tb_bench_one(rdi=exe_path, rsi=iters, rdx=arg1_or_null)
-# =============================================================================
 tb_bench_one:
     pushq %rbp
     movq  %rsp, %rbp
@@ -706,9 +702,7 @@ tb_bench_one:
     gas_pop r15, r14, r13, r12, rbx, rbp
     ret
 
-# =============================================================================
 # asmr_cmd_bench — `asmr bench [--iters N] [target]`
-# =============================================================================
 .globl asmr_cmd_bench
 asmr_cmd_bench:
     pushq %rbp

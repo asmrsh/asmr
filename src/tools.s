@@ -82,10 +82,8 @@ tls_list_buf:      .space 4096    # up to 64 tools * 64 bytes each
 
 .text
 
-# ============================================================================
 # asmr_split_pkg_ver(rdi=spec, rsi=out_pkg, rdx=out_ver)
 # Splits "<pkg>[@<ver>]" (or "@<ver>") and strips optional leading 'v'/'=' from ver.
-# ============================================================================
 .globl asmr_split_pkg_ver
 asmr_split_pkg_ver:
     movb  $0, (%rsi)
@@ -388,9 +386,7 @@ tls_install_binary:
     gas_pop r13, r12
     ret
 
-# ============================================================================
 # asmr install <tool>[@<ver>] [--version <ver>]
-# ============================================================================
 .globl asmr_cmd_install
 asmr_cmd_install:
     gas_push rbx, r12, r13, r14
@@ -485,10 +481,8 @@ asmr_cmd_install:
     gas_pop r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # Helper: tls_update_self(rdi=target_ver_or_null, rsi=is_check, rdx=is_force)
 # -> rax = 0 on success, 1 on failure
-# ============================================================================
 tls_update_self:
     gas_push r12, r13, r14
     movq  %rdi, %r14          # target_ver (or 0)
@@ -596,10 +590,8 @@ tls_update_self:
     gas_pop r14, r13, r12
     ret
 
-# ============================================================================
 # Helper: tls_update_tool(rdi=tool, rsi=target_ver_or_null, rdx=is_check, rcx=is_force)
 # -> rax = 0 on success, 1 on failure
-# ============================================================================
 tls_update_tool:
     gas_push rbx, r12, r13, r14, r15
     movq  %rdi, %r12          # tool
@@ -722,10 +714,8 @@ tls_update_tool:
     gas_pop r15, r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # Helper: tls_add_discovered_tool(rdi=name)
 # Adds name to tls_list_buf if safe, != "asmr", exists in ~/.local/bin, and not duplicate.
-# ============================================================================
 tls_add_discovered_tool:
     gas_push rbx, r12, r13
     movq  %rdi, %r12
@@ -778,10 +768,8 @@ tls_add_discovered_tool:
     gas_pop r13, r12, rbx
     ret
 
-# ============================================================================
 # Helper: tls_discover_installed_tools() -> rax = count in tls_list_buf
 # Combines ~/.local/share/asmr/installed/* and registry search.json kind="bin"
-# ============================================================================
 tls_discover_installed_tools:
     gas_push rbx, r12, r13, r14, r15
     movq  $0, tls_list_cnt(%rip)
@@ -882,9 +870,7 @@ tls_discover_installed_tools:
     gas_pop r15, r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # asmr update [tool[@ver] | --all] [--version <ver>] [--check] [--force]
-# ============================================================================
 .globl asmr_cmd_update
 asmr_cmd_update:
     gas_push rbx, r12, r13, r14, r15
@@ -1067,9 +1053,7 @@ asmr_cmd_update:
     gas_pop r15, r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # asmr uninstall <tool> [tool...]
-# ============================================================================
 .globl asmr_cmd_uninstall
 asmr_cmd_uninstall:
     gas_push rbx, r12, r13, r14, r15

@@ -282,9 +282,7 @@ ends_with_dot_s:
 str_ext_s_cmd: .asciz ".s"
 .text
 
-# ============================================================================
 # asmr init <name> [--lib|--bin]
-# ============================================================================
 .globl asmr_cmd_init
 asmr_cmd_init:
     gas_push r12, r13
@@ -408,9 +406,7 @@ asmr_cmd_init:
     gas_pop r13, r12
     ret
 
-# ============================================================================
 # asmr search [query]
-# ============================================================================
 .globl asmr_cmd_search
 asmr_cmd_search:
     gas_push r12, r13, r14, r15
@@ -505,9 +501,7 @@ asmr_cmd_search:
     gas_pop r15, r14, r13, r12
     ret
 
-# ============================================================================
 # asmr sync [--upgrade] — delegates to SemVer Caret + lock-strict solver
-# ============================================================================
 .globl asmr_cmd_sync
 asmr_cmd_sync:
     movq  asmr_g_argc(%rip), %rdi
@@ -518,9 +512,7 @@ asmr_cmd_sync:
     xorq  %rsi, %rsi
     jmp   asmr_resolve_and_sync
 
-# ============================================================================
 # asmr upgrade [lib] — upgrade all (or one) dep within asmr.toml SemVer ranges
-# ============================================================================
 .globl asmr_cmd_upgrade
 asmr_cmd_upgrade:
     xorq  %rsi, %rsi
@@ -532,9 +524,7 @@ asmr_cmd_upgrade:
     movq  $1, %rdi
     jmp   asmr_resolve_and_sync
 
-# ============================================================================
 # asmr add <pkg>[@<ver>] — add or update a library dependency in asmr.toml
-# ============================================================================
 .globl asmr_cmd_add
 asmr_cmd_add:
     gas_push rbx, r12, r13, r14
@@ -717,10 +707,8 @@ asmr_cmd_add:
     gas_pop r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # File timestamp in nanoseconds, or zero if missing.
 # Linux x86_64 struct stat stores st_mtim at 88 and st_ctim at 104.
-# ============================================================================
 cmd_file_mtime:
     movl  $88, %edx
     jmp   .Lcfm_stat
@@ -804,14 +792,12 @@ cmd_run_prebuild_asff:
     addq  $40, %rsp
     ret
 
-# ============================================================================
 # asmr build [--release] [--no-check]
 # Zero-config incremental build:
 #   - Pre-build `asff check src` (unless --no-check)
 #   - Conservative mtime check against include/, .asmr/include/, api.inc
 #   - Fixed -I include -I .asmr/include -> build/obj/*.o
 #   - Link build/<name> (with .asmr/lib/*.a|.o, -s if --release) or build/lib<name>.a
-# ============================================================================
 .globl asmr_cmd_build
 asmr_cmd_build:
     gas_push rbx, r12, r13, r14, r15
@@ -1311,10 +1297,8 @@ asmr_cmd_build:
     gas_pop r15, r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # asmr run [--target <arch-os>] [args...] — builds & runs CURRENT project's binary
 # Uses qemu-aarch64 / qemu-riscv64 automatically for cross-compiled Linux targets.
-# ============================================================================
 .globl asmr_cmd_run
 asmr_cmd_run:
     gas_push rbx, r12, r13
@@ -1398,11 +1382,9 @@ asmr_cmd_run:
     gas_pop r13, r12, rbx
     ret
 
-# ============================================================================
 # asmr x <tool> [args...] / asmrx <tool> [args...]
 # Run a registry executable tool (kind="bin") directly via verified CAS cache
 # rdi = index of <tool> in argv (2 for `asmr x <tool>`, 1 for `asmrx <tool>`)
-# ============================================================================
 # Shared helper: fetch & extract kind="bin" registry tool (rdi=tool_name)
 # Populates cmd_path_buf with <asmr_pkg_extdir>/<tool_name>. Returns 0 on success, 1 on error.
 cmd_fetch_bin_tool:
@@ -1504,9 +1486,7 @@ asmr_cmd_x:
 
 # (asmr_cmd_install, asmr_cmd_update, asmr_cmd_uninstall are implemented in src/tools.s)
 
-# ============================================================================
 # asmr lint
-# ============================================================================
 .globl asmr_cmd_lint
 asmr_cmd_lint:
     leaq  fn_manifest(%rip), %rdi
@@ -1521,9 +1501,7 @@ asmr_cmd_lint:
     fail_status str_err_manifest
     ret
 
-# ============================================================================
 # asmr doctor
-# ============================================================================
 .globl asmr_cmd_doctor
 asmr_cmd_doctor:
     gas_push rbx, r12, r13
@@ -1573,9 +1551,7 @@ asmr_cmd_doctor:
     gas_pop r13, r12, rbx
     ret
 
-# ============================================================================
 # asmr self-test — verifies all 5 pure-assembly library dependencies
-# ============================================================================
 .globl asmr_cmd_self_test
 asmr_cmd_self_test:
     # 1. sha256("abc")

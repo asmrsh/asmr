@@ -117,9 +117,7 @@ sv_num_buf:       .space 32
 
 .text
 
-# ============================================================================
 # asmr_semver_parse(rdi=cstr) -> rax = packed u64: (major<<40)|(minor<<20)|patch
-# ============================================================================
 ## Parse a semantic version from the NUL-terminated string in `rdi`.
 ## Returns the packed version in `rax`: major << 40 | minor << 20 | patch.
 .globl asmr_semver_parse
@@ -182,10 +180,8 @@ asmr_semver_parse:
     orq   %r10, %rax
     ret
 
-# ============================================================================
 # asmr_semver_parse_range(rdi=range_str, rsi=out_lo*, rdx=out_hi*)
 # Supports "^M.m[.p]", "*", or exact "M.m[.p]".
-# ============================================================================
 .globl asmr_semver_parse_range
 asmr_semver_parse_range:
     gas_push r12, r13, r14
@@ -247,9 +243,7 @@ asmr_semver_parse_range:
     gas_pop r14, r13, r12
     ret
 
-# ============================================================================
 # asmr_semver_in_range(rdi=packed_ver, rsi=lo, rdx=hi) -> rax = 1 if lo <= v < hi
-# ============================================================================
 .globl asmr_semver_in_range
 asmr_semver_in_range:
     cmpq  %rsi, %rdi
@@ -262,10 +256,8 @@ asmr_semver_in_range:
     xorl  %eax, %eax
     ret
 
-# ============================================================================
 # Internal: sv_add_constraint(rdi=pkg_name, rsi=range_str) -> rax=0 ok, -1 conflict
 # Adds package to table (if new) and intersects [lo, hi).
-# ============================================================================
 sv_add_constraint:
     gas_push rbx, r12, r13, r14
     subq  $24, %rsp
@@ -449,10 +441,8 @@ sv_deps_slot:
     addq  %rdi, %rax
     ret
 
-# ============================================================================
 # Internal: sv_parse_json_deps(rdi=json_line, rsi=line_len, rdx=owner buffer)
 # Finds `"deps":{...}` in an index NDJSON line and adds each `"k":"v"` constraint.
-# ============================================================================
 sv_parse_json_deps:
     gas_push rbx, r12, r13, r14
     movq  %rdi, %r12            # cursor
@@ -561,9 +551,7 @@ sv_parse_json_deps:
     gas_pop r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # Internal: sv_try_lock(rdi=idx) -> rax = 1 if satisfied strictly from asmr.lock
-# ============================================================================
 sv_try_lock:
     gas_push r12, r13
     movq  %rdi, %r12
@@ -709,11 +697,9 @@ sv_collect_locked_deps:
     gas_pop r13, r12
     ret
 
-# ============================================================================
 # Internal: sv_resolve_from_index(rdi=idx) -> rax = 1 ok, 0 fail
 # Fetches shard NDJSON, picks highest non-yanked version in [lo, hi), and
 # adds its transitive deps!
-# ============================================================================
 sv_resolve_from_index:
     gas_push rbx, r12, r13, r14, r15
     subq  $40, %rsp
@@ -900,10 +886,8 @@ sv_resolve_from_index:
     gas_pop r15, r14, r13, r12, rbx
     ret
 
-# ============================================================================
 # rdi=source directory, rsi=destination directory, rdx=file operation.
 # Returns the number of files processed.
-# ============================================================================
 sv_hardlink_dir:
     gas_push rbx, r12, r13, r14, r15
     pushq %rdx
@@ -1273,9 +1257,7 @@ sv_cache_package:
     popq  %rbx
     ret
 
-# ============================================================================
 # asmr_resolve_and_sync(rdi=mode [0=sync, 1=upgrade], rsi=target_pkg or NULL)
-# ============================================================================
 .globl asmr_resolve_and_sync
 asmr_resolve_and_sync:
     gas_push rbx, r12, r13, r14
