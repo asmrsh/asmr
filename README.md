@@ -322,7 +322,9 @@ line with resolved versions, unique artifacts by cache or transfer status, and
 the expected download count and bytes for the full dependency closure. It
 accounts for bundles and verified cache hits. Byte counts cover implementation
 transfers only. The preview fetches metadata as needed without installing
-artifacts or writing a lock. Use `asmr reuse api --locked --brief` to inspect
+artifacts or writing a lock. Already discovered exact-version dependencies
+can fetch their pins and API records concurrently within a bounded window.
+Use `asmr reuse api --locked --brief` to inspect
 versions already pinned by the project. If their verified metadata is cached,
 the lookup runs offline.
 `asmr reuse search --brief` prints the same result page in compact JSON.

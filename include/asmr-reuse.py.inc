@@ -684,10 +684,11 @@ class Index:
         self.base = registry() + "/"
         self.entries = {}
         self.exports = {}
-        self.objects = {}
         self.qualified = None
         self.pins = {}
         self.pin_jobs = {}
+        self.metadata_jobs = {}
+        self.metadata_guard = Lock()
         self.pin_index = None
         self.history_index = None
         self.history_pages = {}
@@ -704,6 +705,25 @@ class Index:
     def fetch_pin(self, key):
         return self.fetch(f"{SCHEMA}/pins/{key[:2]}/{key}.json", 32 << 10)
 
+    @staticmethod
+    def pin_rows(data, wanted):
+        rows = json.loads(data)
+        if (not isinstance(rows, dict) or not rows
+                or any(not isinstance(pointer, str) or not HASH.fullmatch(pointer) for pointer in rows.values())
+                or (len(rows) != 1 if wanted is None else any(version(v) != wanted for v in rows))):
+            raise Error("invalid exact-version index entry")
+        return rows
+
+    def prepare_pin(self, package, exact, key, fixed, previous):
+        rows = self.pin_rows(self.fetch_pin(key), version(exact))
+        if len(rows) == 1:
+            selected, pointer = next(iter(rows.items()))
+            unchanged = previous is None or previous[0] != selected or previous[1] == pointer
+            if (not fixed or selected == fixed) and unchanged:
+                # Save metadata errors for object(), separate from missing pins.
+                self.metadata_job((package, selected, pointer))
+        return rows
+
     def pinned_versions(self, package, symbol, exact):
         # Normalize numeric spellings just like allows(), including short exact rules.
         latest = exact == "latest"
@@ -713,7 +733,10 @@ class Index:
             return self.pins[key]
         try:
             job = self.pin_jobs.pop(key, None)
-            data = self.fetch_pin(key) if job is None else job.result()
+            if job is None:
+                rows = self.pin_rows(self.fetch_pin(key), wanted)
+            else:
+                rows = job.result()
         except Missing:
             if self.pin_index is None:
                 try:
@@ -728,11 +751,6 @@ class Index:
                 return None
             self.pins[key] = {}
         else:
-            rows = json.loads(data)
-            if (not isinstance(rows, dict) or not rows
-                    or any(not isinstance(pointer, str) or not HASH.fullmatch(pointer) for pointer in rows.values())
-                    or (len(rows) != 1 if latest else any(version(v) != wanted for v in rows))):
-                raise Error("invalid exact-version index entry")
             self.pin_index = True
             self.pins[key] = rows
         return self.pins[key]
@@ -992,27 +1010,39 @@ class Index:
         kind = ("macro" if files[0]["kind"] == "inc" else "object") if files else "alias"
         return record | {"export": entry, "version": selected, "kind": record.get("kind", kind)}
 
+    def load_object(self, package, selected, key):
+        path = f"{SCHEMA}/packages/{identity(package)}/{identity(selected)}/{key}.json"
+        if not HASH.fullmatch(key):
+            raise Error("invalid object metadata hash")
+        cached_path = metadata_cache_path(key)
+        # The selected pointer authenticates the exact bytes, regardless of their source.
+        with contextlib.suppress(OSError):
+            with cached_path.open("rb") as cached_file:
+                data = cached_file.read(METADATA_LIMIT + 1)
+            if len(data) <= METADATA_LIMIT and digest(data) == key:
+                return json.loads(data)
+        data = self.fetch(path, METADATA_LIMIT)
+        if digest(data) != key:
+            raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
+        record = json.loads(data)
+        with contextlib.suppress(OSError):
+            atomic(cached_path, data)
+        return record
+
+    def metadata_job(self, cache_key):
+        with self.metadata_guard:
+            job = self.metadata_jobs.get(cache_key)
+            if job is not None:
+                return job
+            job = self.metadata_jobs[cache_key] = Future()
+        try:
+            job.set_result(self.load_object(*cache_key))
+        except BaseException as error:
+            job.set_exception(error)
+        return job
+
     def object(self, package, selected, key):
-        cache_key = (package, selected, key)
-        if cache_key not in self.objects:
-            path = f"{SCHEMA}/packages/{identity(package)}/{identity(selected)}/{key}.json"
-            if not HASH.fullmatch(key):
-                raise Error("invalid object metadata hash")
-            cached_path = metadata_cache_path(key)
-            # The selected pointer authenticates the exact bytes, regardless of their source.
-            with contextlib.suppress(OSError):
-                with cached_path.open("rb") as cached_file:
-                    data = cached_file.read(METADATA_LIMIT + 1)
-                if len(data) <= METADATA_LIMIT and digest(data) == key:
-                    self.objects[cache_key] = json.loads(data)
-                    return self.objects[cache_key]
-            data = self.fetch(path, METADATA_LIMIT)
-            if digest(data) != key:
-                raise Error(f"metadata SHA-256 mismatch for {package}@{selected}")
-            self.objects[cache_key] = json.loads(data)
-            with contextlib.suppress(OSError):
-                atomic(cached_path, data)
-        return self.objects[cache_key]
+        return self.metadata_job((package, selected, key)).result()
 
 
 def api_records(specs, lock):
@@ -1182,11 +1212,13 @@ class Resolver:
             if exact and (package, symbol) not in self.index.exports:
                 key = pin_key(package, symbol, exact)
                 if key not in self.index.pins and key not in self.index.pin_jobs:
-                    keys[key] = None
+                    prior = self.old.get("records", {}).get(entry) if self.old else None
+                    previous = (self.old["versions"].get(package), prior) if prior else None
+                    keys[key] = (package, exact, key, fixed, previous)
                     if len(keys) == slots:
                         break
         if len(keys) >= 2:
-            self.index.pin_jobs.update((key, pool.submit(self.index.fetch_pin, key)) for key in keys)
+            self.index.pin_jobs.update((key, pool.submit(self.index.prepare_pin, *args)) for key, args in keys.items())
 
     def visit(self, pending, pool=None):
         versions, files, seen = {}, {}, {}
