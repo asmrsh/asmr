@@ -186,6 +186,9 @@ Add `--cross-project` to a `--sources` or `--headers` batch to query only
 fingerprints seen in at least two distinct project directories. Groups with
 no published match have an empty `results` list. This mode checks exact
 eligible code fingerprints and reads only the corresponding index pages.
+Add `--skip-unassemblable` to continue when a source unit or a project's
+header set fails to assemble. The JSON `skipped` array includes each failed
+input and its assembler diagnostics.
 Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the

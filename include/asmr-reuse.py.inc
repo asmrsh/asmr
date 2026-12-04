@@ -1225,15 +1225,24 @@ def header_assembly(include, headers):
     return "".join(f'.include "{name}"\n' for name in names)
 
 
-def match_assembly(root, source, obj, opts):
+def match_assembly(root, source, obj, opts, skipped, *, project=False):
     result = subprocess.run(["as", "--64", "--fatal-warnings", "-I", "include", "-I", ".asmr/include",
-                             "-o", obj, source], cwd=root)
+                             "-o", obj, source], cwd=root,
+                            stderr=subprocess.PIPE if skipped is not None else None)
     if result.returncode:
+        if skipped is not None:
+            # The generated header unit is temporary. Report its project's path instead.
+            label = root if project else source
+            error = result.stderr[:4096].decode("utf-8", errors="replace")
+            if project:
+                error = error.replace(str(source), str(root / "include"))
+            skipped.append({"path": str(label), "error": error.strip() or "assembly failed"})
+            return None
         raise Error(f"{source}: assembly failed")
     return match_function_input(match_input(obj, CODE_OBJECT_LIMIT), opts)
 
 
-def match_header_project(path, opts):
+def match_header_project(path, opts, skipped):
     root = path.resolve()
     manifest = read_toml(root / "asmr.toml")
     include = root / "include"
@@ -1243,13 +1252,15 @@ def match_header_project(path, opts):
     with tempfile.TemporaryDirectory(prefix="asmr-match-headers-") as directory:
         source = Path(directory) / "headers.s"
         source.write_text(header_assembly(include, headers))
-        found = match_assembly(root, source, source.with_suffix(".o"), opts)
+        found = match_assembly(root, source, source.with_suffix(".o"), opts, skipped, project=True)
+    if found is None:
+        return None
     prefix = package_export_prefix(manifest)
     explicit = set(manifest.get("reuse", {}).get("exports", []))
     return {name: key for name, key in found.items() if name.startswith(prefix) or name in explicit}
 
 
-def match_source_projects(projects, opts):
+def match_source_projects(projects, opts, skipped):
     units = {}
     for path in projects:
         root = path.resolve()
@@ -1262,7 +1273,8 @@ def match_source_projects(projects, opts):
             raise Error("batch matching accepts up to 64 input files")
     with tempfile.TemporaryDirectory(prefix="asmr-match-sources-") as directory:
         obj = Path(directory) / "unit.o"
-        return [(source, match_assembly(root, source, obj, opts)) for source, root in units.items()]
+        return [(source, found) for source, root in units.items()
+                if (found := match_assembly(root, source, obj, opts, skipped)) is not None]
 
 
 def match_function_input(data, opts):
@@ -2355,6 +2367,8 @@ def main(asmr_executable=None):
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--cross-project", action="store_true",
                        help="query only code fingerprints shared across source or header projects")
+    match.add_argument("--skip-unassemblable", action="store_true",
+                       help="report assembler errors and continue a source or header batch")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     match.add_argument("--rodata", action="store_true", help="include RIP-relative LEA references to local read-only data")
     match.add_argument("--symbol-ranges", action="store_true",
@@ -2462,6 +2476,8 @@ def main(asmr_executable=None):
         function_input = any((opts.functions, opts.headers, opts.sources))
         if opts.cross_project and not (opts.sources or opts.headers):
             raise Error("--cross-project requires --sources or --headers")
+        if opts.skip_unassemblable and not (opts.sources or opts.headers):
+            raise Error("--skip-unassemblable requires --sources or --headers")
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
         if opts.macro_deps and opts.macros is None:
@@ -2479,6 +2495,7 @@ def main(asmr_executable=None):
         if len(opts.support) >= PRIVATE_OBJECT_COUNT:
             raise Error(f"private matching accepts up to {PRIVATE_OBJECT_COUNT - 1} support objects")
         if opts.macros or function_input:
+            skipped = [] if opts.skip_unassemblable else None
             paths = list(dict.fromkeys(opts.macros or opts.functions or opts.headers or opts.sources))
             if len(paths) > 64:
                 raise Error("batch matching accepts up to 64 input files")
@@ -2493,18 +2510,21 @@ def main(asmr_executable=None):
                           for path in paths]
             elif opts.headers:
                 index_name = "code"
-                inputs = [(path, match_header_project(path, opts)) for path in paths]
+                inputs = [(path, found) for path in paths
+                          if (found := match_header_project(path, opts, skipped)) is not None]
             elif opts.sources:
                 index_name = "code"
-                inputs = match_source_projects(paths, opts)
+                inputs = match_source_projects(paths, opts, skipped)
             else:
                 index_name = "code"
                 inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]
             projects = None
             if opts.cross_project:
                 projects = {str(path): path.parent.parent if opts.sources else path.resolve() for path, _ in inputs}
-            sys.stdout.buffer.write(encode(named_matches(inputs, opts.page, index_name,
-                                                          contracts=opts.contracts, projects=projects)))
+            matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts, projects=projects)
+            if skipped is not None:
+                matches["skipped"] = skipped
+            sys.stdout.buffer.write(encode(matches))
             return
         sha = opts.sha256
         if opts.file is not None:

@@ -555,6 +555,18 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert sorted(Handler.requests) == sorted(
                 f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, local_hash)
             ), Handler.requests
+            broken_source = source_projects[0] / "src/broken.s"
+            broken_source.write_text(".error \"test broken source\"\n")
+            partial_scan = match("--sources", source_projects[0], "--sources", source_projects[1],
+                                 "--cross-project", "--skip-unassemblable")
+            skipped = partial_scan.pop("skipped")
+            assert len(skipped) == 1 and skipped[0]["path"] == str(broken_source), skipped
+            assert "test broken source" in skipped[0]["error"], skipped
+            assert partial_scan == shared, partial_scan
+            assert sorted(Handler.requests) == sorted(
+                f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, local_hash)
+            ), Handler.requests
+            broken_source.unlink()
             assert match("--functions", renamed, "--functions", full_module) == {
                 "checked": 2,
                 "matches": [{
@@ -662,6 +674,14 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 }],
             }
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            broken_header = header_project / "include/broken.inc"
+            broken_header.write_text(".error \"test broken header\"\n")
+            partial_headers = match("--headers", header_project, "--skip-unassemblable")
+            skipped = partial_headers.pop("skipped")
+            assert len(skipped) == 1 and skipped[0]["path"] == str(header_project), skipped
+            assert "test broken header" in skipped[0]["error"], skipped
+            assert partial_headers == {"checked": 0, "matches": []} and not Handler.requests
+            broken_header.unlink()
             assert match("--functions", combined) == {
                 "checked": 3,
                 "matches": [{
