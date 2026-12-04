@@ -83,3 +83,25 @@ with tempfile.TemporaryDirectory() as directory:
            static, (21, 22))
 
 print("Header-only and archive-only upgrades rebuilt and linked the new dependency. No-op sync reused the build.")
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    for kind, order in (("bin", ("z", "m", "a")), ("lib", ("m", "z", "a"))):
+        project = root / kind
+        source = project / "src"
+        source.mkdir(parents=True)
+        (project / "asmr.toml").write_text(f'[package]\nname="ordered"\nversion="1.0.0"\nkind="{kind}"\n')
+        for name in order:
+            start = ".globl _start\n_start:\n" if name == "a" and kind == "bin" else ""
+            (source / f"{name}.s").write_text(f".text\n{start}.globl entry_{name}\nentry_{name}:\nret\n")
+        subprocess.run([asmr, "build", "--no-check"], cwd=project, check=True, capture_output=True)
+        if kind == "bin":
+            symbols = subprocess.check_output(["nm", "-n", project / "build/ordered"], text=True)
+            assert [line.split()[-1] for line in symbols.splitlines() if " entry_" in line] == [
+                "entry_a", "entry_m", "entry_z",
+            ], symbols
+        else:
+            members = subprocess.check_output(["ar", "t", project / "build/libordered.a"], text=True)
+            assert members.splitlines() == ["a.s.o", "m.s.o", "z.s.o"], members
+
+print("Native executables and static archives consume local objects in filename order.")

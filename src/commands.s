@@ -788,6 +788,42 @@ cmd_run_prebuild_asff:
     addq  $40, %rsp
     ret
 
+# Append local objects in bytewise path order, independent of readdir.
+# r14 = argv, rcx = first slot, r13 = count. Returns next slot in rcx.
+cmd_append_objects:
+    leaq  cmd_obj_paths(%rip), %r9
+    movq  %rcx, %r10
+    movq  %r13, %rax
+.Lobjects_next:
+    movq  %rcx, %r11
+.Lobjects_previous:
+    cmpq  %r10, %r11
+    je    .Lobjects_insert
+    movq  -8(%r14,%r11,8), %rdx
+    movq  %rdx, %rsi
+    movq  %r9, %rdi
+.Lobjects_compare:
+    movb  (%rsi), %r8b
+    cmpb  (%rdi), %r8b
+    jb    .Lobjects_insert
+    ja    .Lobjects_shift
+    testb %r8b, %r8b
+    jz    .Lobjects_insert
+    incq  %rsi
+    incq  %rdi
+    jmp   .Lobjects_compare
+.Lobjects_shift:
+    movq  %rdx, (%r14,%r11,8)
+    decq  %r11
+    jmp   .Lobjects_previous
+.Lobjects_insert:
+    movq  %r9, (%r14,%r11,8)
+    addq  $256, %r9
+    incq  %rcx
+    decq  %rax
+    jnz   .Lobjects_next
+    ret
+
 # asmr build [--release] [--no-check]
 # Zero-config incremental build:
 #   - Pre-build `asff check src` (unless --no-check)
@@ -1065,19 +1101,7 @@ asmr_cmd_build:
     argv_append %r14, %rcx, arg_win_entry, arg_win_subsys, cmd_path_buf3
 
 .Lbld_link_objs:
-    xorq  %rbx, %rbx
-1:
-    cmpq  %r13, %rbx
-    jge   2f
-    movq  %rbx, %rax
-    shlq  $8, %rax
-    leaq  cmd_obj_paths(%rip), %rdx
-    addq  %rax, %rdx
-    movq  %rdx, (%r14,%rcx,8)
-    incq  %rcx
-    incq  %rbx
-    jmp   1b
-2:
+    call  cmd_append_objects
     # Append any .a / .o files from .asmr/lib/ (native Linux only)
     cmpq  $0, asmr_target_is_cross(%rip)
     jne   .Lbld_ld_go
@@ -1172,19 +1196,7 @@ asmr_cmd_build:
     leaq  cmd_path_buf2(%rip), %rax
     movq  %rax, 16(%r14)
     movq  $3, %rcx
-    xorq  %rbx, %rbx
-3:
-    cmpq  %r13, %rbx
-    jge   4f
-    movq  %rbx, %rax
-    shlq  $8, %rax
-    leaq  cmd_obj_paths(%rip), %rdx
-    addq  %rax, %rdx
-    movq  %rdx, (%r14,%rcx,8)
-    incq  %rcx
-    incq  %rbx
-    jmp   3b
-4:
+    call  cmd_append_objects
     movq  $0, (%r14,%rcx,8)
 
     leaq  asmr_target_ar_bin(%rip), %rdi
