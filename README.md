@@ -145,10 +145,11 @@ function's calling contract before reusing it.
 
 Use `asmr reuse match --functions module.o` to check several independent
 function sections from one object. This accepts objects assembled with
-COMDAT function sections or compiled with `-ffunction-sections`. ASMR skips
-sections with relocations or multiple exported symbols and queries each
-distinct eligible code hash once. Results list the local symbols for each
-match.
+COMDAT function sections or compiled with `-ffunction-sections`. It also
+accepts a sized local function that covers its section, or multiple strong
+exports that name the same section entry. ASMR skips sections with
+relocations by default and queries each distinct eligible code hash once.
+Results list the symbols for each match and omit ambiguous names.
 Add `--extern-relocs` to include functions with PC32 or PLT32 relocations
 to named external symbols. The fingerprint includes the code bytes and the
 offset, relocation type, addend and symbol of every reference. Review the

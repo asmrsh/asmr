@@ -293,6 +293,22 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         for name, text in (("alpha", body), ("beta", body), ("gamma", body.replace("$7", "$8")),
                            ("uses_data", "    movl constant(%rip), %eax\n    ret\n"))
     ) + ".data\nconstant:\n    .long 123\n")
+    aliases = assemble_fixture("aliases",
+        '.section .text.shared,"ax",@progbits\n.globl alias_one, alias_two\n'
+        ".type alias_one,@function\nalias_one:\nalias_two:\n" + body
+        + ".size alias_one,.-alias_one\n")
+    local = assemble_fixture("local",
+        '.section .text.helper,"ax",@progbits\n.type helper,@function\nhelper:\n'
+        + body + ".size helper,.-helper\n")
+    combined = root / "aliases-local.o"
+    subprocess.run(["ld", "-r", "-o", combined, aliases, local], check=True)
+    duplicate = root / "duplicate-locals.o"
+    subprocess.run(["ld", "-r", "--unique=.text.helper", "-o", duplicate, local, local], check=True)
+    local_wrapper = assemble_fixture("local-wrapper",
+        '.section .text.other,"ax",@progbits\n.type helper,@function\n.type code_original,@function\n'
+        "helper:\n    call code_original\n    ret\n.size helper,.-helper\n")
+    mixed = root / "mixed-locals.o"
+    subprocess.run(["ld", "-r", "-o", mixed, local, local_wrapper], check=True)
     wrappers = assemble_fixture("wrappers", ".type code_original,@function\n.type other_target,@function\n" + "".join(
         f'.section .text.{name},"ax",@progbits\n.globl {name}\n{name}:\n'
         f'    call {target}\n    ret\n'
@@ -372,6 +388,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             ]), Handler.requests
             assert match("--functions", multiple) == {"checked": 0, "matches": []}
             assert not Handler.requests
+            assert match("--functions", combined) == {
+                "checked": 3,
+                "matches": [{
+                    "symbols": ["alias_one", "alias_two", "helper"],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
+            assert match("--functions", duplicate) == {"checked": 0, "matches": []}
+            assert not Handler.requests
+            assert match("--functions", mixed, "--extern-relocs") == {"checked": 0, "matches": []}
+            assert not Handler.requests
             wrapped = match("--functions", wrappers, "--extern-relocs")
             assert wrapped == {
                 "checked": 4,
@@ -390,9 +419,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert sorted(Handler.requests) == sorted(
                 f"/reuse/v1/code/{key[:2]}/{key}/1.json" for key in (code_hash, wrapper_hash, lookup_hash))
-            for unsupported in (hidden_callee, shared_callee):
-                assert match("--functions", unsupported, "--extern-relocs") == {"checked": 0, "matches": []}
-                assert not Handler.requests
+            assert match("--functions", hidden_callee, "--extern-relocs") == {"checked": 0, "matches": []}
+            assert not Handler.requests
+            assert match("--functions", shared_callee, "--extern-relocs") == {
+                "checked": 2,
+                "matches": [{
+                    "symbols": ["code_original", "second_entry"],
+                    "results": [{"export": "code::code_original", "version": "1.0.0", "kind": "function"}],
+                    "next_page": None,
+                }],
+            }
+            # The aliases match their own code, but do not qualify as an
+            # unambiguous relocation target for the wrapper.
+            assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert match("--functions", wrappers) == {"checked": 0, "matches": []}
             assert not Handler.requests
             assert match("--functions", sections, "--extern-relocs")["checked"] == 3
@@ -437,7 +476,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert len(Handler.requests) == 2
             assert f"/reuse/v1/macros/{literal_hash[:2]}/{literal_hash}/1.json" in Handler.requests
-            for path in (relocated, multiple, sections, artifact):
+            for path in (relocated, multiple, aliases, local, sections, artifact):
                 Handler.requests.clear()
                 proc = subprocess.run([asmr, "reuse", "match", "--code", path],
                                       cwd=root, env=env, capture_output=True)

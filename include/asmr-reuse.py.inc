@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resolve, lock and fetch individual ASMR exports."""
 import argparse
+from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 import contextlib
@@ -204,7 +205,7 @@ def code_relocations(data, sections, relocations, symtab, symbols, strings, code
 
 
 def code_fingerprints(data, standalone=False, external=False, read_only=False):
-    """Hash independent exported code sections of a relocatable x86-64 object."""
+    """Hash independent function sections of a relocatable x86-64 object."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
     header = ELF_HEADER.unpack_from(data)
@@ -263,10 +264,16 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
         return None
     strings = data[offset:offset + size]
     exports = {}
+    local_functions = {}
     symbols = list(ELF_SYMBOL.iter_unpack(memoryview(data)[sym_offset:sym_offset + sym_size]))
     for name, info, visibility, section_id, value, extent in symbols:
-        if section_id in candidates and info >> 4:
-            exports.setdefault(section_id, []).append((name, info, visibility, value, extent))
+        if section_id not in candidates:
+            continue
+        entry = (name, info, visibility, value, extent)
+        if info >> 4:
+            exports.setdefault(section_id, []).append(entry)
+        elif not standalone and info == 2:
+            local_functions.setdefault(section_id, []).append(entry)
     entry_points = {}
     for index, public in exports.items():
         if len(public) != 1:
@@ -274,15 +281,34 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
         name, info, visibility, value, extent = public[0]
         if info in (0x10, 0x12) and visibility == 0 and value == 0 and extent in (0, candidates[index][1]):
             entry_points[index] = public[0]
+    matches = {index: [entry[0]] for index, entry in entry_points.items()}
+    if not standalone:
+        for index, (_, size) in candidates.items():
+            if index in matches:
+                continue
+            public = exports.get(index, ())
+            if len(public) > 1 and all(info in (0x10, 0x12) and not visibility and value == 0
+                                       and extent in (0, size) for _, info, visibility, value, extent in public):
+                matches[index] = [entry[0] for entry in public]
+            elif not public and (local := local_functions.get(index)):
+                if all(not visibility and value == 0 and extent == size
+                       for _, _, visibility, value, extent in local):
+                    matches[index] = [entry[0] for entry in local]
+    symbol_names = {}
+    occurrences = Counter()
+    for names_in_section in matches.values():
+        for name in names_in_section:
+            end = strings.find(b"\0", name)
+            if end <= name:
+                return None
+            symbol = strings[name:end].decode("utf-8", errors="replace")
+            symbol_names[name] = symbol
+            occurrences[symbol] += 1
     result = {}
-    for index, (name, _, _, _, _) in entry_points.items():
+    for index, symbol_offsets in matches.items():
         if (index in relocated) != (external or read_only):
             continue
         offset, size = candidates[index]
-        end = strings.find(b"\0", name)
-        if end <= name:
-            return None
-        symbol = strings[name:end].decode("utf-8", errors="replace")
         payload = data[offset:offset + size]
         if external or read_only:
             relocation_data = code_relocations(data, sections, relocated[index], symtab_index,
@@ -294,9 +320,13 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
             if read_only != uses_constants:
                 continue
             domain = b"asmr/x86_64/code-rodata/v1\0" if uses_constants else b"asmr/x86_64/code-external/v1\0"
-            result[symbol] = digest(domain + encode([digest(payload), relocs]))
+            fingerprint = digest(domain + encode([digest(payload), relocs]))
         else:
-            result[symbol] = digest(b"asmr/x86_64/code/v1\0" + payload)
+            fingerprint = digest(b"asmr/x86_64/code/v1\0" + payload)
+        for name in symbol_offsets:
+            symbol = symbol_names[name]
+            if occurrences[symbol] == 1:
+                result[symbol] = fingerprint
     return result
 
 
