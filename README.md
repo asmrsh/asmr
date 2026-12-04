@@ -591,6 +591,11 @@ give the publisher boundaries to split.
 Set `split_unwind_frames = true` to split supported GNU x86-64 `.eh_frame`
 records by their referenced text section. The import retains the relevant
 unwind information. Layouts the publisher cannot split stay together.
+With `split_local_sections`, opt in to `split_merge_constants = true` to
+share fixed-size mergeable read-only constants across sparse objects.
+The publisher preserves the section's merge flags. It splits references only
+when a symbol names an entry boundary and all supported addends stay within
+that entry.
 
 With `code_fingerprints = true`, the publisher also fingerprints supported
 functions with reachable private sections, including multi-object exports.

@@ -116,6 +116,7 @@ class Object:
             if section[1] == 9 and section[7] in self.alloc:
                 raise ValueError("unsupported ELF REL relocation")
         self.group_signatures = {self.sections[group][7] for group in self.groups}
+        self.merge_anchors = set()
         self.section_symbols = collections.defaultdict(list)
         for i, symbol in enumerate(self.symbols):
             if symbol[3] in self.alloc:
@@ -205,14 +206,42 @@ class Object:
                     todo.extend(links[i])
             yield component
 
+    def split_merge_constants(self):
+        # A hidden alias keeps the entry's address. Addends must stay inside
+        # that entry, since the linker can move its neighbors when merging.
+        sections = {i: section[9] for i in self.alloc
+                    if (section := self.sections[i])[1] == 1 and section[2] == (2 | SHF_MERGE)
+                    and section[9] and section[5] % section[9] == 0 and not self.relocations[i]}
+        accepted, rejected = set(), set()
+        for entries in self.relocations.values():
+            for rel in entries:
+                for _, info, addend in records(RELA, self.data[rel]):
+                    index = info >> 32
+                    _, kind, _, section, offset, size = self.symbols[index]
+                    stride = sections.get(section)
+                    if stride is None:
+                        continue
+                    # x86-64 PC32 RIP-relative references subtract four bytes.
+                    adjust = {1: 0, 2: 4}.get(info & 0xffffffff)
+                    if (kind in (0, 1) and self.symbol_names[index] and offset % stride == 0
+                            and offset < self.sections[section][5] and size <= stride
+                            and adjust is not None and 0 <= addend + adjust < stride):
+                        accepted.add(index)
+                    else:
+                        rejected.add(index)
+        self.merge_anchors = accepted - rejected
+
     def can_split_local(self, source, symbol):
         target = self.symbols[symbol][3]
         if target not in self.alloc or symbol in self.group_signatures:
             return False
-        return all(not (self.sections[i][2] & (SHF_MERGE | SHF_STRINGS | SHF_TLS)) and
-                   any(self.names[i] == prefix or self.names[i].startswith(prefix + b".")
-                       for prefix in ORDINARY_SECTIONS)
-                   for i in (source, target))
+
+        def ordinary(i):
+            return (not (self.sections[i][2] & (SHF_MERGE | SHF_STRINGS | SHF_TLS)) and
+                    any(self.names[i] == prefix or self.names[i].startswith(prefix + b".")
+                        for prefix in ORDINARY_SECTIONS))
+
+        return ordinary(source) and (ordinary(target) or symbol in self.merge_anchors)
 
     def local_references(self, alloc):
         for section in sorted(alloc):
