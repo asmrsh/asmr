@@ -779,7 +779,9 @@ class Index:
                 schema = json.loads(self.fetch(f"{directory}/index.json", 256))
             except Missing as error:
                 feature = {"code": "machine-code", "macros": "macro-template",
-                           "macro-params": "positional macro-template"}.get(index_name, "artifact")
+                           "macro-params": "positional macro-template",
+                           "macro-deps": "dependent macro-template",
+                           "macro-deps-params": "positional dependent macro-template"}.get(index_name, "artifact")
                 raise Error(f"this registry does not provide {feature} matching") from error
             if schema != {"schema": 1}:
                 raise Error("unsupported artifact match index schema")
@@ -1796,6 +1798,7 @@ def main():
     source.add_argument("--functions", type=Path, help="match independent function sections in one object")
     source.add_argument("--macros", type=Path, help="match GAS macro definitions by parameters and body")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
+    match.add_argument("--macro-deps", action="store_true", help="search macro templates with sparse dependencies")
     match.add_argument("--page", type=int, default=1)
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
@@ -1846,6 +1849,8 @@ def main():
     if opts.mode == "match":
         if opts.ignore_param_names and opts.macros is None:
             raise Error("--ignore-param-names requires --macros")
+        if opts.macro_deps and opts.macros is None:
+            raise Error("--macro-deps requires --macros")
         if opts.extern_relocs and opts.functions is None:
             raise Error("--extern-relocs requires --functions")
         if opts.rodata and opts.functions is None:
@@ -1864,7 +1869,10 @@ def main():
                     data = stream.read(CODE_OBJECT_LIMIT + 1)
             if opts.macros is not None:
                 fingerprints = macro_fingerprints(data, opts.ignore_param_names)
-                index_name = "macro-params" if opts.ignore_param_names else "macros"
+                if opts.macro_deps:
+                    index_name = "macro-deps-params" if opts.ignore_param_names else "macro-deps"
+                else:
+                    index_name = "macro-params" if opts.ignore_param_names else "macros"
                 sys.stdout.buffer.write(encode(named_matches(fingerprints, opts.page, index_name,
                                                            contracts=opts.contracts)))
                 return

@@ -180,7 +180,11 @@ release to index supported macros whose injected constants appear only as
 immediate operands. For example, a macro using `$LINUX_WRITE` can then match
 an otherwise identical local macro using `$1`. This uses the exported default
 value. Verify the expansion in the consumer if it overrides that value.
-Macros with sparse dependencies are excluded from this match index.
+Use `asmr reuse match --macros local.inc --macro-deps` to search the
+separate index for macros with sparse dependencies. Each match includes
+`requires` with its direct exports and version constraints. This compares
+the outer macro template. Verify the expansion against the dependencies
+selected by `asmr reuse plan` before replacing local code.
 Registry maintainers can use `scripts/backfill-reuse-code.py --macros` with
 exact release pins to add standalone macros to the search index from verified
 published headers. This keeps the release metadata and its hash intact.

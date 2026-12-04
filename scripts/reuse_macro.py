@@ -14,7 +14,11 @@ CONSTANT_IMMEDIATE = re.compile(r"(?<=[ \t,])\$([A-Za-z_][A-Za-z0-9_]*)(?=[ \t]*
 GUARDED_EQUATE = re.compile(r"\.ifndef ([A-Za-z_][A-Za-z0-9_]*)\n\.equ \1, (-?[0-9]+)\n\.endif\n")
 
 
-def literal_macro(macro, equates):
+SPARSE_INCLUDE = re.compile(r'\.include "asmr-reuse/([^/"\n]+)/([^/"\n]+)\.inc"\n')
+DIRECT_CALL = re.compile(r"[ \t]*callq?[ \t]+([.A-Za-z_][.A-Za-z_0-9]*)[ \t]*")
+
+
+def literal_macro(macro, equates, calls=()):
     lines = macro.splitlines()
     if equates.keys() & set(TOKEN.findall(lines[0].partition("#")[0])):
         return None
@@ -31,7 +35,8 @@ def literal_macro(macro, equates):
         code, marker, comment = lines[i].partition("#")
         if not code.strip():
             continue
-        if not LITERAL_INSTRUCTION.fullmatch(code):
+        call = DIRECT_CALL.fullmatch(code)
+        if not LITERAL_INSTRUCTION.fullmatch(code) and not (call and call[1] in calls):
             return None
         code = CONSTANT_IMMEDIATE.sub(immediate, code)
         if equates.keys() & set(TOKEN.findall(code)):
@@ -40,7 +45,7 @@ def literal_macro(macro, equates):
     return "\n".join(lines).encode() if used == equates.keys() else None
 
 
-def exported_macro_source(data, symbol, guard, macro_event):
+def exported_macro_source(data, symbol, guard, macro_event, requires=()):
     source = data.decode()
     prefix = f".ifndef {guard}\n.equ {guard}, 1\n"
     suffix = "\n.endif\n"
@@ -54,9 +59,14 @@ def exported_macro_source(data, symbol, guard, macro_event):
             return None
         equates[name] = value
         end = match.end()
+    dependencies = {entry for entry, _ in requires}
+    while include := SPARSE_INCLUDE.match(source, end):
+        if "::".join(include.groups()) not in dependencies:
+            return None
+        end = include.end()
     body = source[end:-len(suffix)]
     match = macro_event.fullmatch(body)
     if (not match or match[1] != symbol
             or re.search(r"(?:^|;|:)[ \t]*\.(?:include|incbin)\b", body, re.M)):
         return None
-    return literal_macro(body, equates) if equates else body.encode()
+    return literal_macro(body, equates, {entry.split("::")[1] for entry in dependencies}) if equates else body.encode()

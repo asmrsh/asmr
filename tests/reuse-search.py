@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     (code_package / "include/macros.inc").write_text(
         "# asmr-api: in: source operand | clobber: rax | ret: rax\n"
         ".macro code_add source\n" + macro_body + ".endm\n"
-        ".macro code_call\n    call code_original\n.endm\n"
+        ".macro code_call value\n    movq \\value, %rdi\n    addq $CODE_STEP, %rdi\n    call code_original\n.endm\n"
         ".macro code_step\n" + constant_body + ".endm\n"
         ".macro code_address\n    movq CODE_STEP(%rip), %rax\n.endm\n"
         ".macro code_default value=CODE_STEP\n    movq \\value, %rax\n.endm\n"
@@ -247,18 +247,25 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     literal_hash = macros_by_name["code/code_step"]["macro_sha256"]
     legacy_index = legacy_published / "index"
     legacy_env = dict(os.environ, ASMR_INDEX=legacy_index.as_uri(), XDG_CACHE_HOME=str(root / "legacy-cache"))
-    backfill = [sys.executable, publisher.with_name("backfill-reuse-code.py"), "--macros",
-                "--out", legacy_index / "reuse/v1"]
-    legacy_path = Path(subprocess.check_output(backfill + ["code::code_step@=1.0.0"],
+    backfill = [sys.executable, publisher.with_name("backfill-reuse-code.py"), "--macros"]
+    legacy_backfill = backfill + ["--out", legacy_index / "reuse/v1"]
+    legacy_path = Path(subprocess.check_output(legacy_backfill + ["code::code_step@=1.0.0"],
                                                env=legacy_env, text=True).strip())
     legacy_metadata = legacy_index / "reuse/v1/packages/code/1.0.0" / legacy_path.name
     assert hashlib.sha256(legacy_metadata.read_bytes()).hexdigest() == legacy_path.stem
     assert "macro_sha256" not in json.loads(legacy_metadata.read_bytes())
     assert json.loads(legacy_path.read_bytes())["macro_sha256"] == literal_hash
-    failure = subprocess.run(backfill + ["code::code_call@=1.0.0"], env=legacy_env,
+    failure = subprocess.run(legacy_backfill + ["code::code_call@=1.0.0"], env=legacy_env,
                              capture_output=True, text=True)
     assert failure.returncode and "macro has sparse dependencies" in failure.stderr, failure
     assert len(list(legacy_path.parent.glob("*.json"))) == 1
+    dependent_path = Path(subprocess.check_output(
+        backfill + ["--out", schema, "--macro-deps", "code::code_call@=1.0.0"],
+        env=dict(legacy_env, ASMR_INDEX=(published / "index").as_uri()), text=True).strip())
+    dependent = json.loads(dependent_path.read_bytes())
+    dependent_macros = root / "dependent-macros.inc"
+    dependent_macros.write_text(".macro wrapper value\n    movq \\value, %rdi\n    addq $7, %rdi\n"
+                                "    call code_original\n.endm\n")
     literal_macros = root / "literal-macros.inc"
     literal_macros.write_text(".macro step\n" + constant_body.replace("CODE_STEP", "7") + ".endm\n"
                               ".macro different_step\n" + constant_body.replace("CODE_STEP", "8") + ".endm\n")
@@ -460,6 +467,25 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert len(Handler.requests) == 2 and all("/reuse/v1/macros/" in path for path in Handler.requests)
             assert f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json" in Handler.requests
+            assert match("--macros", dependent_macros) == {"checked": 1, "matches": []}
+            for flags, field, index_name in (
+                ([], "macro_deps_sha256", "macro-deps"),
+                (["--ignore-param-names"], "macro_deps_params_sha256", "macro-deps-params"),
+            ):
+                if flags:
+                    dependent_macros.write_text(dependent_macros.read_text().replace("value", "operand"))
+                result = match("--macros", dependent_macros, "--macro-deps", *flags)
+                assert result == {
+                    "checked": 1,
+                    "matches": [{
+                        "symbols": ["wrapper"],
+                        "results": [{"export": "code::code_call", "version": "1.0.0", "kind": "macro",
+                                     "requires": [["code::code_original", ""]]}],
+                        "next_page": None,
+                    }],
+                }, result
+                key = dependent[field]
+                assert Handler.requests == [f"/reuse/v1/{index_name}/{key[:2]}/{key}/1.json"]
             annotated = match("--macros", macros, "--contracts")
             assert annotated["matches"][0]["results"] == [{
                 "export": "code::code_add", "version": "1.0.0", "kind": "macro",
