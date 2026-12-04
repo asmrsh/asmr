@@ -2475,6 +2475,8 @@ def main(asmr_executable=None):
                       help="pack consecutive integer data directives of the same width")
     scan.add_argument("--cfi-runs", action="store_true",
                       help="group repeated stack unwind directives into local GAS macros")
+    scan.add_argument("--repeat-data", action="store_true",
+                      help="reuse exact repeated read-only integer tables through local GAS macros")
     scan.add_argument("--globals", action="store_true", help="group ELF function exports into GAS .globl lists")
     scan.add_argument("--rust-call-aliases", action="store_true",
                       help="shorten repeated calls to local Rust symbols in generated GAS")
@@ -2632,7 +2634,8 @@ def main(asmr_executable=None):
             switches = ("workspace", "source_only", "json", "diff", "net_positive", "locked", "installed_only",
                         "local", "comments", "api_check", "asff_check", "compact_includes",
                         "skip_failed", "suggest_imports",
-                        "stack", "args", "clear", "strings", "tables", "data_runs", "cfi_runs", "globals",
+                        "stack", "args", "clear", "strings", "tables", "data_runs", "cfi_runs",
+                        "repeat_data", "globals",
                         "rust_call_aliases", "rust_declarations",
                         "cases", "callers", "vary_registers", "vary_targets", "vary_immediates",
                         "unmatched", "cross_project")

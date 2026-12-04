@@ -424,7 +424,8 @@ in generated assembly.
 Add `--rust-declarations` to group repeated Rust function declarations into
 verified local GAS macros.
 Add `--data-runs` to pack consecutive integer data directives while keeping
-their labels and alignment.
+their labels and alignment. Add `--repeat-data` to factor identical read-only
+tables into local GAS macros while keeping each table at its original address.
 Add `--cfi-runs` to group repeated stack unwind directives without moving them
 across machine instructions.
 Add `--asff-check` to run the project’s ASFF checker on the proposed units

@@ -253,11 +253,11 @@ sample_close_macro:
     output = subprocess.check_output(
         [asmr, "reuse", "scan", "--workspace", "first", "--workspace", "second", "--apply", "--api-check",
          "--asff-check", "--compact-includes", "--rust-call-aliases", "--rust-declarations", "--skip-failed",
-         "--data-runs", "--cfi-runs", "--only-rule", "gas_nop5", "--only-rule", "gas_nop8"],
+         "--data-runs", "--cfi-runs", "--repeat-data", "--only-rule", "gas_nop5", "--only-rule", "gas_nop8"],
         cwd=project, env=env, text=True,
     )
     assert output.splitlines() == ["apply", "--verify", "--workspace", "--api-check", "--asff-check",
-                                   "--compact-includes", "--skip-failed", "--data-runs", "--cfi-runs",
+                                   "--compact-includes", "--skip-failed", "--data-runs", "--cfi-runs", "--repeat-data",
                                    "--rust-call-aliases", "--rust-declarations",
                                    "--only-rule", "gas_nop5", "--only-rule", "gas_nop8",
                                    "--", "first", "second"], output
