@@ -386,6 +386,9 @@ Add `--check-registry` to check all suggested exports in the same command.
 The JSON report adds `registry_imports` with availability at each project's
 pinned version and each macro's own transfer size. This reads export
 metadata. Use `reuse plan --brief` for the full transitive download cost.
+After a verified scan or apply, `used_sparse_exports` lists the direct sparse
+macros selected by the replacements. Use it to narrow a trial import set and
+run verification again with that set.
 Use `--net-positive --encoding o200k_base` to keep only groups
 that save tokens after accounting for the macro definitions shared across
 the staged files. This option requires a compatible `gas-macro` build.

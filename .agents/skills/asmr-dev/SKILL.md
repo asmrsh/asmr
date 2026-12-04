@@ -116,6 +116,7 @@ and SHA-256 hashes to `asmr.reuse.trust.toml`.
 - Add `--asff-check` to check proposed units with the project's ASFF before any source writes.
 - Add `--skip-failed` with `--apply` to keep independently verified rewrites when a candidate is rejected. Check the reported rejections.
 - Use `--suggest-imports --check-registry` to find missing sparse macro exports and check availability against project pins. Use `asmr reuse plan --brief` for transitive download cost, then verify against installed headers before applying.
+- Use `used_sparse_exports` in the verified JSON report to narrow a trial import set, then verify replacements with that set.
 
 ## Non-Negotiable Safety Rules (Verified by `asff`)
 
