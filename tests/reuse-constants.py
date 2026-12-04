@@ -55,6 +55,9 @@ demo_func: # asmr-api: in: rdi | clobber: rax | ret: rax
 """)
     subprocess.run([sys.executable, "-B", publisher, "--out", root, package], check=True)
     index = root / "index"
+    verifier = Path(__file__).with_name("reuse-registry.py")
+    checked = subprocess.check_output([sys.executable, "-B", verifier, index], text=True)
+    assert checked == "verified 7 published export/version pairs\n", checked
     names = {shard.stem for shard in (index / "reuse/v1/symbols").glob("*/*.json")}
     assert names == {"DEMO_FD", "DEMO_ZERO", "DEMO_HIGH_BIT", "demo_load_fd", "demo_read_constant", "demo_func", "demo_alias"}, names
     project = root / "consumer"

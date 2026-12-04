@@ -361,6 +361,9 @@ Registry maintainers can run `python3 scripts/stage-reuse-registry.py WORKSPACE 
 to stage artifacts from the published tags. Upload the generated objects to their
 versioned release URLs, verify their SHA-256, and then publish the text records
 under `reuse/v1`. Use `--local` to validate without a remote registry.
+Run `python3 tests/reuse-registry.py OUT/index` against that local index to
+resolve and install each export version, assemble its headers, or link its
+external symbols. Alias exports are checked through their targets.
 
 ## Documentation
 
