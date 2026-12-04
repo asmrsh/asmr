@@ -1344,12 +1344,10 @@ def match_source_units(units, opts, skipped):
                 if (found := match_assembly(root, source, obj, opts, skipped)) is not None]
 
 
-def match_workspace(path, opts, skipped):
+def workspace_projects(path):
     root = path.resolve()
     if not root.is_dir():
         raise Error(f"{path}: expected a workspace directory")
-    source_projects = []
-    header_projects = []
     ignored = {"build", "dist", "node_modules", "target", "vendor", "__pycache__"}
     for directory, dirs, files in os.walk(root):
         if "asmr.toml" not in files:
@@ -1357,7 +1355,13 @@ def match_workspace(path, opts, skipped):
             continue
         dirs.clear()
         project = Path(directory)
-        package = read_toml(project / "asmr.toml").get("package", {})
+        yield project, read_toml(project / "asmr.toml").get("package", {})
+
+
+def match_workspace(path, opts, skipped):
+    source_projects = []
+    header_projects = []
+    for project, package in workspace_projects(path):
         if any(source.is_file() for source in (project / "src").glob("*.s")):
             source_projects.append(project)
         if package.get("kind") != "bin" and any(
@@ -1370,6 +1374,24 @@ def match_workspace(path, opts, skipped):
     inputs.extend((project, found) for project in header_projects
                   if (found := match_header_project(project, opts, skipped)) is not None)
     return inputs
+
+
+def match_workspace_macros(path, ignore_param_names):
+    inputs = []
+    projects = {}
+    for project, package in workspace_projects(path):
+        if not package.get("name"):
+            continue
+        for directory in (project / "src", project / "include"):
+            for source in sorted(directory.rglob("*")):
+                if source.suffix not in (".s", ".inc") or source.is_symlink() or not source.is_file():
+                    continue
+                fingerprints = macro_fingerprints(match_input(source, METADATA_LIMIT), ignore_param_names)
+                inputs.append((source, fingerprints))
+                projects[str(source)] = project
+    if not inputs:
+        raise Error(f"{path}: no ASMR sources or headers found")
+    return inputs, projects
 
 
 def match_function_input(data, opts):
@@ -2560,12 +2582,13 @@ def main(asmr_executable=None):
                         help="match source units and headers together in an ASMR workspace")
     source.add_argument("--macros", type=Path, action="append",
                         help="match GAS macro definitions in a source file (repeatable)")
+    match.add_argument("--macro-templates", action="store_true", help="match GAS macros under workspace src/ and include/")
     match.add_argument("--ignore-param-names", action="store_true", help="compare supported macro parameters by position")
     match.add_argument("--macro-deps", action="store_true", help="search macro templates with sparse dependencies")
     match.add_argument("--page", type=int, default=1)
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--cross-project", action="store_true",
-                       help="query only code fingerprints shared across source or header projects")
+                       help="query only fingerprints shared across projects")
     match.add_argument("--skip-unassemblable", action="store_true",
                        help="report assembler errors and continue a source or header batch")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
@@ -2685,15 +2708,18 @@ def main(asmr_executable=None):
         parser.error(f"upgrade {'--brief' if opts.brief else '--json'} requires --dry-run")
     if opts.mode == "match":
         project_input = any((opts.headers, opts.sources, opts.workspace))
-        function_input = bool(opts.functions) or project_input
+        macro_input = bool(opts.macros) or opts.macro_templates
+        function_input = bool(opts.functions) or (project_input and not opts.macro_templates)
+        if opts.macro_templates and opts.workspace is None:
+            raise Error("--macro-templates requires --workspace")
         if opts.cross_project and not project_input:
             raise Error("--cross-project requires --sources, --headers or --workspace")
-        if opts.skip_unassemblable and not project_input:
-            raise Error("--skip-unassemblable requires --sources, --headers or --workspace")
-        if opts.ignore_param_names and opts.macros is None:
-            raise Error("--ignore-param-names requires --macros")
-        if opts.macro_deps and opts.macros is None:
-            raise Error("--macro-deps requires --macros")
+        if opts.skip_unassemblable and (not project_input or not function_input):
+            raise Error("--skip-unassemblable requires workspace, source or header function matching")
+        if opts.ignore_param_names and not macro_input:
+            raise Error("--ignore-param-names requires --macros or --workspace --macro-templates")
+        if opts.macro_deps and not macro_input:
+            raise Error("--macro-deps requires --macros or --workspace --macro-templates")
         if opts.extern_relocs and not function_input:
             raise Error("--extern-relocs requires function inputs")
         if opts.rodata and not function_input:
@@ -2706,20 +2732,24 @@ def main(asmr_executable=None):
             raise Error("--support requires --functions --private-relocs")
         if len(opts.support) >= PRIVATE_OBJECT_COUNT:
             raise Error(f"private matching accepts up to {PRIVATE_OBJECT_COUNT - 1} support objects")
-        if opts.macros or function_input:
+        if macro_input or function_input:
             skipped = [] if opts.skip_unassemblable else None
             paths = list(dict.fromkeys(opts.macros or opts.functions or opts.headers or opts.sources or ()))
             if len(paths) > 64:
                 raise Error("batch matching accepts up to 64 input files")
             if opts.support and len(paths) != 1:
                 raise Error("--support requires a single --functions input")
-            if opts.macros:
+            projects = None
+            if macro_input:
                 if opts.macro_deps:
                     index_name = "macro-deps-params" if opts.ignore_param_names else "macro-deps"
                 else:
                     index_name = "macro-params" if opts.ignore_param_names else "macros"
-                inputs = [(path, macro_fingerprints(match_input(path, METADATA_LIMIT), opts.ignore_param_names))
-                          for path in paths]
+                if opts.macro_templates:
+                    inputs, projects = match_workspace_macros(opts.workspace, opts.ignore_param_names)
+                else:
+                    inputs = [(path, macro_fingerprints(match_input(path, METADATA_LIMIT), opts.ignore_param_names))
+                              for path in paths]
             elif opts.headers:
                 index_name = "code"
                 inputs = [(path, found) for path in paths
@@ -2736,10 +2766,10 @@ def main(asmr_executable=None):
             else:
                 index_name = "code"
                 inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]
-            projects = None
-            if opts.cross_project:
+            if opts.cross_project and projects is None:
                 projects = {str(path): path.resolve() if path.is_dir() else path.parent.parent for path, _ in inputs}
-            matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts, projects=projects,
+            matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts,
+                                    projects=projects if opts.cross_project else None,
                                     workspace=opts.workspace is not None)
             if skipped is not None:
                 matches["skipped"] = skipped

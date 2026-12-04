@@ -916,6 +916,38 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             }
             assert len(Handler.requests) == 2
             assert Handler.requests.count(f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json") == 1
+            macro_workspace = root / "macro-workspace"
+            left, right = (macro_workspace / name for name in ("left", "right"))
+            left_header = left / "include/local/shared.inc"
+            left_copy = left / "include/other/copy.inc"
+            right_source = right / "src/shared.s"
+            for project, files in ((left, [left_header, left_copy]), (right, [right_source])):
+                for path in files:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                (project / "asmr.toml").write_text(f'[package]\nname="{project.name}"\n')
+            left_header.write_bytes(macros.read_bytes())
+            left_copy.write_text(".macro local_only\n    ud2\n.endm\n")
+            right_source.write_bytes(second_macro_file.read_bytes())
+            common = ("--workspace", macro_workspace, "--macro-templates", "--cross-project")
+            first = match(*common)
+            assert first == {"checked": 5, "matches": [{
+                "files": [{"path": str(left_header), "symbols": ["alpha", "beta"]},
+                          {"path": str(right_source), "symbols": ["alpha"]}],
+                "results": [{"export": "code::code_add", "version": "1.0.0", "kind": "macro"}],
+                "next_page": None,
+            }]}
+            assert Handler.requests == [f"/reuse/v1/macros/{macro_hash[:2]}/{macro_hash}/1.json"]
+            assert match("--workspace", left, "--macro-templates", "--cross-project") == {
+                "checked": 4, "matches": [],
+            }
+            assert not Handler.requests
+            right_source.write_text(second_macro_file.read_text().replace("source", "operand"))
+            assert match(*common) == {"checked": 5, "matches": []}
+            assert not Handler.requests
+            positional = match(*common, "--ignore-param-names")
+            assert positional == first
+            assert Handler.requests == [f"/reuse/v1/macro-params/{macro_params_hash[:2]}/{macro_params_hash}/1.json"]
+
             assert match("--macros", dependent_macros) == {"checked": 1, "matches": []}
             for flags, field, index_name in (
                 ([], "macro_deps_sha256", "macro-deps"),

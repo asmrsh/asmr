@@ -228,6 +228,10 @@ resolution and installation.
 Use `asmr reuse match --macros local.inc` to find published macros with the
 same parameter declaration and source body under other names. It queries
 one index page per distinct definition and skips ambiguous local names.
+Run `asmr reuse match --workspace . --macro-templates --cross-project`
+to check GAS definitions in `src/` and `include/` across ASMR projects.
+Nested headers are grouped by their project. With `--cross-project`, only
+fingerprints shared by at least two projects are sent to the registry.
 Add `--ignore-param-names` to compare supported parameters by position. Use
 this mode for positional calls. Parameter order, `:req`, `:vararg` and simple
 defaults still matter. Use exact matching for macros invoked with keyword
