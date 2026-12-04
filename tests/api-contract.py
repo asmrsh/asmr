@@ -143,6 +143,16 @@ sample_syscall32_raw:
 sample_syscall32_macro:
     linux_sysl %esi
     ret
+.globl sample_cmp_branch_raw, sample_cmp_branch_macro
+sample_cmp_branch_raw:
+    cmpq $4, %rax
+    jne 1f
+1:
+    ret
+sample_cmp_branch_macro:
+    gas_raxne 4, 1f
+1:
+    ret
 .globl sample_syscall3_raw
 sample_syscall3_raw:
     movq %rdx, %rax
@@ -195,6 +205,8 @@ sample_close_macro:
         assert contracts == ["in: rsi | clobber: rax, rcx, r11 | ret: rax"] * 2, output
         contracts = [line.split("# ", 1)[1] for line in lines if "sample_syscall32_" in line]
         assert contracts == ["in: rsi | clobber: rax, rcx, r11 | ret: rax"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines if "sample_cmp_branch_" in line]
+        assert contracts == ["in: none | clobber: none | ret: void"] * 2, output
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_syscall3_raw " in line or "sample_syscall3_macro " in line]
         assert contracts == ["in: rsi, rdx, r8 | clobber: rax, rcx, rdx, rsi, rdi, r11 | ret: rax"] * 2, output

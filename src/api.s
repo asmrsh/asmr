@@ -75,7 +75,7 @@ api_linux_prefix:   .asciz "linux_syscall"
 .equ API_LINUX_PREFIX_LEN, . - api_linux_prefix - 1
 api_linux_sysl:     .asciz "linux_sysl"
 api_linux_writes:   .byte 1, 128, 64, 4   # rax, rdi, rsi, rdx
-.irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
+.irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch, gas_raxne
 api_mn_\name: .asciz "\name"
 .endr
 .irp name, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
@@ -749,6 +749,13 @@ api_analyze_insn:
     cmpb  $'g', (%r12)
     jne   .Laai_chk_call
     mnemonic_jnz .Laai_op2_ro, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch
+    movq  %r12, %rdi
+    test_str api_mn_gas_raxne
+    jz    .Laai_test_macros
+    movl  $1, %edi                      # rax
+    call  api_record_reads
+    jmp   .Laai_done
+.Laai_test_macros:
     mnemonic_jnz .Laai_op2_ro, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
     mnemonic_jnz .Laai_call_effects, gas_call_addr, gas_test_cstr
 .Laai_chk_call:
