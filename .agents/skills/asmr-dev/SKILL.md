@@ -43,6 +43,11 @@ GAS calls and include macros or constants from
 `asmr-reuse/<package>/<symbol>.inc`. Commit `asmr.reuse.lock` and restore it with
 `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
 
+Use the macro's own include when it is generated with dependency includes.
+This works for the COMDAT aliases in gas-macros 0.1.7, `PATCH_SLOT` in Patch
+0.1.4, `HOTPLUG_LAZY_SLOT` in Hotplug 0.1.6, and `std_hex_rodata` in Std 0.5.4.
+Verify a macro import by assembling an invocation.
+
 Use the default index for public dependencies unless the project has an explicit
 trusted registry. Commit and review changes to `asmr.lock` and
 `asmr.reuse.lock`. A locked release must keep its source and digest. If its
