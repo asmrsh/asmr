@@ -1128,25 +1128,24 @@ api_scan_file:
     branch_str_any %r14, .Lasf_non_text, api_gas_rodata
 
 .Lasf_gas_directive:
-    # .globl / .global <sym>
+    # .globl / .global with one or more comma-separated symbols.
     branch_str_any %r14, .Lasf_add_globl, api_dir_globl
     movq  %r14, %rdi
     test_str api_dir_global
     jz    .Lasf_chk_sec
 
 .Lasf_add_globl:
+    movzbl (%r13), %eax
+    gas_je_any b, %al, .Lasf_ag_sp_inc, $' ', $'\t', $','
+    gas_test_jz b, %al, .Lasf_next
+    gas_je_any b, %al, .Lasf_next, $'\r', $'#', $';'
     movq  api_globl_cnt(%rip), %r15
     cmpq  $API_MAX_SYMS, %r15
     jae   .Lasf_next
-.Lasf_ag_sp:
-    movzbl (%r13), %eax
-    cmpb  $' ', %al
-    je    .Lasf_ag_sp_inc
-    cmpb  $'\t', %al
-    jne   .Lasf_ag_cp
+    jmp   .Lasf_ag_cp
 .Lasf_ag_sp_inc:
     incq  %r13
-    jmp   .Lasf_ag_sp
+    jmp   .Lasf_add_globl
 .Lasf_ag_cp:
     movq  %r15, %rax
     gas_index_addr api_globl_names, $6, %rax, %rdi
@@ -1154,7 +1153,7 @@ api_scan_file:
 .Lasf_ag_loop:
     movzbl (%r13), %eax
     gas_test_jz b, %al, .Lasf_ag_done
-    gas_je_any b, %al, .Lasf_ag_done, $' ', $'\t', $'\r', $'#'
+    gas_je_any b, %al, .Lasf_ag_done, $' ', $'\t', $',', $'\r', $'#', $';'
     cmpl  $62, %ecx
     jae   .Lasf_ag_inc
     movb  %al, (%rdi)
@@ -1167,7 +1166,7 @@ api_scan_file:
     movb  $0, (%rdi)
     gas_test_jz l, %ecx, .Lasf_next
     incq  api_globl_cnt(%rip)
-    jmp   .Lasf_next
+    jmp   .Lasf_add_globl
 
 .Lasf_chk_sec:
     # Track section switches (.text vs .rodata/.data/.bss)

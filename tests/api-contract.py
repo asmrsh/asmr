@@ -21,22 +21,20 @@ with tempfile.TemporaryDirectory(prefix="asmr-source-api-") as directory:
     movq %rdi, %rax
     movq %rsi, %rdx
 .endm
-.globl sample_declared
+.globl sample_declared,sample_inferred
 sample_declared: # asmr-api: {declared}
     sample_body
     ret
-.globl sample_inferred
 sample_inferred:
     movq %rdi, %rax
     .macro sample_unused
         call other
     .endm
     ret
-.globl sample_incomplete
+.global sample_incomplete, sample_stack_raw # symbols in one declaration
 sample_incomplete: # asmr-api: in: rsi
     movq %rdi, %rax
     ret
-.globl sample_stack_raw
 sample_stack_raw:
     pushq %r12
     pushq %rsi
