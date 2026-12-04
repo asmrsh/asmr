@@ -18,6 +18,8 @@ asmr = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     schema = root / "reuse/v1"
+    (schema / "pins").mkdir(parents=True)
+    (schema / "pins/index.json").write_text('{"schema":1}')
     project = root / "project"
     project.mkdir()
     (project / "asmr.toml").write_text('[package]\nname = "consumer"\nversion = "1.0.0"\n')
@@ -44,6 +46,12 @@ with tempfile.TemporaryDirectory() as temp:
         versions = json.loads(index.read_bytes()) if index.exists() else {}
         versions[version] = sha
         index.write_text(json.dumps(versions))
+        latest = max(versions, key=lambda v: tuple(map(int, v.split("."))))
+        for tag, value in ((version, version), ("latest", latest)):
+            pin = digest(f"{package}::{symbol}@{tag}".encode())
+            pin_index = schema / "pins" / pin[:2] / f"{pin}.json"
+            pin_index.parent.mkdir(parents=True, exist_ok=True)
+            pin_index.write_text(json.dumps({value: versions[value]}))
 
     def cli(*args, error=None):
         proc = subprocess.run([asmr, "reuse", *args], cwd=project, env=env,

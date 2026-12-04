@@ -68,6 +68,13 @@ def version(value):
     parts = tuple(map(int, value.split(".")))
     return parts + (0,) * (3 - len(parts))
 
+def exact_release(rule):
+    if rule.startswith("="):
+        return rule[1:]
+    if not rule.startswith("^") and rule.count(".") == 2:
+        return rule
+    return None
+
 def allows(value, rule):
     if not rule or rule == "*":
         return True
@@ -169,16 +176,54 @@ class Index:
         self.exports = {}
         self.objects = {}
         self.qualified = None
+        self.pins = {}
+        self.pin_index = None
 
     def find(self, symbol):
         if symbol not in self.entries:
             self.entries[symbol] = json.loads(get(urljoin(self.base, index_file(symbol)), 4 << 20))
         return self.entries[symbol]
 
-    def versions(self, package, symbol):
+    def pinned_versions(self, package, symbol, exact):
+        # Normalize numeric spellings just like allows(), including short exact rules.
+        latest = exact == "latest"
+        wanted = None if latest else version(exact)
+        canonical = "latest" if latest else ".".join(map(str, wanted))
+        key = digest(f"{identity(package)}::{identity(symbol)}@{canonical}".encode())
+        if key in self.pins:
+            return self.pins[key]
+        try:
+            data = get(urljoin(self.base, f"{SCHEMA}/pins/{key[:2]}/{key}.json"), 32 << 10)
+        except Missing:
+            if self.pin_index is None:
+                try:
+                    schema = get(urljoin(self.base, f"{SCHEMA}/pins/index.json"), 256)
+                except Missing:
+                    self.pin_index = False
+                else:
+                    if json.loads(schema) != {"schema": 1}:
+                        raise Error("unsupported exact-version index schema")
+                    self.pin_index = True
+            if not self.pin_index:
+                return None
+            self.pins[key] = {}
+        else:
+            rows = json.loads(data)
+            if (not isinstance(rows, dict) or not rows
+                    or (len(rows) != 1 if latest else any(version(v) != wanted for v in rows))):
+                raise Error("invalid exact-version index entry")
+            self.pin_index = True
+            self.pins[key] = rows
+        return self.pins[key]
+
+    def versions(self, package, symbol, exact=None):
         key = (package, symbol)
         if key in self.exports:
             return self.exports[key]
+        if exact is not None and self.pin_index is not False:
+            pinned = self.pinned_versions(package, symbol, exact)
+            if pinned is not None:
+                return pinned
         if self.qualified is not False:
             try:
                 data = get(urljoin(self.base, export_file(package, symbol)), 4 << 20)
@@ -204,6 +249,24 @@ class Index:
             self.exports[key] = {}
         return self.exports[key]
 
+    def candidates(self, package, symbol, rule, fixed):
+        exact = fixed or exact_release(rule)
+        primary = None
+        if exact is None and self.pin_index is not False:
+            latest = self.pinned_versions(package, symbol, "latest")
+            if latest == {}:
+                return
+            if latest is not None:
+                name, pointer = next(iter(latest.items()))
+                if allows(name, rule):
+                    primary = name
+                    # Load the version history only if this candidate conflicts.
+                    yield name, pointer
+        available = self.versions(package, symbol, exact)
+        for name in sorted(available, key=version, reverse=True):
+            if name != primary and (not fixed or name == fixed) and allows(name, rule):
+                yield name, available[name]
+
     def search(self, term, page, package=None):
         if page < 1:
             raise Error("search page must be positive")
@@ -219,7 +282,7 @@ class Index:
     def api(self, spec):
         entry, rule = parse_spec(spec)
         package, symbol = entry.split("::")
-        candidates = self.versions(package, symbol)
+        candidates = self.versions(package, symbol, exact_release(rule) if rule else "latest")
         selected = max((v for v in candidates if allows(v, rule)), key=version, default=None)
         if selected is None:
             raise Error(f"no published API for {spec}")
@@ -250,8 +313,7 @@ def prepend(requests, pending=None):
 class Alternatives:
     entry: str
     package: str
-    available: dict
-    choices: Iterator[str]
+    choices: Iterator[tuple[str, str]]
     pending: tuple | None
     checkpoint: int
 
@@ -284,12 +346,12 @@ class Resolver:
                         del mapping[key]
                     else:
                         mapping[key] = value
-                selected = next(branch.choices, None)
-                if selected is None:
+                choice = next(branch.choices, None)
+                if choice is None:
                     alternatives.pop()
                     continue
                 entry, package = branch.entry, branch.package
-                available, pending = branch.available, branch.pending
+                pending = branch.pending
                 problem = None
             else:
                 (entry, rule, via), pending = pending
@@ -300,25 +362,23 @@ class Resolver:
                     continue
                 if entry in seen:
                     continue
-                available = self.index.versions(package, symbol)
-                choices = sorted((v for v in available if allows(v, rule) and (not fixed or fixed == v)),
-                                 key=version, reverse=True)
-                if not choices:
+                choices = self.index.candidates(package, symbol, rule, fixed)
+                choice = next(choices, None)
+                if choice is None:
                     problem = Conflict(f"{via}: no independently published object for {entry}@{fixed or rule or '*'}")
                     continue
-                selected = choices[0]
-                if len(choices) > 1:
-                    alternatives.append(Alternatives(entry, package, available, iter(choices[1:]),
-                                                     pending, len(undo)))
+                if not fixed:
+                    alternatives.append(Alternatives(entry, package, choices, pending, len(undo)))
 
+            selected, pointer = choice
             # Integrity errors are fatal. Only dependency conflicts can try another version.
-            meta = self.index.object(package, selected, available[selected])
+            meta = self.index.object(package, selected, pointer)
             if "bundle_index" in meta:
                 key = (package, selected)
-                pointer = meta["bundle_index"]
-                if bundle_indices.get(key, pointer) != pointer:
+                bundle_pointer = meta["bundle_index"]
+                if bundle_indices.get(key, bundle_pointer) != bundle_pointer:
                     raise Error(f"conflicting bundle indexes for {package}@{selected}")
-                remember(bundle_indices, key, pointer)
+                remember(bundle_indices, key, bundle_pointer)
             try:
                 for file in meta["files"]:
                     key = (file["kind"], file["name"] if file["kind"] == "inc" else file["sha256"])
@@ -330,7 +390,7 @@ class Resolver:
                 problem = exc
                 continue
             remember(versions, package, selected)
-            remember(seen, entry, available[selected])
+            remember(seen, entry, pointer)
             required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
             pending = prepend(required, pending)
         return versions, files, bundle_indices, seen

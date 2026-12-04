@@ -136,11 +136,13 @@ Discovery matches the start of a symbol or a part after an underscore or period.
 Use `asmr reuse search strlen --package std` to search within one package.
 Run `asmr reuse search --package std` to browse that package's exports.
 Both forms fetch one package-specific result page.
-`asmr reuse api` reads the version table for one `package::export` and one
-versioned API record. It reports direct requirements, object
-sizes and available GAS signatures or published register contracts in JSON. The resolver traverses the required
-objects before downloading; objects with an identical SHA-256 share a machine-wide
-cache. A publisher can add a smaller gzip transfer variant with
+`asmr reuse api` reads an export's requirements, object sizes and available
+GAS or register contracts. A lookup for the latest or an exact version reads
+a compact pointer and one API record. The resolver tries the latest compatible
+entry first and loads older version information when it must backtrack or the
+latest version falls outside the requested range. Older indexes still work.
+The resolver traverses the required objects before downloading. Objects with
+an identical SHA-256 share a machine-wide cache. A publisher can add a smaller gzip transfer variant with
 `publish-reuse.py --compress`. ASMR verifies both the transfer and the exact
 decoded object. With `--bundle` or `bundle = true` under `[reuse]`, the
 publisher can offer one gzip transfer for a set of objects. ASMR uses it only when the closure contains

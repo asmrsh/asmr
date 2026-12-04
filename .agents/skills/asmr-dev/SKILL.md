@@ -36,6 +36,9 @@ Start with `asmr reuse search <term>` (ASMR 0.10.5 or newer). From ASMR 0.10.10,
 use `--package <package>` to search one package. Omit the term to browse its
 published exports. Each request reads one result page.
 
+From ASMR 0.10.11, `asmr reuse api 'package::symbol@=1.2.3'` looks up
+one version directly. Omit the version to inspect the latest published API.
+
 Use `asmr reuse api <package>::<symbol>` for the calling contract or constant
 value. Use `asmr reuse plan <package>::<symbol>` to see the dependency closure
 and download size, then `asmr reuse add` to install the chosen export. Use normal

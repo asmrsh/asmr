@@ -1,6 +1,6 @@
 {
   "name": "asmrsh",
-  "version": "0.10.10",
+  "version": "0.10.11",
   "description": "Zero-server, self-hosted assembly package manager written in pure x86_64 assembly",
   "license": "MIT",
   "homepage": "https://asmrsh.github.io/asmr-index/",

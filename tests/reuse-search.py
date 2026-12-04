@@ -26,7 +26,7 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
-with tempfile.TemporaryDirectory() as temporary:
+with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     root = Path(temporary)
     schema = root / "reuse/v1"
     for i in range(50):
@@ -63,6 +63,24 @@ with tempfile.TemporaryDirectory() as temporary:
     obj = root / metadata_path[1:]
     obj.parent.mkdir(parents=True, exist_ok=True)
     obj.write_bytes(metadata)
+
+    selected = "1.0.29999"
+    large_key = hashlib.sha256(f"rival::{symbol}".encode()).hexdigest()
+    large_history = schema / "exports" / large_key[:2] / f"{large_key}.json"
+    pin_key = hashlib.sha256(f"rival::{symbol}@{selected}".encode()).hexdigest()
+    pin_path = f"/reuse/v1/pins/{pin_key[:2]}/{pin_key}.json"
+    exact_record = f"/reuse/v1/packages/rival/{selected}/{digest}.json"
+    record = root / exact_record[1:]
+    record.parent.mkdir(parents=True)
+    record.write_bytes(metadata)
+    latest = "1.0.59999"
+    latest_key = hashlib.sha256(f"rival::{symbol}@latest".encode()).hexdigest()
+    latest_path = f"/reuse/v1/pins/{latest_key[:2]}/{latest_key}.json"
+    latest_meta = f"/reuse/v1/packages/rival/{latest}/{digest}.json"
+    record = root / latest_meta[1:]
+    record.parent.mkdir(parents=True)
+    record.write_bytes(metadata)
+    (root / "asmr.toml").write_text('[package]\nname="probe"\nversion="0.1.0"\n')
 
     legacy_name = "legacy_api"
     legacy_key = hashlib.sha256(legacy_name.encode()).hexdigest()
@@ -108,13 +126,39 @@ with tempfile.TemporaryDirectory() as temporary:
             assert Handler.requests == [f"/reuse/v1/search/{key[:2]}/{key}/2.json"]
 
             Handler.requests.clear()
-            info = subprocess.check_output([asmr, "reuse", "api", f"p::{symbol}"], cwd=root, env=env)
+            info = subprocess.check_output([asmr, "reuse", "api", f"p::{symbol}@^1"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
             assert Handler.requests == [qualified_path, metadata_path], Handler.requests
             assert (root / qualified_path[1:]).stat().st_size < 128
 
+            assert large_history.stat().st_size > 4 << 20
+            assert (root / pin_path[1:]).stat().st_size < 128
+            for verb in ("api", "plan"):
+                Handler.requests.clear()
+                result = subprocess.check_output([asmr, "reuse", verb, f"rival::{symbol}@={selected}"],
+                                                 cwd=root, env=env)
+                if verb == "api":
+                    assert json.loads(result)["version"] == selected
+                assert Handler.requests == [pin_path, exact_record], Handler.requests
+
             Handler.requests.clear()
-            result = subprocess.run([asmr, "reuse", "api", f"absent::{symbol}"],
+            for verb in ("api", "plan"):
+                Handler.requests.clear()
+                info = subprocess.check_output([asmr, "reuse", verb, f"rival::{symbol}"], cwd=root, env=env)
+                if verb == "api":
+                    assert json.loads(info)["version"] == latest
+                assert Handler.requests == [latest_path, latest_meta], Handler.requests
+
+            Handler.requests.clear()
+            absent_version = "8.9.10"
+            result = subprocess.run([asmr, "reuse", "api", f"rival::{symbol}@={absent_version}"],
+                                    cwd=root, env=env, capture_output=True, text=True)
+            assert result.returncode and "no published API" in result.stderr, result
+            assert len(Handler.requests) == 2
+            assert Handler.requests[1] == "/reuse/v1/pins/index.json"
+
+            Handler.requests.clear()
+            result = subprocess.run([asmr, "reuse", "api", f"absent::{symbol}@^1"],
                                     cwd=root, env=env, capture_output=True, text=True)
             assert result.returncode != 0
             assert "no published API" in result.stderr
@@ -124,11 +168,15 @@ with tempfile.TemporaryDirectory() as temporary:
             (schema / "exports" / "index.json").unlink()
             legacy_qualified = hashlib.sha256(f"p::{legacy_name}".encode()).hexdigest()
             (schema / "exports" / legacy_qualified[:2] / f"{legacy_qualified}.json").unlink()
+            (schema / "pins" / "index.json").unlink()
+            legacy_pin = hashlib.sha256(f"p::{legacy_name}@1.0.0".encode()).hexdigest()
+            (schema / "pins" / legacy_pin[:2] / f"{legacy_pin}.json").unlink()
             Handler.requests.clear()
-            info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}"], cwd=root, env=env)
+            info = subprocess.check_output([asmr, "reuse", "api", f"p::{legacy_name}@=1.0"], cwd=root, env=env)
             assert json.loads(info)["version"] == "1.0.0"
+            assert Handler.requests[1] == "/reuse/v1/pins/index.json"
             assert Handler.requests[-2:] == ["/" + legacy.relative_to(root).as_posix(), metadata_path]
         finally:
             server.shutdown()
             worker.join()
-print("Discovery read one page. Qualified lookup skipped the >4 MiB same-name index and legacy lookup still worked.")
+print("Paged discovery, exact/latest pointers over a 4 MiB version history, and legacy fallbacks passed.")

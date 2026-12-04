@@ -80,6 +80,10 @@ with tempfile.TemporaryDirectory() as temp:
             assert urls == ["/" + artifact.relative_to(root).as_posix()], urls
             lock = json.loads((cold / "asmr.reuse.lock").read_text())
             assert len(lock["files"]) == len(functions)
+            for export, pointer in lock["records"].items():
+                key = hashlib.sha256(export.encode()).hexdigest()
+                versions = root / "index/reuse/v1/exports" / key[:2] / f"{key}.json"
+                assert pointer == json.loads(versions.read_bytes())["1.0.0"]
             assert lock["bundles"][0]["size"] < sum(file["gzip"]["size"] for file in lock["files"])
 
             warm = new_project("warm")
