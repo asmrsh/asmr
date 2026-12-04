@@ -27,7 +27,7 @@ def macro_fingerprints(data, entry, symbol, requires):
     return fields
 
 
-def backfill(index, root, request, macros=False, macro_deps=False):
+def backfill(index, root, request, macros=False, macro_deps=False, private=False):
     entry, rule = reuse.parse_spec(request)
     package, symbol = entry.split("::")
     if reuse.exact_release(rule) is None:
@@ -42,20 +42,33 @@ def backfill(index, root, request, macros=False, macro_deps=False):
     artifact_kind = "inc" if macros else "o"
     name = f"{package}/{symbol}" if macros else entry
     limit = reuse.METADATA_LIMIT if macros else reuse.CODE_OBJECT_LIMIT
-    if (record.get("kind") != kind or len(files) != 1 or files[0]["kind"] != artifact_kind
-            or files[0]["name"] != name or files[0]["size"] > limit):
-        raise reuse.Error(f"{request}: expected one independently published {kind} artifact")
+    if (record.get("kind") != kind or not files or len(files) > (16 if private else 1)
+            or any(file["kind"] != artifact_kind for file in files)
+            or sum(file["size"] for file in files) > limit):
+        raise reuse.Error(f"{request}: unexpected {kind} artifact layout")
+    # Several exports can share one published object. The graph still starts
+    # at the requested symbol, which must be present in the verified object.
+    if files[0]["name"] != name and not (private and files[0]["name"].startswith(f"{package}::")):
+        raise reuse.Error(f"{request}: unexpected primary artifact name")
     if macros and record["requires"] and not macro_deps:
         raise reuse.Error(f"{request}: macro has sparse dependencies")
     if macro_deps and not record["requires"]:
         raise reuse.Error(f"{request}: macro has no sparse dependencies")
     reuse.validate_sources({"registry": reuse.registry(), "versions": {package: selected}, "files": files})
-    with reuse.fetch(files[0]).open("rb") as source:
-        data = source.read(limit + 1)
-    if len(data) != files[0]["size"] or reuse.digest(data) != files[0]["sha256"]:
-        raise reuse.Error(f"{request}: artifact changed while reading from cache")
+    objects = []
+    for file in files:
+        with reuse.fetch(file).open("rb") as source:
+            data = source.read(file["size"] + 1)
+        if len(data) != file["size"] or reuse.digest(data) != file["sha256"]:
+            raise reuse.Error(f"{request}: artifact changed while reading from cache")
+        objects.append(data)
     if macros:
         fields = macro_fingerprints(data, entry, symbol, record["requires"])
+    elif private:
+        fingerprints = reuse.code_fingerprints(reuse.link_private_objects(objects), private=True)
+        if not fingerprints or symbol not in fingerprints:
+            raise reuse.Error(f"{request}: unsupported private function fingerprint")
+        fields = {"private_code_sha256": fingerprints[symbol]}
     else:
         code = reuse.export_code_fingerprint(data, record["requires"], symbol=symbol)
         if code is None:
@@ -66,8 +79,14 @@ def backfill(index, root, request, macros=False, macro_deps=False):
     if fields.keys() <= record.keys():
         print(f"{entry}@={selected}: already indexed in release metadata")
         return
-    directory = "macro-dep-records" if macro_deps else "macro-records" if macros else "code-records"
-    path = root / directory / package / selected / f"{pointer}.json"
+    if macros:
+        directory = "macro-dep-records" if macro_deps else "macro-records"
+    else:
+        directory = "private-code-records" if private else "code-records"
+    destination = root / directory / package / selected
+    if private:
+        destination /= symbol
+    path = destination / f"{pointer}.json"
     contents = reuse.encode({"artifact_sha256": files[0]["sha256"], **fields})
     if path.is_file():
         if path.stat().st_size != len(contents) or path.read_bytes() != contents:
@@ -83,14 +102,17 @@ def main():
     parser.add_argument("--out", required=True, type=Path, help="registry reuse/v1 directory")
     parser.add_argument("--macros", action="store_true", help="backfill GAS macros")
     parser.add_argument("--macro-deps", action="store_true", help="backfill GAS macros with sparse dependencies")
+    parser.add_argument("--private-relocs", action="store_true", help="backfill functions with private support sections")
     parser.add_argument("exports", nargs="+", metavar="PACKAGE::SYMBOL@=VERSION")
     args = parser.parse_args()
     if args.macro_deps and not args.macros:
         parser.error("--macro-deps requires --macros")
+    if args.private_relocs and args.macros:
+        parser.error("--private-relocs requires a function export")
     index = reuse.Index()
     for request in dict.fromkeys(args.exports):
         try:
-            backfill(index, args.out, request, args.macros, args.macro_deps)
+            backfill(index, args.out, request, args.macros, args.macro_deps, args.private_relocs)
         except (reuse.Error, OSError, ValueError, KeyError) as error:
             parser.exit(1, f"{parser.prog}: {error}\n")
 

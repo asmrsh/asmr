@@ -211,7 +211,68 @@ def code_relocations(data, sections, relocations, symtab, symbols, strings, code
     return (normalized, bool(local_sections))
 
 
-def code_fingerprints(data, standalone=False, external=False, read_only=False):
+def private_code_fingerprint(data, sections, relocated, symtab, symbols, strings, root, start):
+    """Hash the reachable ELF sections in relocation encounter order."""
+    nodes = [root]
+    slots = {root: 0}
+    graph = []
+    for section_id in nodes:
+        _, kind, flags, _, offset, size, _, _, alignment, _ = sections[section_id]
+        # Keep section storage, mutability, alignment and exact bytes, ignoring COMDAT packaging.
+        if (kind not in (1, 8) or flags & ~0x207 or not flags & 2 or not size
+                or (kind == 8 and flags & 5 != 1)
+                or (kind == 1 and (offset < ELF_HEADER.size or offset + size > len(data)))):
+            return None
+        raw = data[offset:offset + size] if kind == 1 else b""
+        relocs = {}
+        for rel_id in relocated.get(section_id, ()):
+            _, rel_kind, _, _, pos, length, link, _, _, stride = sections[rel_id]
+            if (kind != 1 or not flags & 4 or rel_kind != 4 or link != symtab
+                    or stride != ELF_RELA.size or length % stride
+                    or pos < ELF_HEADER.size or pos + length > len(data)):
+                return None
+            for at, info, addend in ELF_RELA.iter_unpack(memoryview(data)[pos:pos + length]):
+                target_id, operation = info >> 32, info & 0xffffffff
+                if (operation not in (2, 4) or not 0 < at <= size - 4
+                        or raw[at:at + 4] != b"\0\0\0\0" or at in relocs or target_id >= len(symbols)):
+                    return None
+                relocs[at] = (target_id, operation, addend)
+        references = []
+        end = 0
+        for at, (target_id, operation, addend) in sorted(relocs.items()):
+            if at < end:
+                return None
+            end = at + 4
+            name, binding, visibility, target, value, extent = symbols[target_id]
+            name_end = strings.find(b"\0", name)
+            if name_end < name or target >= len(sections):
+                return None
+            label = strings[name:name_end]
+            private = binding in (0, 1, 2, 3) and visibility == 0 or (
+                binding in (0x10, 0x11, 0x12) and visibility == 2 and label.startswith(b"__asmr_private_")
+            )
+            if target and (private or target == root and value == start and binding in (0x10, 0x12)
+                           and visibility == 0 and operation == 4 and addend == -4 and raw[at - 1] == 0xe8):
+                displacement = value + addend
+                if not 0 <= displacement + 4 < sections[target][5]:
+                    return None
+                if target not in slots:
+                    if len(nodes) >= 128:
+                        return None
+                    nodes.append(target)
+                    slots[target] = len(nodes) - 1
+                references.append((at, operation, displacement, slots[target]))
+            elif binding in (0x10, 0x12) and visibility == 0 and label and (target or not (value or extent)):
+                references.append((at, operation, addend, label.hex(), binding))
+            else:
+                return None
+        graph.append((kind, flags & ~0x200, alignment, size, digest(raw), references))
+    if len(graph) > 1:
+        return digest(b"asmr/x86_64/code-private/v1\0" + encode([start, graph]))
+    return None
+
+
+def code_fingerprints(data, standalone=False, external=False, read_only=False, private=False):
     """Hash independent function sections of a relocatable x86-64 object."""
     if not ELF_HEADER.size <= len(data) <= CODE_OBJECT_LIMIT:
         return None
@@ -289,7 +350,14 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
         if info in (0x10, 0x12) and visibility == 0 and value == 0 and extent in (0, candidates[index][1]):
             entry_points[index] = public[0]
     matches = {index: [entry[0]] for index, entry in entry_points.items()}
-    if not standalone:
+    if private:
+        # The entry may follow private code in the same executable section.
+        entry_points = {index: public[0] for index, public in exports.items()
+                        if len(public) == 1 and public[0][1] in (0x10, 0x12) and not public[0][2]
+                        and public[0][3] < candidates[index][1]
+                        and public[0][3] + public[0][4] <= candidates[index][1]}
+        matches = {index: [entry[0]] for index, entry in entry_points.items()}
+    elif not standalone:
         for index, (_, size) in candidates.items():
             if index in matches:
                 continue
@@ -313,11 +381,16 @@ def code_fingerprints(data, standalone=False, external=False, read_only=False):
             occurrences[symbol] += 1
     result = {}
     for index, symbol_offsets in matches.items():
-        if (index in relocated) != (external or read_only):
+        if (index in relocated) != (private or external or read_only):
             continue
         offset, size = candidates[index]
         payload = data[offset:offset + size]
-        if external or read_only:
+        if private:
+            fingerprint = private_code_fingerprint(data, sections, relocated, symtab_index, symbols, strings,
+                                                   index, entry_points[index][3])
+            if fingerprint is None:
+                continue
+        elif external or read_only:
             relocation_data = code_relocations(data, sections, relocated[index], symtab_index,
                                                symbols, strings, payload, external, constant_sections,
                                                index, entry_points)
@@ -342,6 +415,30 @@ def code_fingerprint(data, external=False, read_only=False, *, symbol=None):
     if symbol is not None:
         return fingerprints.get(symbol) if fingerprints else None
     return next(iter(fingerprints.values())) if fingerprints else None
+
+
+def link_private_objects(objects):
+    if len(objects) == 1:
+        return objects[0]
+    if len(objects) > 16 or sum(map(len, objects)) > CODE_OBJECT_LIMIT:
+        raise Error("private matching accepts up to 16 objects totaling at most 1 MiB")
+    for data in objects:
+        if len(data) < ELF_HEADER.size or code_fingerprints(data) is None:
+            raise Error("expected x86-64 relocatable objects for private matching")
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        inputs = []
+        for index, data in enumerate(objects):
+            path = folder / f"{index}.o"
+            path.write_bytes(data)
+            inputs.append(path)
+        output = folder / "combined.o"
+        result = subprocess.run(["ld", "-m", "elf_x86_64", "-r", "--unique", "-o", output, *inputs],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if result.returncode:
+            raise Error("could not combine the private support objects")
+        with output.open("rb") as stream:
+            return stream.read(CODE_OBJECT_LIMIT + 1)
 
 
 def export_code_fingerprint(data, required, *, symbol=None):
@@ -1810,6 +1907,9 @@ def main():
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
     match.add_argument("--rodata", action="store_true", help="include RIP-relative LEA references to local read-only data")
+    match.add_argument("--private-relocs", action="store_true", help="match reachable private ELF sections")
+    match.add_argument("--support", type=Path, action="append", default=[],
+                       help="add a private support object to --functions --private-relocs")
     for command in ("plan", "add", "remove"):
         action = commands.add_parser(command)
         action.add_argument("exports", nargs="+")
@@ -1862,6 +1962,12 @@ def main():
             raise Error("--extern-relocs requires --functions")
         if opts.rodata and opts.functions is None:
             raise Error("--rodata requires --functions")
+        if opts.private_relocs and (opts.functions is None or opts.extern_relocs or opts.rodata):
+            raise Error("--private-relocs requires --functions and selects its own matching mode")
+        if opts.support and not opts.private_relocs:
+            raise Error("--support requires --private-relocs")
+        if len(opts.support) >= 16:
+            raise Error("private matching accepts up to 15 support objects")
         sha = opts.sha256
         path = opts.file or opts.code or opts.functions or opts.macros
         if path is not None:
@@ -1888,7 +1994,19 @@ def main():
                 if sha is None:
                     raise Error("code matching requires one exported x86-64 function without relocations or data")
             if opts.functions is not None:
-                fingerprints = code_fingerprints(data)
+                if opts.private_relocs:
+                    objects = [data]
+                    remaining = CODE_OBJECT_LIMIT - len(data)
+                    for path in opts.support:
+                        if not path.is_file() or remaining <= 0:
+                            raise Error(f"invalid or oversized private support object: {path}")
+                        with path.open("rb") as stream:
+                            support = stream.read(remaining + 1)
+                        objects.append(support)
+                        remaining -= len(support)
+                    fingerprints = code_fingerprints(link_private_objects(objects), private=True)
+                else:
+                    fingerprints = code_fingerprints(data)
                 if fingerprints is None:
                     raise Error("expected a valid x86-64 relocatable object within the code size limit")
                 if opts.extern_relocs:

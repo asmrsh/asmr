@@ -272,6 +272,11 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
         backfill + ["--out", schema, "--macro-deps", "code::code_call@=1.0.0"],
         env=dict(legacy_env, ASMR_INDEX=(published / "index").as_uri()), text=True).strip())
     dependent = json.loads(dependent_path.read_bytes())
+    private_path = Path(subprocess.check_output(
+        [sys.executable, publisher.with_name("backfill-reuse-code.py"), "--out", schema,
+         "--private-relocs", "code::code_lookup@=1.0.0"],
+        env=dict(legacy_env, ASMR_INDEX=(published / "index").as_uri()), text=True).strip())
+    private_hash = json.loads(private_path.read_bytes())["private_code_sha256"]
     dependent_macros = root / "dependent-macros.inc"
     dependent_macros.write_text(".macro wrapper value\n    movq \\value, %rdi\n    addq $7, %rdi\n"
                                 "    call code_original\n.endm\n")
@@ -313,6 +318,12 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                      '.text\n.globl local_lookup\nlocal_lookup:\n'
                      '    leaq local_table+8(%rip), %rax\n    movq (%rax), %rax\n    ret\n')
     table = assemble_fixture("table", table_fixture)
+    support_symbol = "__asmr_private_test_table"
+    private_main = assemble_fixture("private_main",
+        ".text\n" + table_fixture.split(".text\n", 1)[1].replace("local_table", support_symbol))
+    private_support = assemble_fixture("private_support",
+        f'.section .rodata.renamed,"a"\n.globl {support_symbol}\n.hidden {support_symbol}\n'
+        f'.p2align 3\n{support_symbol}: .quad 7, 11\n')
     changed_table = assemble_fixture("changed_table", table_fixture.replace("7, 11", "7, 12"))
     different_offset = assemble_fixture("different_offset", table_fixture.replace("local_table+8", "local_table"))
     writable_table = assemble_fixture("writable_table", table_fixture.replace('.rodata.renamed,"a"', '.data.renamed,"aw"'))
@@ -410,6 +421,19 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 }],
             }
             assert Handler.requests == [f"/reuse/v1/code/{lookup_hash[:2]}/{lookup_hash}/1.json"]
+            for local_object, extra in ((table, []), (private_main, ["--support", private_support])):
+                assert match("--functions", local_object, "--private-relocs", *extra) == {
+                    "checked": 1,
+                    "matches": [{
+                        "symbols": ["local_lookup"],
+                        "results": [{"export": "code::code_lookup", "version": "1.0.0", "kind": "function"}],
+                        "next_page": None,
+                    }],
+                }
+                assert Handler.requests == [f"/reuse/v1/code/{private_hash[:2]}/{private_hash}/1.json"]
+            for different_table in (changed_table, different_offset, writable_table):
+                assert match("--functions", different_table, "--private-relocs") == {"checked": 1, "matches": []}
+            assert match("--functions", relocated_table, "--private-relocs") == {"checked": 0, "matches": []}
             for different_table in (changed_table, different_offset):
                 assert match("--functions", different_table, "--rodata") == {"checked": 1, "matches": []}
             for unsupported_table in (writable_table, relocated_table):

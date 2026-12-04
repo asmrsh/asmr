@@ -169,6 +169,13 @@ section bytes, its alignment, and the target offset. Combine it with
 This mode recognizes an x86-64 PLT32 call to the function's own entry,
 including when the local function has a different name.
 
+Use `asmr reuse match --functions local.o --private-relocs` for functions
+with private support sections. This fingerprints the entry offset, reachable
+section bytes, storage and alignment, and x86-64 PC-relative relocations.
+Use `--support helper.o` for each additional local object. Matching reads
+only index result pages. Review the API and shared state before switching
+callers to a published candidate.
+
 Use `asmr reuse match --macros local.inc` to find published macros with the
 same parameter declaration and source body under other names. It queries
 one index page per distinct definition and skips ambiguous local names.
