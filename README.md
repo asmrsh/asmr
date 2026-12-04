@@ -293,6 +293,8 @@ Add `--macro PACKAGE::MACRO` to use a linear macro already pinned in
 `gas-macro` build with support for locked templates.
 Add `--locked` with a compatible `gas-macro` build to discover linear macros
 from installed locked exports without querying the registry.
+Add `--local` to reuse linear project macros defined in the source or in
+project headers it already includes.
 Add `--args` to group sequential copies of SysV integer argument registers.
 This needs a `gas-macro` build with `gas_save_args` support and the corresponding
 macro in the project dependencies.

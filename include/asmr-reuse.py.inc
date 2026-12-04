@@ -1702,6 +1702,7 @@ def main():
     scan.add_argument("--macro", metavar="PACKAGE::MACRO", action="append", default=[],
                       help="verify rewrites using a locked linear macro")
     scan.add_argument("--locked", action="store_true", help="discover linear macros in installed locked exports")
+    scan.add_argument("--local", action="store_true", help="use linear project macros already visible to the source")
     scan.add_argument("--stack", action="store_true", help="group register saves and restores")
     scan.add_argument("--args", action="store_true", help="group sequential SysV argument register copies")
     scan.add_argument("--clear", action="store_true", help="group consecutive qword stores of zero")
@@ -1802,6 +1803,8 @@ def main():
                 flags.append("--net-positive")
             if opts.locked:
                 flags.append("--locked")
+            if opts.local:
+                flags.append("--local")
             if opts.stack:
                 flags.append("--stack")
             if opts.args:

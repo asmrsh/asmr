@@ -756,9 +756,7 @@ cmd_run_prebuild_asff:
     jnz   .Lasff_exec
 
     # Check $HOME/.local/bin/asff
-    leaq  cmd_path_buf(%rip), %rdi
-    movq  asmr_g_home(%rip), %rsi
-    call  mem_strcpy
+    copy_cstr cmd_path_buf, asmr_g_home(%rip)
     append_str str_asff_local
     path_exists cmd_path_buf
     jnz   .Lasff_run
@@ -1130,9 +1128,7 @@ asmr_cmd_build:
     leaq  str_asmr_lib(%rip), %rsi
     call  mem_strcpy
     append_str str_slash2
-    movq  %rax, %rdi
-    movq  8(%rsp), %rsi
-    call  mem_strcpy
+    append_cstr 8(%rsp)
     popq  %rdx             # full lib path
     gas_pop rdi, r8, rcx
     movq  %rdx, (%r14,%rcx,8)

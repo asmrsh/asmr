@@ -760,9 +760,7 @@ asmr_sync_one_pkg:
     # src = reg_src_dir + "/" + d_name
     copy_str reg_src_file, reg_src_dir
     append_str str_slash
-    movq  %rax, %rdi
-    movq  (%rsp), %rsi
-    call  mem_strcpy
+    append_cstr (%rsp)
 
     # dst = reg_dst_dir + "/" + d_name
     copy_str reg_dst_file, reg_dst_dir

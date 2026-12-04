@@ -707,9 +707,7 @@ sv_resolve_from_index:
     leaq  sv_shard_buf(%rip), %rsi
     call  asmr_shard_path
 
-    leaq  sv_url_buf(%rip), %rdi
-    movq  asmr_g_index(%rip), %rsi
-    call  mem_strcpy
+    copy_cstr sv_url_buf, asmr_g_index(%rip)
     append_str sv_slash, sv_shard_buf
 
     leaq  sv_url_buf(%rip), %rdi
@@ -923,15 +921,11 @@ sv_hardlink_dir:
     test_str sv_str_dotdot
     jnz   .Lshd_next
 
-    leaq  sv_src_f(%rip), %rdi
-    movq  %r12, %rsi
-    call  mem_strcpy
+    copy_cstr sv_src_f, %r12
     append_str sv_slash
     append_cstr %rbx
 
-    leaq  sv_dst_f(%rip), %rdi
-    movq  %r13, %rsi
-    call  mem_strcpy
+    copy_cstr sv_dst_f, %r13
     append_str sv_slash
     append_cstr %rbx
 
