@@ -42,6 +42,7 @@ ARCHIVE_SYMBOL = re.compile(
 INSTALL_SCHEMA = "2"
 BUNDLE_LIMIT = 4 << 20
 METADATA_LIMIT = 1 << 20
+PIN_PREFETCH_WORKERS = 7
 GROUP_BUNDLES = (
     ("header_bundle", "header_bundles", "inc"),
     ("object_bundle", "object_bundles", "o"),
@@ -762,7 +763,33 @@ class Resolver:
                     raise Error(f"registry changed approved sparse metadata: {entry}@{selected}")
                 yield selected, pointer
 
-    def visit(self, pending):
+    def prefetch_pins(self, pool, pending, versions, seen):
+        if pool is None or self.index.pin_index is not True:
+            return
+        slots = PIN_PREFETCH_WORKERS - len(self.index.pin_jobs)
+        if slots < 2:
+            return
+        keys = {}
+        # Inspect a bounded window of already discovered requests.
+        for _ in range(PIN_PREFETCH_WORKERS * 2):
+            if pending is None:
+                break
+            (entry, rule, _), pending = pending
+            package, symbol = entry.split("::")
+            fixed = versions.get(package, self.pinned.get(package))
+            if entry in seen or (fixed and not allows(fixed, rule)):
+                continue
+            exact = fixed or exact_release(rule)
+            if exact and (package, symbol) not in self.index.exports:
+                key = pin_key(package, symbol, exact)
+                if key not in self.index.pins and key not in self.index.pin_jobs:
+                    keys[key] = None
+                    if len(keys) == slots:
+                        break
+        if len(keys) >= 2:
+            self.index.pin_jobs.update((key, pool.submit(self.index.fetch_pin, key)) for key in keys)
+
+    def visit(self, pending, pool=None):
         versions, files, seen = {}, {}, {}
         bundle_indices, grouped = {}, {}
         alternatives, undo = [], []
@@ -847,32 +874,30 @@ class Resolver:
             remember(seen, entry, pointer)
             required = [(target, constraint, f"{entry}@{selected}") for target, constraint in meta["requires"]]
             pending = prepend(required, pending)
+            self.prefetch_pins(pool, pending, versions, seen)
         return versions, files, bundle_indices, grouped, seen
 
     def visit_roots(self, requests):
-        pending = prepend([(entry, rule, "project") for entry, rule in requests])
+        roots = [(entry, rule, "project") for entry, rule in requests]
+        pending = prepend(roots)
         if self.index.prefer_locked or self.approved is not None or self.index.base.startswith("file:"):
             return self.visit(pending)
         fixed_roots = []
-        for entry, rule in requests:
+        for entry, rule in requests[:4]:
             package, symbol = entry.split("::")
-            fixed = self.pinned.get(package)
+            fixed = self.pinned.get(package) or exact_release(rule)
             if not fixed or not allows(fixed, rule):
                 break
             fixed_roots.append((package, symbol, fixed))
-        if len(fixed_roots) < 4:
+        if len(fixed_roots) >= 4:
+            self.index.pinned_versions(*fixed_roots[0])
+        if self.index.pin_index is False:
             return self.visit(pending)
-        self.index.pinned_versions(*fixed_roots[0])
-        if not self.index.pin_index:
-            return self.visit(pending)
-
-        keys = dict.fromkeys(pin_key(*entry) for entry in fixed_roots[1:])
         # Reserve one request for the resolver, including dependencies of these roots.
-        with ThreadPoolExecutor(max_workers=7) as pool:
-            self.index.pin_jobs = {key: pool.submit(self.index.fetch_pin, key)
-                                   for key in keys if key not in self.index.pins}
+        with ThreadPoolExecutor(max_workers=PIN_PREFETCH_WORKERS) as pool:
             try:
-                return self.visit(pending)
+                self.prefetch_pins(pool, pending, {}, {})
+                return self.visit(pending, pool)
             finally:
                 for job in self.index.pin_jobs.values():
                     job.cancel()
