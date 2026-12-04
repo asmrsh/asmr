@@ -27,10 +27,31 @@ sample_declared: # asmr-api: {declared}
 .globl sample_inferred
 sample_inferred:
     movq %rdi, %rax
+    .macro sample_unused
+        call other
+    .endm
     ret
 .globl sample_incomplete
 sample_incomplete: # asmr-api: in: rsi
     movq %rdi, %rax
+    ret
+.globl sample_stack_raw
+sample_stack_raw:
+    pushq %r12
+    pushq %rsi
+    pushq %r9
+    movq %rdi, %r12
+    movq %r12, %rax
+    popq %r9
+    popq %rsi
+    popq %r12
+    ret
+.globl sample_stack_macro
+sample_stack_macro:
+    gas_push r12, rsi, r9 # preserve args
+    movq %rdi, %r12
+    movq %r12, %rax
+    gas_pop r9, rsi, r12
     ret
 """
     (project / "src" / "main.s").write_bytes(source.replace("\n", "\r\n").encode())
@@ -39,4 +60,8 @@ sample_incomplete: # asmr-api: in: rsi
         assert "sample_declared" in output and f"# {declared}" in output, output
         assert output.count(f"# {inferred}") == 2, output
         assert output.count(f"# {declared}") == 1, output
+        lines = output.splitlines()
+        contracts = [line.split("# ", 1)[1] for line in lines
+                     if "sample_stack_raw " in line or "sample_stack_macro " in line]
+        assert contracts == ["in: rdi, rsi, r9 | clobber: rax, rsi, r9 | ret: rax"] * 2, output
 print("Declared contracts and ordinary source inference verified.")

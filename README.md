@@ -447,6 +447,8 @@ example_byte: # asmr-api: in: rdi | clobber: rax | ret: rax
     ret
 ```
 
+The native API scanner counts register-list stack operations from
+`gas_push` and `gas_pop` just like the corresponding instructions.
 When inference from the instruction stream is incomplete, a verified
 `# asmr-api:` comment on the exported label supplies the contract for
 `asmr api`, `asmr tree` and sparse publication.

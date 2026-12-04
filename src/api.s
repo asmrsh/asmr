@@ -55,12 +55,12 @@ api_str_nl:        .asciz "\n"
 api_dir_globl:     .asciz ".globl"
 api_gas_comdat:    .asciz ".gas_comdat"
 api_gas_rodata:    .asciz ".gas_rodata_comdat"
-.irp name, global, section, text, rodata, data, bss
+.irp name, global, section, text, rodata, data, bss, macro, endm
 api_dir_\name: .asciz ".\name"
 .endr
 api_sym_start:     .asciz "_start"
 
-.irp name, call, syscall, pushq
+.irp name, call, syscall, pushq, gas_push, gas_pop
 api_mn_\name: .asciz "\name"
 .endr
 .irp name, push, popq, pop, ret, rep, divq, idivq, divl, idivl, cqto, xorq, xorl, cmpq, cmpl, cmpw, cmpb
@@ -97,6 +97,7 @@ api_clob_order:    .byte 0, 1, 2, 6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15
 .section .bss
 api_line_prefix:   .space 8
 api_in_text:       .space 8
+api_macro_depth:   .space 8
 api_globl_cnt:     .space 8
 api_globl_names:   .space API_MAX_SYMS * 64
 api_cur_active:    .space 8
@@ -288,6 +289,24 @@ api_record_reads:
     orq   %rax, api_cur_in(%rip)
     ret
 
+# Apply a stack operand's effects. rdi = register index, esi = 0 push, 1 pop.
+api_stack_reg:
+    testq %rdi, %rdi
+    js    2f
+    movq  %rdi, %rcx
+    movq  $1, %rdi
+    shlq  %cl, %rdi
+    testl %esi, %esi
+    jnz   1f
+    testq $API_CALLEE_MASK, %rdi
+    jz    api_record_reads
+    orq   %rdi, api_cur_saved(%rip)
+    ret
+1:
+    orq   %rdi, api_cur_wr(%rip)
+2:
+    ret
+
 # Helper: api_is_globl(rdi=sym_name) -> rax=1 if declared .globl in current file
 api_is_globl:
     gas_push r12, r13, r14
@@ -455,6 +474,46 @@ api_analyze_insn:
 
     movq  $1, api_cur_has_insn(%rip)
 
+    cmpb  $'g', (%r12)
+    jne   .Laai_split_ops
+    movq  %r12, %rdi
+    test_str api_mn_gas_push
+    jz    .Laai_macro_pop
+    xorl  %esi, %esi
+    jmp   .Laai_macro_stack
+.Laai_macro_pop:
+    movq  %r12, %rdi
+    test_str api_mn_gas_pop
+    jz    .Laai_split_ops
+    movl  $1, %esi
+.Laai_macro_stack:
+    # Process bare stack registers in the same order as their expansion.
+    movl  %esi, %r14d
+1:
+    movzbl (%r13), %eax
+    testl %eax, %eax
+    jz    .Laai_done
+    gas_je_any b, %al, .Laai_done, $'#', $'\r'
+    gas_je_any b, %al, 3f, $' ', $'\t', $','
+    cmpb  $'r', %al
+    jne   2f
+    movq  %r13, %rdi
+    call  api_parse_reg
+    movq  %rax, %rdi
+    movl  %r14d, %esi
+    call  api_stack_reg
+2:
+    incq  %r13
+    movzbl (%r13), %eax
+    testl %eax, %eax
+    jz    .Laai_done
+    gas_je_any b, %al, 1b, $' ', $'\t', $',', $'#', $'\r'
+    jmp   2b
+3:
+    incq  %r13
+    jmp   1b
+
+.Laai_split_ops:
     # Split operands into api_op1_buf and api_op2_buf (comma outside parentheses)
     leaq  api_op1_buf(%rip), %rdi
     movb  $0, (%rdi)
@@ -566,18 +625,9 @@ api_analyze_insn:
 .Laai_is_push:
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
-    testq %rax, %rax
-    jl    .Laai_done
-    movq  $1, %rdx
-    movq  %rax, %rcx
-    shlq  %cl, %rdx
-    testq $API_CALLEE_MASK, %rdx
-    jz    .Laai_push_read
-    orq   %rdx, api_cur_saved(%rip)
-    jmp   .Laai_done
-.Laai_push_read:
-    movq  %rdx, %rdi
-    call  api_record_reads
+    movq  %rax, %rdi
+    xorl  %esi, %esi
+    call  api_stack_reg
     jmp   .Laai_done
 
 .Laai_chk_pop:
@@ -590,12 +640,9 @@ api_analyze_insn:
 .Laai_is_pop:
     leaq  api_op1_buf(%rip), %rdi
     call  api_is_direct_reg
-    testq %rax, %rax
-    jl    .Laai_done
-    movq  $1, %rdx
-    movq  %rax, %rcx
-    shlq  %cl, %rdx
-    orq   %rdx, api_cur_wr(%rip)
+    movq  %rax, %rdi
+    movl  $1, %esi
+    call  api_stack_reg
     jmp   .Laai_done
 
 .Laai_chk_rep:
@@ -741,6 +788,7 @@ api_scan_file:
     jle   .Lasf_ret
 
     movq  $1, api_in_text(%rip)
+    movq  $0, api_macro_depth(%rip)
     movq  $0, api_globl_cnt(%rip)
     movq  $0, api_cur_active(%rip)
     movq  $0, api_cur_in(%rip)
@@ -808,10 +856,30 @@ api_scan_file:
     movb  $0, (%rdi)
     testl %ecx, %ecx
     jz    .Lasf_next
+    movl  %ecx, %r15d
 
-    # Check if token ends with ':' (label)
     leaq  api_tok_buf(%rip), %r14
-    movl  %ecx, %eax
+    # Definition bodies are not executable instructions at this location.
+    cmpb  $'.', (%r14)
+    jne   .Lasf_check_macro_depth
+    cmpb  $'m', 1(%r14)
+    jne   .Lasf_check_macro_depth
+    movq  %r14, %rdi
+    test_str api_dir_macro
+    jz    .Lasf_check_macro_depth
+    incq  api_macro_depth(%rip)
+    jmp   .Lasf_next
+.Lasf_check_macro_depth:
+    cmpq  $0, api_macro_depth(%rip)
+    je    .Lasf_check_label
+    movq  %r14, %rdi
+    test_str api_dir_endm
+    jz    .Lasf_next
+    decq  api_macro_depth(%rip)
+    jmp   .Lasf_next
+.Lasf_check_label:
+    # Check if token ends with ':' (label).
+    movl  %r15d, %eax
     decl  %eax
     cmpb  $':', (%r14,%rax,1)
     jne   .Lasf_chk_dir
