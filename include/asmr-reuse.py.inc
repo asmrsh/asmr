@@ -2578,7 +2578,7 @@ def main(asmr_executable=None):
     scan.add_argument("--check-registry", action="store_true",
                       help="check suggested imports against project pins and emit a JSON report")
     scan.add_argument("--local", action="store_true", help="use project macro templates already visible to the source")
-    scan.add_argument("--comments", action="store_true", help="allow replacements that preserve a single inline instruction comment")
+    scan.add_argument("--comments", action="store_true", help="allow rewrites that retain ordinary inline instruction comments")
     scan.add_argument("--api-check", action="store_true", help="compare generated API contracts before a rewrite")
     scan.add_argument("--asff-check", action="store_true", help="run ASFF on the proposed assembly units before writing")
     scan.add_argument("--compact-includes", action="store_true",
