@@ -15,7 +15,7 @@ import tomllib
 from urllib.parse import quote
 
 from reuse_elf import Object
-from reuse_macro import TOKEN, exported_macro_source, inline_branch_wrapper, macro_search_fields
+from reuse_macro import TOKEN, exported_macro_source, inline_branch_wrapper, inline_syscall_wrapper, macro_search_fields
 
 loader = importlib.machinery.SourceFileLoader("reuse", str(Path(__file__).with_name("asmr-reuse")))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -53,7 +53,15 @@ class Package:
         self.inline_branches = self.settings.get("inline_branch_wrappers", False)
         if type(self.inline_branches) is not bool:
             raise reuse.Error(f"{self.name}: inline_branch_wrappers must be a boolean")
-        self.branch_provider = None
+        self.inline_syscalls = self.settings.get("inline_syscall_wrappers", False)
+        if type(self.inline_syscalls) is not bool:
+            raise reuse.Error(f"{self.name}: inline_syscall_wrappers must be a boolean")
+        self.inline_providers = {}
+        if self.inline_branches:
+            self.inline_providers["gas_je_any"] = "gas-macros"
+        if self.inline_syscalls:
+            self.inline_providers.update({f"linux_syscall{i}": "linux" for i in range(4)})
+        self.inline_sources = {}
         self.bundle_member_counts = self.settings.get("bundle_member_counts", False)
         if type(self.bundle_member_counts) is not bool:
             raise reuse.Error(f"{self.name}: bundle_member_counts must be a boolean")
@@ -135,9 +143,21 @@ class Package:
                     candidate = (entry, f"={selected}")
                     if candidate not in target[symbol]:
                         target[symbol].append(candidate)
-                    if self.inline_branches and file["kind"] == "inc" and entry == "gas-macros::gas_je_any":
+                    if file["kind"] == "inc" and self.inline_providers.get(symbol) == package:
                         guard = "ASMR_REUSE_" + reuse.digest(entry.encode())[:24]
-                        self.branch_provider = exported_macro_source(data, symbol, guard, MACRO_EVENT)
+                        self.inline_sources[symbol] = exported_macro_source(data, symbol, guard, MACRO_EVENT)
+
+    def wrapper_sources(self, macro_owners):
+        sources = {}
+        for symbol, provider in self.inline_providers.items():
+            pinned = self.sparse_macros.get(symbol, ())
+            if self.deps.keys() & (macro_owners.get(symbol, {}).keys() - {provider}):
+                continue
+            if not pinned and self.name == provider:
+                sources[symbol] = self.macros.get(symbol, "").encode()
+            elif len(pinned) == 1 and symbol not in self.macros:
+                sources[symbol] = self.inline_sources.get(symbol)
+        return sources
 
     def header_source(self, temp):
         source = temp / "headers.s"
@@ -406,15 +426,13 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                 for name in exports:
                     records.append((name, files, need + declared(name)))
         macro_sources = {}
-        branch_provider = None
-        if (len(pkg.sparse_macros.get("gas_je_any", ())) == 1 and "gas_je_any" not in pkg.macros
-                and not (pkg.deps.keys() & (macro_owners.get("gas_je_any", {}).keys() - {"gas-macros"}))):
-            branch_provider = pkg.branch_provider
-        if pkg.inline_branches and pkg.name == "gas-macros" and not pkg.sparse_macros.get("gas_je_any"):
-            branch_provider = pkg.macros.get("gas_je_any", "").encode()
+        wrapper_sources = pkg.wrapper_sources(macro_owners)
+        branch_provider = wrapper_sources.pop("gas_je_any", None)
         for name, macro in sorted(pkg.macros.items()):
             if branch_provider:
                 macro = inline_branch_wrapper(macro, branch_provider)
+            if wrapper_sources:
+                macro = inline_syscall_wrapper(macro, wrapper_sources, pkg.constants)
             needed = []
             headers = set()
             tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))

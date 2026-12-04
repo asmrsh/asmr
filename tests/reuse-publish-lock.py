@@ -100,6 +100,57 @@ with tempfile.TemporaryDirectory() as directory:
         objects.append(code.read_bytes())
     assert objects[0] == objects[1]
 
+    syscall_helper = r""".macro linux_syscall1 nr, a1
+    movq \nr, %rax
+    movq \a1, %rdi
+    syscall
+.endm
+"""
+    linux = package("linux", "lib", "", syscall_helper)
+    publish(linux)
+    syscall_source = r""".include "asmr-reuse/linux/linux_syscall1.inc"
+.ifndef TEST_EXIT
+.equ TEST_EXIT, 60
+.endif
+.macro syscall_test code
+    linux_syscall1 $TEST_EXIT, \code
+.endm
+.macro syscall_external code
+    linux_syscall1 $TEST_UNBOUND, \code
+.endm
+"""
+    syscalls = package("syscalls", "lib", "", syscall_source)
+    (syscalls / "src/main.s").unlink()
+    run(syscalls, "reuse", "add", "linux::linux_syscall1@=1.0.0")
+    with (syscalls / "asmr.toml").open("a") as config:
+        config.write("\n[reuse]\ninline_syscall_wrappers=true\nmacro_fingerprints=true\n"
+                     "macro_fingerprints_with_constants=true\n")
+    publish(syscalls)
+    info = json.loads(run(syscalls, "reuse", "api", "syscalls::syscall_test"))
+    assert info["requires"] == [] and "macro_sha256" in info
+    unbound = json.loads(run(syscalls, "reuse", "api", "syscalls::syscall_external"))
+    assert unbound["requires"] == [["linux::linux_syscall1", "=1.0.0"]]
+    client = package("syscall-probe", "bin", "")
+    run(client, "reuse", "add", "syscalls::syscall_test")
+    lock = json.loads((client / "asmr.reuse.lock").read_bytes())
+    assert [file["name"] for file in lock["files"]] == ["syscalls/syscall_test"]
+    compiled = set()
+    for override in ("", ".equ TEST_EXIT, 231\n"):
+        objects = []
+        for project, text in (
+            (syscalls, syscall_source),
+            (client, '.include "asmr-reuse/syscalls/syscall_test.inc"\n'),
+        ):
+            source = root / "syscall-probe.s"
+            source.write_text(override + text + "\n.text\nsyscall_test $37\nsyscall_test %rax\n")
+            obj, code = source.with_suffix(".o"), source.with_suffix(".bin")
+            subprocess.run(["as", "--fatal-warnings", "-I", project / ".asmr/include", "-o", obj, source], check=True)
+            subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, code], check=True)
+            objects.append(code.read_bytes())
+        assert objects[0] == objects[1]
+        compiled.add(objects[0])
+    assert len(compiled) == 2
+
     provider = package("provider", "lib", """
 .globl provider_value
 provider_value:

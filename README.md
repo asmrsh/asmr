@@ -458,6 +458,12 @@ checks the exact template from the lock or from the `gas-macros` source itself.
 Supported wrappers supply literal immediates. Other calls keep their regular
 sparse dependency. The source still uses the shared macro.
 
+Set `inline_syscall_wrappers = true` to apply the same packaging strategy
+to simple wrappers around the verified `linux_syscall0` through
+`linux_syscall3` templates. Injected constants retain their override guards
+in the sparse header. Fingerprints use the published defaults when
+`macro_fingerprints_with_constants = true`.
+
 Set `constant_prefixes = ["NAME_"]` under `[reuse]` to expose matching
 GNU as absolute symbols from public headers. The publisher assembles the headers
 to read their values and skips include guards and implementation-only constants. Each constant has a small `.inc` of its own. `asmr reuse api` reports

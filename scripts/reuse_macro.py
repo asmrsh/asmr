@@ -31,6 +31,36 @@ BRANCH_WRAPPER = re.compile(
     r"[ \t]*(?P<target>\\[A-Za-z_]\w*),[ \t]*(?P<immediates>[^\n]+)\n[ \t]*\.endm[ \t]*"
 )
 BRANCH_IMMEDIATE = re.compile(r"\$(?:-?[0-9]+|0x[0-9a-fA-F]+|'(?:[A-Za-z0-9 .:/_+-]|\\[nrt])')")
+SYSCALL_WRAPPER = re.compile(
+    r"(?P<header>[ \t]*\.macro[ \t]+[\w.]+(?:[ \t]+(?P<params>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*){0,2}))?)"
+    r"[ \t]*\n[ \t]*(?P<helper>linux_syscall[0-3])[ \t]+(?P<operands>[^\n]+)\n[ \t]*\.endm[ \t]*"
+)
+SYSCALL_NUMBER = r"\$(?:[A-Za-z_]\w*|[0-9]+|0x[0-9a-fA-F]+)"
+SYSCALL_ARGUMENT = re.compile(rf"(?:{SYSCALL_NUMBER}|%[a-z][a-z0-9]*|\\[A-Za-z_]\w*)")
+
+
+def inline_syscall_wrapper(macro, providers, constants):
+    match = SYSCALL_WRAPPER.fullmatch(macro)
+    if not match or not (provider := providers.get(match["helper"])):
+        return macro
+    count = int(match["helper"][-1])
+    arguments = [part.strip() for part in match["operands"].split(",")]
+    parameters = re.split(r"[ \t]*,[ \t]*", match["params"] or "")
+    if (len(arguments) != count + 1 or not re.fullmatch(SYSCALL_NUMBER, arguments[0])
+            or any(not SYSCALL_ARGUMENT.fullmatch(arg) or arg.startswith("\\") and arg[1:] not in parameters
+                   for arg in arguments[1:])):
+        return macro
+    if any((symbol := CONSTANT_IMMEDIATE.search(" " + arg)) and symbol[1] not in constants for arg in arguments):
+        return macro
+    registers = ["%rax", "%rdi", "%rsi", "%rdx"][:count + 1]
+    template_args = ["nr", *(f"a{i}" for i in range(1, count + 1))]
+    declaration = f'.macro {match["helper"]} ' + ", ".join(template_args)
+    template = [declaration, *(f"movq \\{arg}, {reg}" for arg, reg in zip(template_args, registers)),
+                "syscall", ".endm"]
+    if [" ".join(line.split()) for line in provider.decode().splitlines()] != template:
+        return macro
+    instructions = "".join(f"    movq  {arg}, {reg}\n" for arg, reg in zip(arguments, registers))
+    return f'{match["header"]}\n{instructions}    syscall\n.endm'
 
 
 def inline_branch_wrapper(macro, provider):
