@@ -15,7 +15,8 @@ import tomllib
 from urllib.parse import quote
 
 from reuse_elf import Object
-from reuse_macro import TOKEN, exported_macro_source, inline_branch_wrapper, inline_syscall_wrapper, macro_search_fields
+from reuse_macro import (TOKEN, exported_macro_source, inline_branch_wrapper, inline_syscall_wrapper,
+                         macro_search_fields, macro_statements)
 
 loader = importlib.machinery.SourceFileLoader("reuse", str(Path(__file__).with_name("asmr-reuse")))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -412,12 +413,12 @@ def macro_providers(pkg, operator, owners):
 
 def check_macro_cycles(packages, owners, only):
     def first_call(pkg, name):
-        for line in pkg.macros[name].splitlines()[1:]:
-            code = line.partition("#")[0].strip()
+        for statement in macro_statements(pkg.macros[name]):
+            code = statement.strip()
             if not code or re.fullmatch(r"[.\w$]+:", code):
                 continue
             match = MACRO_OPCODE.match(code)
-            if match is None or ";" in code or "/*" in code:
+            if match is None:
                 return None
             operator = match[1]
             if operator == name:
@@ -531,9 +532,11 @@ def emit(out, packages, url, only=None, compress=False, bundle=False):
                 macro = inline_syscall_wrapper(macro, wrapper_sources, pkg.constants)
             needed = []
             headers = set()
-            tokens = set(TOKEN.findall("\n".join(line.partition("#")[0] for line in macro.splitlines())))
-            for line in macro.splitlines()[1:]:
-                match = MACRO_OPCODE.match(line)
+            # Include tokens in parameter defaults as well as executable statements.
+            tokens = set(TOKEN.findall(macro.partition("\n")[0].partition("#")[0]))
+            for statement in macro_statements(macro):
+                tokens.update(TOKEN.findall(statement))
+                match = MACRO_OPCODE.match(statement)
                 if match is None:
                     continue
                 operator = match[1]

@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert result.returncode and "loop::loop_forever -> loop::loop_forever" in result.stderr, result
     assert not registry.exists()
 
-    first = package("left", "lib", "", ".macro left_expand\n    nop\n    right_expand\n.endm\n")
+    first = package("left", "lib", "", ".macro left_expand\n    nop; right_expand\n.endm\n")
     second = package("right", "lib", "", ".macro right_expand\n    left_expand\n.endm\n")
     for consumer, needed in ((first, "right"), (second, "left")):
         with (consumer / "asmr.toml").open("a") as config:
@@ -72,6 +72,53 @@ with tempfile.TemporaryDirectory() as directory:
     raw = probe.with_suffix(".bin")
     subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
     assert raw.read_bytes() == bytes((3, 2, 1))
+
+    packed = package("packed", "lib", """.section .text.packed_value, "ax", @progbits
+.globl packed_value
+.type packed_value, @function
+packed_value:
+    movl $42, %edi
+    ret
+.size packed_value, .-packed_value
+""", """.macro packed_entry
+    nop; packed_middle # ; packed_unused
+.endm
+.macro packed_middle
+    /* the next separator is not active; packed_unused */ nop; 1: packed_leaf
+.endm
+.macro packed_leaf
+    .pushsection .rodata
+    .ascii "; packed_unused #"; .popsection
+    call packed_value
+.endm
+.macro packed_unused
+    .error "must stay outside the sparse closure"
+.endm
+""")
+    with (packed / "asmr.toml").open("a") as config:
+        config.write("\n[reuse]\nmacro_fingerprints=true\n")
+    publish(packed)
+    for name, dependency in (("entry", "middle"), ("middle", "leaf"), ("leaf", "value")):
+        api = json.loads(run(packed, "reuse", "api", f"packed::packed_{name}"))
+        assert api["requires"] == [[f"packed::packed_{dependency}", ""]], api
+    consumer = package("probe", "bin", "")
+    run(consumer, "reuse", "add", "packed::packed_entry")
+    headers = consumer / ".asmr/include"
+    assert sorted(path.name for path in headers.rglob("*.inc")) == [
+        "packed_entry.inc", "packed_leaf.inc", "packed_middle.inc",
+    ]
+    probe.write_text(''' .include "asmr-reuse/packed/packed_entry.inc"
+.text
+.globl _start
+_start:
+    packed_entry
+    movl $60, %eax
+    syscall
+''')
+    subprocess.run(["as", "--fatal-warnings", "-I", headers, "-o", obj, probe], check=True)
+    binary = root / "packed-probe"
+    subprocess.run(["ld", "-o", binary, obj, consumer / ".asmr/lib/libasmr-reuse.a"], check=True)
+    assert subprocess.run([binary]).returncode == 42
 
     branch_helper = r""".macro gas_je_any width, value, target, immediates:vararg
     .irp immediate, \immediates

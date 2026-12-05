@@ -4,6 +4,31 @@ import re
 
 
 TOKEN = re.compile(r"[.A-Za-z_][.A-Za-z_0-9]*")
+GAS_STATEMENT_TOKEN = re.compile(
+    r'''"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^\n])'?'''
+    r"|(?P<comment>/\*.*?\*/|#[^\n]*)|(?P<separator>[;\n])",
+    re.S,
+)
+
+
+def macro_statements(macro):
+    """Yield GAS statements after the macro declaration, without comments."""
+    body = macro.partition("\n")[2]
+    parts = []
+    start = 0
+    for token in GAS_STATEMENT_TOKEN.finditer(body):
+        if token.lastgroup is None:
+            continue
+        parts.append(body[start:token.start()])
+        start = token.end()
+        if token.lastgroup == "comment":
+            parts.append(" ")
+        else:
+            yield "".join(parts)
+            parts.clear()
+    yield "".join(parts) + body[start:]
+
+
 LITERAL_INSTRUCTION = re.compile(
     r"[ \t]*(?:(?:(?:mov|lea|add|sub|cmp|test|and|or|xor|push|pop|inc|dec|shl|shr)[bwlq]"
     r"|mov[sz][bwl][wlq])[ \t]+[ .\t%$(),+\-\\a-zA-Z0-9_]+"
