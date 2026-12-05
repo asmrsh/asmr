@@ -416,14 +416,15 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
     filter_misses = assemble_fixture("filter_misses", extra_functions)
     prefixes = [code_hash[0], *(prefix for prefix in "0123456789abcdef" if prefix != code_hash[0])][:3]
     selected_hashes = {prefix: [] for prefix in prefixes}
+    shard_counts = dict(zip(prefixes, (12, 2, 1), strict=True))
     for n in range(10_000, 15_000):
         instruction_bytes = b"\xb8" + n.to_bytes(4, "little") + b"\xc3"
         fingerprint = hashlib.sha256(b"asmr/x86_64/code/v1\0" + instruction_bytes).hexdigest()
         if fingerprint[0] in selected_hashes:
             bucket_hashes = selected_hashes[fingerprint[0]]
-            if len(bucket_hashes) < (1 if fingerprint[0] == prefixes[2] else 12):
+            if len(bucket_hashes) < shard_counts[fingerprint[0]]:
                 bucket_hashes.append((n, fingerprint))
-    assert list(map(len, selected_hashes.values())) == [12, 12, 1]
+    assert {prefix: len(values) for prefix, values in selected_hashes.items()} == shard_counts
     shard_batch = assemble_fixture("shard_batch", ".text\n.globl known\nknown:\n" + body + "".join(
         f'.section .text.unknown_{n},"ax"\n.globl unknown_{n}\nunknown_{n}:\n    movl ${n}, %eax\n    ret\n'
         for selected in selected_hashes.values() for n, _ in selected
@@ -606,10 +607,10 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
                 Handler.compressed[path] = gzip.compress(hashlib.sha256(bits).digest() + bits)
             sparse_digest = selected_hashes[prefixes[2]][0][1]
             sparse_path = f"/reuse/v1/code/{sparse_digest[:2]}/{sparse_digest}/1.json"
-            assert match("--functions", shard_batch) == expected_batch | {"checked": 26}
+            assert match("--functions", shard_batch) == expected_batch | {"checked": 16}
             assert sorted(Handler.requests) == sorted([presence_path, *shard_paths[:2], known_path, sparse_path])
             del Handler.compressed[shard_paths[0]]
-            assert match("--functions", shard_batch) == expected_batch | {"checked": 26}
+            assert match("--functions", shard_batch) == expected_batch | {"checked": 16}
             assert len(Handler.requests) == 17 and known_path in Handler.requests, Handler.requests
             del Handler.compressed[shard_paths[1]]
             del Handler.compressed[presence_path]

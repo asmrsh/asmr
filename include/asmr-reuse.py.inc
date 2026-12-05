@@ -51,6 +51,7 @@ PIN_PREFETCH_WORKERS = 7
 MATCH_FILTER_LIMIT = 8 << 10
 MATCH_FILTER_SHARDED = b"ASMRSHARD1"
 MATCH_FILTER_MIN_BATCH = 8
+MATCH_FILTER_MIN_SHARD = 2
 MATCH_LOOKUP_BATCH = 256
 GROUP_BUNDLES = (
     ("header_bundle", "header_bundles", "inc"),
@@ -1078,7 +1079,8 @@ class Index:
         groups = {}
         for sha in candidates:
             groups.setdefault(sha[:width], []).append(sha)
-        dense = [(prefix, group) for prefix, group in groups.items() if len(group) >= MATCH_FILTER_MIN_BATCH]
+        # Reuse the shard for multiple keys. Singletons cost one exact request either way.
+        dense = [(prefix, group) for prefix, group in groups.items() if len(group) >= MATCH_FILTER_MIN_SHARD]
         kept = set(candidates)
 
         def read_shard(item):
