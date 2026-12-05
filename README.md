@@ -197,6 +197,9 @@ discover ASMR projects and compare source-defined functions and functions
 from library headers together. Workspace scans deduplicate and filter across
 the full workspace, then queue exact result pages in batches of up to 256
 with at most eight concurrent requests.
+Use `--external-only` with workspace, source or header matching to show
+published providers outside each input package. It also finds external
+providers for implementations that appear only once in the workspace.
 Add `--skip-unassemblable` to continue when a source unit or a project's
 header set fails to assemble. The JSON `skipped` array includes each failed
 input and its assembler diagnostics.

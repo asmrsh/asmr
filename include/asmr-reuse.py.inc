@@ -1262,7 +1262,19 @@ def api_records(specs, lock, *, allow_missing=False):
     return [records[spec] for spec in specs]
 
 
-def named_matches(inputs, page, index_name, *, contracts=False, projects=None, workspace=False):
+def external_match_groups(locations, found, owners):
+    providers = {row["export"].split("::", 1)[0] for row in found["results"]}
+    groups = {}
+    for path, symbols in locations.items():
+        owner = owners[path]
+        groups.setdefault(owner if owner in providers else None, {})[path] = symbols
+    for owner, files in groups.items():
+        results = [row for row in found["results"] if row["export"].split("::", 1)[0] != owner]
+        if results or found["next_page"] is not None:
+            yield files, found | {"results": results}
+
+
+def named_matches(inputs, page, index_name, *, contracts=False, projects=None, workspace=False, owners=None):
     by_hash = {}
     checked = 0
     for path, fingerprints in inputs:
@@ -1277,13 +1289,16 @@ def named_matches(inputs, page, index_name, *, contracts=False, projects=None, w
     matches = Index().match_artifacts(tuple(by_hash), page, index_name, contracts=contracts)
     hits = []
     for key, found in matches.items():
-        if not found["results"] and projects is None:
+        if not found["results"] and projects is None and owners is None:
             continue
         locations = by_hash[key]
-        if len(inputs) == 1:
-            hits.append({"symbols": next(iter(locations.values())), **found})
-        else:
-            hits.append({"files": [{"path": path, "symbols": names} for path, names in locations.items()], **found})
+        groups = ((locations, found),) if owners is None else external_match_groups(locations, found, owners)
+        for files, page_result in groups:
+            if len(inputs) == 1:
+                hits.append({"symbols": next(iter(files.values())), **page_result})
+            else:
+                hits.append({"files": [{"path": path, "symbols": names} for path, names in files.items()],
+                             **page_result})
     return {"checked": checked, "matches": hits}
 
 
@@ -2639,6 +2654,8 @@ def main(asmr_executable=None):
     match.add_argument("--contracts", action="store_true", help="include API contracts available in the match page")
     match.add_argument("--cross-project", action="store_true",
                        help="query only fingerprints shared across projects")
+    match.add_argument("--external-only", action="store_true",
+                       help="show published providers from outside each input project")
     match.add_argument("--skip-unassemblable", action="store_true",
                        help="report assembler errors and continue a source or header batch")
     match.add_argument("--extern-relocs", action="store_true", help="include functions with named external PC-relative references")
@@ -2766,6 +2783,8 @@ def main(asmr_executable=None):
             raise Error("--macro-templates requires --workspace")
         if opts.cross_project and not project_input:
             raise Error("--cross-project requires --sources, --headers or --workspace")
+        if opts.external_only and not project_input:
+            raise Error("--external-only requires --sources, --headers or --workspace")
         if opts.skip_unassemblable and (not project_input or not function_input):
             raise Error("--skip-unassemblable requires workspace, source or header function matching")
         if opts.ignore_param_names and not macro_input:
@@ -2818,11 +2837,16 @@ def main(asmr_executable=None):
             else:
                 index_name = "code"
                 inputs = [(path, match_function_input(match_input(path, CODE_OBJECT_LIMIT), opts)) for path in paths]
-            if opts.cross_project and projects is None:
+            if (opts.cross_project or opts.external_only) and projects is None:
                 projects = {str(path): path.resolve() if path.is_dir() else path.parent.parent for path, _ in inputs}
+            owners = None
+            if opts.external_only:
+                owners_by_root = {root: read_toml(root / "asmr.toml")["package"]["name"]
+                                  for root in set(projects.values())}
+                owners = {path: owners_by_root[root] for path, root in projects.items()}
             matches = named_matches(inputs, opts.page, index_name, contracts=opts.contracts,
                                     projects=projects if opts.cross_project else None,
-                                    workspace=opts.workspace is not None)
+                                    workspace=opts.workspace is not None, owners=owners)
             if skipped is not None:
                 matches["skipped"] = skipped
             sys.stdout.buffer.write(encode(matches))

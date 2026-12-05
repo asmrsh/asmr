@@ -645,6 +645,31 @@ with tempfile.TemporaryDirectory(prefix="asmr-pin-search-") as temporary:
             assert Handler.requests == [f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"]
             assert match("--workspace", header_project, "--cross-project") == {"checked": 2, "matches": []}
             assert not Handler.requests
+            manifest = source_projects[0] / "asmr.toml"
+            original_manifest = manifest.read_text()
+            manifest.write_text('[package]\nname="code"\n')
+            code_page = f"/reuse/v1/code/{code_hash[:2]}/{code_hash}/1.json"
+            try:
+                external = match("--workspace", workspace, "--external-only")
+                assert external == {"checked": 4, "matches": [mixed_workspace["matches"][0] | {
+                    "files": mixed_workspace["matches"][0]["files"][1:],
+                }]}, external
+                assert Handler.requests == [code_page], Handler.requests
+                other = {"export": "second::other", "version": "1.0.0", "kind": "function"}
+                original = mixed_workspace["matches"][0]["results"][0]
+                Handler.compressed[code_page] = gzip.compress(json.dumps({
+                    "results": [original, other], "next_page": 2,
+                }).encode())
+                groups = match("--workspace", workspace, "--external-only")["matches"]
+                assert groups == [
+                    {"files": mixed_workspace["matches"][0]["files"][:1], "results": [other], "next_page": 2},
+                    {"files": mixed_workspace["matches"][0]["files"][1:],
+                     "results": [original, other], "next_page": 2},
+                ], groups
+                assert Handler.requests == [code_page], Handler.requests
+            finally:
+                manifest.write_text(original_manifest)
+                Handler.compressed.pop(code_page, None)
             # Workspace discovery must exceed both the explicit batch limit and
             # the old source-unit limit without splitting local duplicate groups.
             large_workspace = root / "large-match-workspace"
