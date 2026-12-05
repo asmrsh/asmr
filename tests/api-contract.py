@@ -25,6 +25,8 @@ with tempfile.TemporaryDirectory(prefix="asmr-source-api-") as directory:
 sample_declared: # asmr-api: {declared}
     sample_body
     ret
+.globl sample_declared_tail
+gas_tail sample_declared_tail, sample_declared # asmr-api: {declared}
 sample_inferred:
     movq %rdi, %rax
     .macro sample_unused
@@ -203,7 +205,9 @@ sample_compiler_section:
         output = subprocess.check_output([asmr, command], cwd=project, text=True)
         assert "sample_declared" in output and f"# {declared}" in output, output
         assert output.count(f"# {inferred}") == 2, output
-        assert output.count(f"# {declared}") == 1, output
+        assert output.count(f"# {declared}") == 2, output
+        assert any("sample_declared_tail" in line and line.endswith(f"# {declared}")
+                   for line in output.splitlines()), output
         lines = output.splitlines()
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_stack_" in line]

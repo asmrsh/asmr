@@ -62,6 +62,7 @@ api_str_nl:        .asciz "\n"
 
 api_dir_globl:     .asciz ".globl"
 api_gas_comdat:    .asciz ".gas_comdat"
+api_gas_tail:      .asciz "gas_tail"
 api_gas_rodata:    .asciz ".gas_rodata_comdat"
 api_rust_section:  .asciz "gas_rust_section"
 .irp name, global, section, text, rodata, data, bss, macro, endm
@@ -1090,6 +1091,7 @@ api_scan_file:
     decq  api_macro_depth(%rip)
     jmp   .Lasf_next
 .Lasf_check_label:
+    branch_str_any %r14, .Lasf_tail_start, api_gas_tail
     # Check if token ends with ':' (label).
     movl  %r15d, %eax
     decl  %eax
@@ -1106,10 +1108,49 @@ api_scan_file:
     jl    .Lasf_named_lbl
     cmpb  $'9', %al
     jle   .Lasf_next
+    jmp   .Lasf_named_lbl
+
+.Lasf_tail_start:
+    call  api_flush_func
+    movq  $1, api_in_text(%rip)
+.Lasf_tail_skip:
+    gas_je_space_tab b, (%r13), .Lasf_tail_space
+    jmp   .Lasf_tail_read
+.Lasf_tail_space:
+    incq  %r13
+    jmp   .Lasf_tail_skip
+.Lasf_tail_read:
+    xorl  %ecx, %ecx
+.Lasf_tail_symbol:
+    movzbl (%r13), %eax
+    gas_je_any b, %al, .Lasf_tail_symbol_end, $',', $' ', $'\t'
+    gas_test_jz b, %al, .Lasf_next
+    gas_je_any b, %al, .Lasf_next, $'#', $';', $'\r'
+    cmpl  $63, %ecx
+    jae   .Lasf_next
+    movb  %al, (%r14,%rcx,1)
+    incl  %ecx
+    incq  %r13
+    jmp   .Lasf_tail_symbol
+.Lasf_tail_symbol_end:
+    gas_test_jz l, %ecx, .Lasf_next
+    movb  $0, (%r14,%rcx,1)
+.Lasf_tail_comment:
+    movzbl (%r13), %eax
+    cmpb  $'#', %al
+    je    .Lasf_tail_declare
+    gas_test_jz b, %al, .Lasf_next
+    gas_je_any b, %al, .Lasf_next, $';', $'\r'
+    incq  %r13
+    jmp   .Lasf_tail_comment
+.Lasf_tail_declare:
+    movl  $-1, %r15d
+    jmp   .Lasf_begin_label
 
 .Lasf_named_lbl:
     # New non-local label: flush any previous exported func
     call  api_flush_func
+.Lasf_begin_label:
     cmpq  $0, api_in_text(%rip)
     je    .Lasf_next
     movq  %r14, %rdi
@@ -1118,6 +1159,10 @@ api_scan_file:
     # Start tracking this exported function!
     movq  $1, api_cur_active(%rip)
     api_reset_registers
+    cmpl  $-1, %r15d
+    jne   .Lasf_decl_name
+    movq  $1, api_cur_has_insn(%rip)
+.Lasf_decl_name:
     copy_cstr api_cur_name, %r14
 
     # An explicit contract belongs to the exported label on this line.

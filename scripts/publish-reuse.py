@@ -26,6 +26,7 @@ MACRO_EVENT = reuse.MACRO_EVENT
 CONTRACT = re.compile(r"^\s*\.extern\s+([.\w]+)\s*#\s*(in:.*?\|.*?ret:.*)$", re.M)
 API_CONTRACT = r"in: [^\r\n|]+ \| clobber: [^\r\n|]+ \| ret: [^\r\n|]+"
 SOURCE_CONTRACT = re.compile(rf"^[ \t]*([.\w]+):[ \t]*# asmr-api: ({API_CONTRACT})$", re.M)
+TAIL_CONTRACT = re.compile(rf"^[ \t]*gas_tail[ \t]+([.\w]+)[ \t]*,[ \t]*[.\w]+[ \t]*# asmr-api: ({API_CONTRACT})$", re.M)
 MACRO_CONTRACT = re.compile(rf"^[ \t]*# asmr-api: ({API_CONTRACT})\n(?=[ \t]*\.macro[ \t])", re.M)
 HEADER_GUARD = re.compile(r"\A(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*\.ifndef[ \t]+([A-Za-z_]\w*)")
 MACRO_OPCODE = re.compile(r"^[ \t]*(?:(?:[.\w$@\\]|\\\(\))+:[ \t]*)*([.\w]+)(?=[ \t#;]|$)")
@@ -97,9 +98,10 @@ class Package:
         self.source_fingerprints = {}
 
     def read_declarations(self, source):
-        for symbol, contract in SOURCE_CONTRACT.findall(source):
-            if self.declarations.setdefault(symbol, contract) != contract:
-                raise reuse.Error(f"{self.name}::{symbol}: conflicting source API contracts")
+        for pattern in (SOURCE_CONTRACT, TAIL_CONTRACT):
+            for symbol, contract in pattern.findall(source):
+                if self.declarations.setdefault(symbol, contract) != contract:
+                    raise reuse.Error(f"{self.name}::{symbol}: conflicting source API contracts")
 
     def load_sparse_dependencies(self):
         path = self.root / "asmr.reuse.lock"

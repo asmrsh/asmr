@@ -618,6 +618,8 @@ dependency edges. Newly generated macro headers include their detected macro
 dependencies automatically. Use `[reuse.requires]` in `asmr.toml` for
 requirements invisible to those references, and `[reuse.aliases]` for explicit
 alternate names.
+Both `asmr api` and the sparse publisher read inline `# asmr-api:` contracts
+on `gas_tail symbol, target` invocations.
 For providers installed with `asmr reuse add`, the publisher reads their exact
 versions from `asmr.reuse.lock` and verifies their installed artifacts. Pass
 provider checkouts for dependencies resolved through whole packages.
