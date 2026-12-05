@@ -171,6 +171,30 @@ sample_cmp_branch_macro:
     gas_raxne 4, 1f
 1:
     ret
+.globl sample_digit_raw, sample_digit_macro, sample_digit_named, sample_digit_space
+sample_digit_raw:
+    subl $'0', %edi
+    cmpl $9, %edi
+    ja 1f
+1:
+    ret
+sample_digit_macro:
+    gas_digit 1f, %edi
+1:
+    ret
+sample_digit_named:
+    gas_digit value = "%edi", target = 1f
+1:
+    ret
+sample_digit_space:
+    gas_digit 1f %edi
+1:
+    ret
+.globl sample_digit_default
+sample_digit_default:
+    gas_digit target=1f # optional %edi does not appear here
+1:
+    ret
 .globl sample_syscall3_raw
 sample_syscall3_raw:
     movq %rdx, %rax
@@ -235,6 +259,9 @@ sample_compiler_section:
         assert contracts == ["in: rsi | clobber: rax, rcx, r11 | ret: rax"] * 2, output
         contracts = [line.split("# ", 1)[1] for line in lines if "sample_cmp_branch_" in line]
         assert contracts == ["in: none | clobber: none | ret: void"] * 2, output
+        contracts = [line.split("# ", 1)[1] for line in lines if "sample_digit_" in line]
+        assert contracts == (["in: rdi | clobber: rdi | ret: void"] * 4
+                             + ["in: none | clobber: rax | ret: rax"]), output
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_syscall3_raw " in line or "sample_syscall3_macro " in line]
         assert contracts == ["in: rsi, rdx, r8 | clobber: rax, rcx, rdx, rsi, rdi, r11 | ret: rax"] * 2, output

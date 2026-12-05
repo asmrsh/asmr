@@ -77,7 +77,7 @@ api_linux_prefix:   .asciz "linux_syscall"
 .equ API_LINUX_PREFIX_LEN, . - api_linux_prefix - 1
 api_linux_sysl:     .asciz "linux_sysl"
 api_linux_writes:   .byte 1, 128, 64, 4   # rax, rdi, rsi, rdx
-.irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch, gas_raxne
+.irp name, gas_je_any, gas_je_cases, gas_je_space_tab, gas_je_json_space, gas_space_tab_branch, gas_raxne, gas_digit
 api_mn_\name: .asciz "\name"
 .endr
 .irp name, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
@@ -661,6 +661,7 @@ api_analyze_insn:
     jmp   1b
 
 .Laai_try_save_args:
+    branch_str_any %r12, .Laai_macro_digit, api_mn_gas_digit
     branch_str_any %r12, .Laai_save_args, api_mn_gas_save_args
     movq  %r12, %rdi
     test_str api_mn_gas_pass_args
@@ -673,6 +674,23 @@ api_analyze_insn:
     movq  %r13, %rdi
     call  api_analyze_arg_moves
     jmp   .Laai_done
+
+.Laai_macro_digit:
+    # The branch target has no register. The optional value defaults to eax.
+    xorl  %r14d, %r14d
+1:
+    movzbl (%r13), %eax
+    gas_test_jz b, %al, .Laai_reg_rmw
+    gas_je_any b, %al, .Laai_reg_rmw, $'#', $'\r'
+    incq  %r13
+    cmpb  $'%', %al
+    jne   1b
+    movq  %r13, %rdi
+    call  api_parse_reg
+    testq %rax, %rax
+    js    1b
+    movq  %rax, %r14
+    jmp   .Laai_reg_rmw
 
 .Laai_split_ops:
     # Split operands into api_op1_buf and api_op2_buf (comma outside parentheses)
@@ -971,6 +989,7 @@ api_analyze_insn:
     mnemonic_jnz .Laai_op2_wr_only, movq, movl, movw, movb, movzbl, movzbq, movzwl, movslq, movabsq, leaq
 
     # Read-modify-write on dst reg
+.Laai_reg_rmw:
     movq  $1, %rdi
     movq  %r14, %rcx
     shlq  %cl, %rdi
