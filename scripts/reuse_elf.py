@@ -303,13 +303,18 @@ class Object:
     def local_units(self, units, namespace):
         section_unit = {section: i for i, unit in enumerate(units) for section in unit}
         edges = [set() for _ in units]
-        promoted = {}
+        cross_unit_symbols = set()
         for i, unit in enumerate(units):
             for symbol in self.local_references(unit):
                 target = section_unit[self.symbols[symbol][3]]
                 if target != i:
                     edges[i].add(target)
-                    promoted[symbol] = f"__asmr_private_{namespace}_{symbol}".encode()
+                    cross_unit_symbols.add(symbol)
+        # Unrelated ELF entries such as GAS include guards must not change aliases.
+        promoted = {symbol: f"__asmr_private_{namespace}_{ordinal}".encode()
+                    for ordinal, symbol in enumerate(sorted(cross_unit_symbols))}
+        if promoted and not set(promoted.values()).isdisjoint(self.symbol_names):
+            raise ValueError("sparse private alias conflicts with an input ELF symbol")
         return edges, promoted
 
     def extract(self, alloc, promoted=None):

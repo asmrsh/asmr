@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Private ELF sections are shared by sparse entry points without becoming APIs."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,8 @@ split_local_sections = true
 split_unwind_frames = true
 split_merge_constants = true
 """)
-    (provider / "src/counter.s").write_text("""
+    source = provider / "src/counter.s"
+    source.write_text("""
 .section .bss.counter_state,"aw",@nobits
     .balign 8
 state:
@@ -116,7 +118,21 @@ counter_aligned:
     ret
 """)
     staged = root / "registry"
-    subprocess.run([sys.executable, publish, "--out", staged, provider], check=True)
+    asset_url = (staged / "assets").as_uri() + "/{package}/{version}/{asset}"
+    command = [sys.executable, publish, "--url", asset_url, "--compress", "--bundle"]
+    subprocess.run([*command, "--out", staged, provider], check=True)
+    original = source.read_text()
+    source.write_text("".join(f".equ ASMR_TEST_GUARD_{num}, 1\n" for num in range(20)) + original)
+    rebuilt = root / "rebuilt"
+    subprocess.run([*command, "--out", rebuilt, provider], check=True)
+    assert {p.relative_to(staged): p.read_bytes() for p in staged.rglob("*") if p.is_file()} == {
+        p.relative_to(rebuilt): p.read_bytes() for p in rebuilt.rglob("*") if p.is_file()
+    }, "Unused absolute symbols changed sparse artifacts or metadata"
+    namespace = hashlib.sha256(b"counter/1.0.0").hexdigest()[:24]
+    source.write_text(f".equ __asmr_private_{namespace}_0, 1\n" + original)
+    collision = subprocess.run([*command, "--out", root / "collision", provider],
+                               capture_output=True, text=True)
+    assert collision.returncode and "sparse private alias conflicts" in collision.stderr, collision
     index = staged / "index"
     env = dict(os.environ, ASMR_INDEX=index.as_uri(), XDG_CACHE_HOME=str(root / "cache"))
     (root / "asmr.toml").write_text('[package]\nname = "use-counter"\nversion = "1.0.0"\n')
