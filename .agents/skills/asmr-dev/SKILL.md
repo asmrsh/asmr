@@ -78,6 +78,7 @@ GAS calls and include macros or constants from
 `asmr sync`. Use `asmr reuse scan --staged` for verified GAS templates.
 When available, use `asmr reuse plan --compare pkg_a::symbol pkg_b::symbol`
 to preview each candidate's full download cost and API changes independently.
+Add `--standalone` to compare cold download costs for each transitive closure.
 With a compatible `gas-macro` build, add `--locked` to discover templates from
 installed sparse dependencies without querying the registry. Current source
 also matches a single GAS `.irp` over a final `:vararg` parameter.

@@ -108,6 +108,10 @@ with tempfile.TemporaryDirectory() as temp:
             assert (single / "asmr.reuse.lock").read_bytes() == single_lock
 
             cold = new_project("cold")
+            standalone = json.loads(run(single, "plan", "--compare", "--standalone", *terms[:2]))
+            assert not any(path.startswith("/assets/") for path in Handler.requests), Handler.requests
+            assert standalone == [{"export": term, **preview(cold, term)} for term in terms[:2]], standalone
+            assert (single / "asmr.reuse.lock").read_bytes() == single_lock
             assert not call(cold, "plan", *terms)
             assert preview(cold, *terms) == {
                 "versions": {"group": "1.0.0"},

@@ -79,6 +79,15 @@ with tempfile.TemporaryDirectory() as temp:
     compared = json.loads(cli("plan", "--compare", conflicting, cached))
     assert compared[0]["export"] == conflicting and "already selected" in compared[0]["conflict"], compared
     assert compared[1]["export"] == cached and compared[1]["download_bytes"] == 0, compared
+    standalone = json.loads(cli("plan", "--compare", "--standalone", conflicting, "client::check"))
+    assert standalone == [
+        {"export": conflicting, "versions": {"sample": "2.0.0"},
+         "objects": {"cached": 0, "individual": 1, "bundled": 0},
+         "downloads": 1, "bundles": 0, "download_bytes": len("# new\n")},
+        {"export": "client::check", "versions": {"client": "1.0.0", "sample": "1.0.0"},
+         "objects": {"cached": 0, "individual": 1, "bundled": 0},
+         "downloads": 1, "bundles": 0, "download_bytes": len("# old\n")},
+    ], standalone
     assert lock.read_bytes() == original and installed.read_text() == "# old\n"
     cli("remove", "client::check")
     original = lock.read_bytes()

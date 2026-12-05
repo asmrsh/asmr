@@ -373,6 +373,8 @@ Each row previews adding one export to the current project. Rows include the
 expected implementation download bytes after cache hits and bundling, or a
 dependency conflict if resolution fails. They also report API changes that
 need review. Candidates share metadata lookups and results follow input order.
+Add `--standalone` to price each export and its transitive dependencies in an
+empty project with an empty artifact cache. Project trust approvals still apply.
 Use `reuse api` when the
 registry omits a contract or you need the exact version and dependency details.
 Pass several terms to search them in parallel with the same filters, for

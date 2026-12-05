@@ -2095,7 +2095,7 @@ def installed_archive_members(expected, restore):
     return recovered
 
 
-def choose_transfers(lock, artifacts, *, restore=False):
+def missing_artifacts(artifacts, restore):
     missing = {key for key, file in artifacts.items() if not cached(key, file["size"])}
     archive_objects = {}
     for key in sorted(missing):
@@ -2110,6 +2110,11 @@ def choose_transfers(lock, artifacts, *, restore=False):
                     atomic(cache_path(key), output.getvalue())
                 missing.remove(key)
     missing.difference_update(installed_archive_members(archive_objects, restore))
+    return missing
+
+
+def choose_transfers(lock, artifacts, *, restore=False, cold=False):
+    missing = set(artifacts) if cold else missing_artifacts(artifacts, restore)
     sizes = {key: transfer(artifacts[key])["size"] for key in missing}
     candidates = list(lock.get("bundles", []))
     for _, field, _ in GROUP_BUNDLES:
@@ -2172,9 +2177,9 @@ def choose_transfers(lock, artifacts, *, restore=False):
     return missing, individual, bundles
 
 
-def describe(lock, *, brief=False):
+def describe(lock, *, brief=False, cold=False):
     artifacts = {f["sha256"]: f for f in lock["files"]}
-    missing, individual, bundles = choose_transfers(lock, artifacts)
+    missing, individual, bundles = choose_transfers(lock, artifacts, cold=cold)
     size = sum(transfer(artifacts[key])["size"] for key in individual) + sum(b["size"] for b in bundles)
     if brief:
         return {
@@ -2521,7 +2526,7 @@ def add_roots(roots, pinned, exports):
             del pinned[package]
 
 
-def compare_plans(index, old, full, approved, roots, exports):
+def compare_plans(index, old, full, approved, roots, exports, *, cold=False):
     results = []
     for spec in dict.fromkeys(exports):
         candidate_roots = roots.copy()
@@ -2534,7 +2539,7 @@ def compare_plans(index, old, full, approved, roots, exports):
             results.append({"export": spec, "conflict": str(exc)})
             continue
         check_unchanged_releases(old, plan)
-        result = {"export": spec, **describe(plan, brief=True)}
+        result = {"export": spec, **describe(plan, brief=True, cold=cold)}
         if changes := api_upgrade_changes(index, old, plan):
             result["api_changes"] = [change.brief() for change in changes]
         results.append(result)
@@ -2676,6 +2681,8 @@ def main(asmr_executable=None):
             output.add_argument("--brief", action="store_true", help="show versions, cache hits and download cost as compact JSON")
             output.add_argument("--compare", action="store_true",
                                 help="compare each requested export independently against the current project")
+            action.add_argument("--standalone", action="store_true",
+                                help="with --compare, price each export's closure in an empty project and cache")
         if command == "add":
             action.add_argument("--allow-api-change", action="store_true",
                                 help="accept reviewed API changes when replacing an existing pin")
@@ -2753,6 +2760,8 @@ def main(asmr_executable=None):
                          help="verify staged headers through their tracked assembly callers")
     scan.add_argument("-I", dest="includes", action="append", default=[])
     opts = parser.parse_args()
+    if opts.mode == "plan" and opts.standalone and (not opts.compare or opts.prefer_locked):
+        parser.error("plan --standalone requires --compare and cannot use --prefer-locked")
     if opts.mode == "scan" and opts.workspace is not None and opts.unit:
         parser.error("scan --workspace cannot be combined with --unit")
     if opts.mode == "scan" and opts.source_only and opts.workspace is None:
@@ -2937,6 +2946,11 @@ def main(asmr_executable=None):
             raise SystemExit(subprocess.call(command, env=env))
         return
     require_target()
+    if opts.mode == "plan" and opts.standalone:
+        empty = {"versions": {}, "files": []}
+        comparisons = compare_plans(Index(), empty, {}, approved_exports(), {}, opts.exports, cold=True)
+        sys.stdout.buffer.write(encode(comparisons))
+        return
     with project_lock():
         old = json.loads(LOCK.read_text()) if LOCK.exists() else {"roots": [], "versions": {}, "files": []}
         full = read_toml(FULL_LOCK).get("pkg", {})
