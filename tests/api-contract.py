@@ -195,6 +195,18 @@ sample_digit_default:
     gas_digit target=1f # optional %edi does not appear here
 1:
     ret
+.globl sample_span_raw, sample_span_macro, sample_span32_macro
+sample_span_raw:
+    movq 8(%rdi,%r8,8), %rdi
+    leaq data(%rip), %rsi
+    movq $32, %rdx
+    ret
+sample_span_macro:
+    gas_span "8(%rdi,%r8,8)", data, 32
+    ret
+sample_span32_macro:
+    gas_span32 length=32, label=data, source="8(%rdi,%r8,8)" # do not read %r9
+    ret
 .globl sample_syscall3_raw
 sample_syscall3_raw:
     movq %rdx, %rax
@@ -262,6 +274,8 @@ sample_compiler_section:
         contracts = [line.split("# ", 1)[1] for line in lines if "sample_digit_" in line]
         assert contracts == (["in: rdi | clobber: rdi | ret: void"] * 4
                              + ["in: none | clobber: rax | ret: rax"]), output
+        contracts = [line.split("# ", 1)[1] for line in lines if "sample_span" in line]
+        assert contracts == ["in: rdi, r8 | clobber: rdx, rsi, rdi | ret: void"] * 3, output
         contracts = [line.split("# ", 1)[1] for line in lines
                      if "sample_syscall3_raw " in line or "sample_syscall3_macro " in line]
         assert contracts == ["in: rsi, rdx, r8 | clobber: rax, rcx, rdx, rsi, rdi, r11 | ret: rax"] * 2, output

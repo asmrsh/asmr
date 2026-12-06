@@ -83,6 +83,9 @@ api_mn_\name: .asciz "\name"
 .irp name, gas_test_jz, gas_test_jnz, gas_test_js, gas_test_jl, gas_test_jle
 api_mn_\name: .asciz "\name"
 .endr
+.irp name, gas_span, gas_span32
+api_mn_\name: .asciz "\name"
+.endr
 .irp name, push, popq, pop, ret, rep, divq, idivq, divl, idivl, cqto, xorq, xorl, cmpq, cmpl, cmpw, cmpb
 api_mn_\name: .asciz "\name"
 .endr
@@ -285,6 +288,7 @@ api_scan_regs_in_str:
 .Lasr_loop:
     movzbl (%r12), %eax
     gas_test_jz b, %al, .Lasr_done
+    gas_je_any b, %al, .Lasr_done, $'#', $'\r'
     cmpb  $'%', %al
     jne   .Lasr_next
     leaq  1(%r12), %rdi
@@ -661,6 +665,7 @@ api_analyze_insn:
     jmp   1b
 
 .Laai_try_save_args:
+    branch_str_any %r12, .Laai_macro_span, api_mn_gas_span, api_mn_gas_span32
     branch_str_any %r12, .Laai_macro_digit, api_mn_gas_digit
     branch_str_any %r12, .Laai_save_args, api_mn_gas_save_args
     movq  %r12, %rdi
@@ -673,6 +678,15 @@ api_analyze_insn:
 .Laai_arg_moves:
     movq  %r13, %rdi
     call  api_analyze_arg_moves
+    jmp   .Laai_done
+
+.Laai_macro_span:
+    # Only the source can read registers. Read it before replacing the three arguments.
+    movq  %r13, %rdi
+    call  api_scan_regs_in_str
+    movq  %rax, %rdi
+    call  api_record_reads
+    orq   $0xc4, api_cur_wr(%rip) # rdi, rsi, rdx
     jmp   .Laai_done
 
 .Laai_macro_digit:
