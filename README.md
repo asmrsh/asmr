@@ -279,6 +279,7 @@ asmr update asff@0.6.0              # update/switch a tool to a specific version
 asmr update @0.9.0                  # update/switch asmr itself to a specific version
 asmr update --all --check           # check for available updates without installing
 asmr uninstall asff                 # remove an installed tool from ~/.local/bin (alias: remove)
+asmr uninstall asff lightjunction   # remove several tools in one invocation
 ```
 
 ---

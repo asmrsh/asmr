@@ -31,6 +31,12 @@ arg_curl_schemes:.asciz "=http,https,file"
 arg_curl_redir:  .asciz "--proto-redir"
 arg_curl_tls:    .asciz "=https"
 str_release_url: .asciz "https://github.com/asmrsh/"
+str_lightjunction: .asciz "lightjunction"
+str_lj_release:   .asciz "https://github.com/LIghtJUNction/lightjunction/releases/download/"
+str_lj_tag:       .asciz "cli-v"
+str_lj_old_tag:   .asciz "v"
+str_lj_asset:     .asciz "/lightjunction-"
+str_lj_suffix:    .asciz "-asmr.tar.gz"
 str_release_tag: .asciz "/releases/download/v"
 str_dash:        .asciz "-"
 str_tar_suffix:  .asciz ".tar.gz"
@@ -212,6 +218,10 @@ asmr_release_source_allowed:
     call  reg_release_component
     gas_test_jz l, %eax, .Lsource_denied
 
+    movq  %r12, %rdi
+    test_str str_lightjunction
+    jnz   .Lsource_lightjunction
+
     copy_str reg_release_buf, str_release_url
     append_cstr %r12
     append_str str_release_tag
@@ -225,6 +235,22 @@ asmr_release_source_allowed:
     branch_str_any %r14, .Lsource_allowed, reg_release_buf
     movq  %r12, %rax
     append_str str_old_suffix
+    branch_str_any %r14, .Lsource_allowed, reg_release_buf
+    jmp   .Lsource_denied
+.Lsource_lightjunction:
+    copy_str reg_release_buf, str_lj_release
+    append_str str_lj_tag
+    append_cstr %r13
+    append_str str_lj_asset
+    append_cstr %r13
+    append_str str_lj_suffix
+    branch_str_any %r14, .Lsource_allowed, reg_release_buf
+    copy_str reg_release_buf, str_lj_release
+    append_str str_lj_old_tag
+    append_cstr %r13
+    append_str str_lj_asset
+    append_cstr %r13
+    append_str str_lj_suffix
     branch_str_any %r14, .Lsource_allowed, reg_release_buf
     jmp   .Lsource_denied
 .Lsource_custom:
