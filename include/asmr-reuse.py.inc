@@ -16,12 +16,14 @@ import json
 import os
 from pathlib import Path
 import re
+from ssl import SSLEOFError
 import stat
 from struct import Struct
 import subprocess
 import sys
 import tempfile
 from threading import Lock
+from time import sleep
 import tomllib
 import zlib
 from urllib.error import HTTPError, URLError
@@ -2205,7 +2207,16 @@ def describe(lock, *, brief=False, cold=False):
 
 
 def download(wire, name, *, allow_http_gzip=False):
-    data = get(wire["url"], wire["size"], allow_http_gzip=allow_http_gzip)
+    transient = (TimeoutError, ConnectionError, SSLEOFError)
+    for attempt in range(3):
+        try:
+            data = get(wire["url"], wire["size"], allow_http_gzip=allow_http_gzip)
+            break
+        except (URLError, *transient) as exc:
+            cause = exc.reason if isinstance(exc, URLError) else exc
+            if attempt == 2 or not isinstance(cause, transient):
+                raise
+            sleep(2 ** attempt)
     if len(data) != wire["size"] or digest(data) != wire["sha256"]:
         raise Error(f"transfer size or SHA-256 mismatch for {name}")
     return data
