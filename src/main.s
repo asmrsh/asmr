@@ -26,7 +26,7 @@
 
 .section .rodata
 .globl asmr_version_str
-asmr_version_str:     .asciz "0.10.15"
+asmr_version_str:     .asciz "0.11.0"
 .globl asmr_default_index
 asmr_default_index:   .asciz "https://asmrsh.github.io/asmr-index"
 
@@ -50,8 +50,9 @@ str_help:
     .ascii "  reuse <command> [args]     Find and install individual exports\n"
     .ascii "  sync [--upgrade]            Restore deps strictly from asmr.lock (or resolve)\n"
     .ascii "  upgrade [lib]               Upgrade deps within asmr.toml SemVer ranges\n"
+    .ascii "  package [--target T]        Build a source distribution and registry record\n"
     .ascii "  build [--target T] [--release] [--no-check] Incremental/cross build -> build/[T/]<name>\n"
-    .ascii "  run [--target T] [args...]  Build & run current project's binary (uses QEMU for cross)\n"
+    .ascii "  run [--target T] [-- args...] Build and run through the native, QEMU or Wasmtime runner\n"
     .ascii "  task [name] [args...]       List or run [tasks] defined in asmr.toml (or `asmr <task>`)\n"
     .ascii "  test                        Run project tests and report failures and totals\n"
     .ascii "  bench [--iters N] [target]  Benchmark benches/bench_*.s or target (µs + RDTSC)\n"
@@ -75,7 +76,7 @@ cmd_s_version2:       .asciz "-V"
 cmd_s_help1:          .asciz "--help"
 cmd_s_help2:          .asciz "-h"
 cmd_s_help3:          .asciz "help"
-.irp name, init, search, upgrade, add, reuse, sync, build, run, task, test
+.irp name, init, search, upgrade, add, reuse, sync, package, build, run, task, test
 cmd_s_\name: .asciz "\name"
 .endr
 .irp name, bench, x, exec, install, uninstall, remove, tree, dup, api, docs, lint, yank, doctor, update
@@ -155,7 +156,7 @@ _start:
     match_cmd help1, help
     match_cmd help2, help
     match_cmd help3, help
-    .irp command, init, search, add, sync, upgrade, reuse, build, run, test, bench, x
+    .irp command, init, search, add, sync, upgrade, reuse, package, build, run, test, bench, x
         match_cmd \command, \command
     .endr
     match_cmd exec, x
@@ -207,6 +208,10 @@ _start:
 
 .Ldo_reuse:
     call  asmr_cmd_reuse
+    exit_status
+
+.Ldo_package:
+    call  asmr_cmd_package
     exit_status
 
 .Ldo_sync:

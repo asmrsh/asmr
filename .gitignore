@@ -1,6 +1,9 @@
 /target/
 /build/
 /dist/
+examples/*/build/
+examples/*/dist/
+examples/*/.asmr/
 .asmr/
 *.o
 *.a

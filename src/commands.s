@@ -45,12 +45,17 @@ flag_release:      .asciz "--release"
 flag_no_check:     .asciz "--no-check"
 flag_upgrade:      .asciz "--upgrade"
 flag_target:       .asciz "--target"
+flag_separator:    .asciz "--"
 arg_target:        .asciz "-target"
 arg_c:             .asciz "-c"
 arg_win_entry:     .asciz "/entry:_start"
 arg_win_subsys:    .asciz "/subsystem:console"
 arg_win_out_pfx:   .asciz "/out:"
 str_ext_exe:       .asciz ".exe"
+wasm_run_env:      .asciz "/usr/bin/env"
+wasm_run_tool:     .asciz "wasmtime"
+wasm_run_override: .asciz "ASMR_WASMTIME="
+wasm_run_word:     .asciz "run"
 str_err_no_qemu:   .asciz "cannot execute cross-compiled binary on this host (install qemu-aarch64 / qemu-riscv64)"
 
 str_src_dir:       .asciz "src"
@@ -273,6 +278,7 @@ cmd_toml_out:      .space 65536
 cmd_sync_pkgs:     .space 8
 cmd_sync_files:    .space 8
 cmd_sync_err:      .space 8
+cmd_run_literal:   .space 8
 cmd_j_name:        .space 128
 cmd_j_vers:        .space 64
 cmd_j_desc:        .space 512
@@ -823,6 +829,7 @@ asmr_cmd_build:
     jl    .Lbld_nomanifest
 
     # Resolve target (--target / ASMR_TARGET / default x86_64-linux) & toolchains
+    leaq  cmd_toml_buf(%rip), %rdi
     call  asmr_target_resolve
     gas_test_jnz q, %rax, .Lbld_ret
 
@@ -849,7 +856,13 @@ asmr_cmd_build:
     # A manifest hook replaces the native GAS pipeline for this project.
     read_toml cmd_toml_buf, sec_build, key_build_script, cmd_build_script, 4096
     gas_test_jnz q, %rax, .Lbld_script
+    cmpq  $0, asmr_target_is_wasm(%rip)
+    je    .Lbld_native
+    load_arg_ptrs cmd_toml_buf, cmd_name_buf, cmd_path_buf2
+    call  asmr_wasm_build
+    jmp   .Lbld_ret
 
+.Lbld_native:
     # Parse --release and --no-check flags
     movq  asmr_g_argc(%rip), %rdi
     movq  asmr_g_argv(%rip), %rsi
@@ -1188,6 +1201,7 @@ asmr_cmd_build:
     jmp   .Lbld_ret
 .Lbld_err_ld:
     fail_status str_err_ld
+    jmp   .Lbld_ret
 .Lbld_script:
     cmpw  $0x2f2e, cmd_build_script(%rip)   # "./"
     jne   .Lbld_script_bad_path
@@ -1244,7 +1258,22 @@ asmr_cmd_build:
 .globl asmr_cmd_run
 asmr_cmd_run:
     gas_push rbx, r12, r13
+    movq  asmr_g_argc(%rip), %r12
+    movq  asmr_g_argv(%rip), %r13
+    movq  $2, %rbx
+.Lrun_find_separator:
+    cmpq  %r12, %rbx
+    jge   .Lrun_build
+    movq  (%r13,%rbx,8), %rdi
+    test_str flag_separator
+    jnz   .Lrun_limit_build
+    incq  %rbx
+    jmp   .Lrun_find_separator
+.Lrun_limit_build:
+    movq  %rbx, asmr_g_argc(%rip)
+.Lrun_build:
     call  asmr_cmd_build
+    movq  %r12, asmr_g_argc(%rip)
     gas_test_jnz q, %rax, .Lrun_ret
 
     # Reject if current project is kind="lib"
@@ -1253,6 +1282,8 @@ asmr_cmd_run:
     jnz   .Lrun_is_lib
 
     leaq  cmd_argv_buf(%rip), %r12
+    cmpq  $0, asmr_target_is_wasm(%rip)
+    jne   .Lrun_wasm
     cmpq  $0, asmr_target_is_cross(%rip)
     je    .Lrun_native
 
@@ -1266,12 +1297,34 @@ asmr_cmd_run:
     movq  $2, %rcx
     jmp   .Lrun_fwd_args
 
+.Lrun_wasm:
+    movq  asmr_g_envp(%rip), %rdi
+    leaq  wasm_run_override(%rip), %rsi
+    call  clasm_getenv
+    testq %rax, %rax
+    jz    .Lrun_wasm_default
+    cmpb  $0, (%rax)
+    jne   .Lrun_wasm_ready
+.Lrun_wasm_default:
+    leaq  wasm_run_tool(%rip), %rax
+.Lrun_wasm_ready:
+    movq  %rax, 8(%r12)
+    leaq  wasm_run_env(%rip), %r13
+    movq  %r13, 0(%r12)
+    leaq  wasm_run_word(%rip), %rax
+    movq  %rax, 16(%r12)
+    leaq  cmd_path_buf2(%rip), %rax
+    movq  %rax, 24(%r12)
+    movq  $4, %rcx
+    jmp   .Lrun_fwd_args
+
 .Lrun_native:
     leaq  cmd_path_buf2(%rip), %r13
     movq  %r13, 0(%r12)
     movq  $1, %rcx
 
 .Lrun_fwd_args:
+    movq  $0, cmd_run_literal(%rip)
     # Forward argv[2..argc] while stripping asmr build flags (--target <v>, --release, --no-check)
     movq  $2, %rbx
     movq  asmr_g_argc(%rip), %r8
@@ -1282,14 +1335,21 @@ asmr_cmd_run:
     cmpq  $120, %rcx
     jge   2f
     movq  (%r9,%rbx,8), %rax
+    cmpq  $0, cmd_run_literal(%rip)
+    jne   .Lrun_copy_arg
     gas_push rcx, r8, r9, rax
-    branch_str_any %rax, .Lrun_skip_opt, flag_target
+    branch_str_any %rax, .Lrun_separator, flag_separator
+    branch_str_any (%rsp), .Lrun_skip_opt, flag_target
     branch_str_any (%rsp), .Lrun_skip_one, flag_release, flag_no_check
     gas_pop rax, r9, r8, rcx
+.Lrun_copy_arg:
     movq  %rax, (%r12,%rcx,8)
     incq  %rcx
     incq  %rbx
     jmp   1b
+.Lrun_separator:
+    movq  $1, cmd_run_literal(%rip)
+    jmp   .Lrun_skip_one
 .Lrun_skip_opt:
     gas_pop rax, r9, r8, rcx
     addq  $2, %rbx

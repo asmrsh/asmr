@@ -1,0 +1,12 @@
+[package]
+name = "wasm-add"
+version = "0.1.0"
+kind = "lib"
+entry = "include/wasm-add/module.wat"
+arch = ["wasm32"]
+os = ["none"]
+abi = "none"
+assembler = "wat"
+license = "MIT"
+repository = "https://github.com/asmrsh/asmr"
+description = "A WebAssembly text module exporting integer addition"

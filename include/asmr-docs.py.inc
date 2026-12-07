@@ -1,4 +1,4 @@
-"""Generate a self-contained HTML reference from GAS source and asmr.toml."""
+"""Generate a self-contained HTML reference from assembly, WAT and asmr.toml."""
 
 import argparse
 import ast
@@ -196,7 +196,7 @@ def source_files(root, output):
                          and directory / name != output)
         for name in sorted(files):
             path = directory / name
-            if (path.suffix in {".s", ".S", ".inc"} and not name.endswith(".py.inc")
+            if (path.suffix in {".s", ".S", ".inc", ".wat"} and not name.endswith(".py.inc")
                     and not path.is_symlink()):
                 yield path
 
@@ -268,6 +268,10 @@ def render(root, output, repo, revision):
     for file in source_files(root, output):
         relative = file.relative_to(root)
         lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
+        if file.suffix == ".wat":
+            sections["Modules"].append(
+                Entry(relative.as_posix(), "Modules", relative, 1, "", "\n".join(lines)))
+            continue
         for entry in scan_source(relative, lines):
             sections[entry.kind].append(entry)
         for index, line in enumerate(lines):

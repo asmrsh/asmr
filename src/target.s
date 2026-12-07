@@ -1,5 +1,5 @@
 # src/target.s — Cross-platform & cross-architecture target resolution, toolchain discovery, and QEMU runner
-# Supports: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows
+# Native target toolchains and WebAssembly core/WASIp1 source selection.
 
 .include "asmr-reuse/gas-macros/gas_save_args.inc"
 .include "asmr-reuse/gas-macros/gas_test_jz.inc"
@@ -16,11 +16,11 @@ tgt_flag_target:      .asciz "--target"
 tgt_env_target:       .asciz "ASMR_TARGET="
 
 # Canonical arch/os/triple names
-.irp name, x86_64, aarch64, riscv64
+.irp name, x86_64, aarch64, riscv64, wasm32
 tgt_arch_\name: .asciz "\name"
 .endr
 
-.irp name, linux, macos, windows
+.irp name, linux, macos, windows, none, wasi
 tgt_os_\name: .asciz "\name"
 .endr
 
@@ -47,6 +47,9 @@ tgt_s_x86_win_mingw:  .asciz "x86_64-w64-mingw32"
 tgt_s_a64_windows:    .asciz "aarch64-windows"
 tgt_s_arm64_windows:  .asciz "arm64-windows"
 tgt_s_a64_win_msvc:   .asciz "aarch64-pc-windows-msvc"
+tgt_s_wasm_core:      .asciz "wasm32-unknown-unknown"
+tgt_s_wasm_wasi:      .asciz "wasm32-wasip1"
+tgt_s_wasm_wasi_old:  .asciz "wasm32-wasi"
 
 # Toolchain paths
 tgt_path_as:          .asciz "/usr/bin/as"
@@ -78,7 +81,7 @@ tgt_str_inc_slash:    .asciz "include/"
 tgt_str_dep_inc_sl:   .asciz ".asmr/include/"
 
 # Error & doctor strings
-tgt_err_unknown:      .asciz "unsupported --target (expected: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows)"
+tgt_err_unknown:      .asciz "unsupported --target (expected: x86_64-linux, aarch64-linux, riscv64-linux, aarch64-macos, x86_64-macos, x86_64-windows, aarch64-windows, wasm32-unknown-unknown, wasm32-wasip1)"
 tgt_err_no_as:        .asciz "cross-assembler not found (install clang or <arch>-linux-gnu-as)"
 tgt_err_no_ld:        .asciz "cross-linker not found (install lld/clang or <arch>-linux-gnu-ld)"
 tgt_doc_cross_hdr:    .asciz "Cross: "
@@ -106,6 +109,8 @@ asmr_target_triple:       .space 64
 asmr_target_clang_triple: .space 64
 .globl asmr_target_is_cross
 asmr_target_is_cross:     .space 8
+.globl asmr_target_is_wasm
+asmr_target_is_wasm:      .space 8
 .globl asmr_target_use_clang_as
 asmr_target_use_clang_as: .space 8
 .globl asmr_target_link_mode
@@ -180,15 +185,17 @@ tgt_set_names:
     ret
 
 # ============================================================================
-# asmr_target_resolve() -> rax = 0 on success, 1 on error
+# asmr_target_resolve(rdi = manifest) -> rax = 0 on success, 1 on error
 # Resolves --target (or ASMR_TARGET env, default x86_64-linux), toolchains,
 # source directory, output/obj directories, and include paths.
 # ============================================================================
 .globl asmr_target_resolve
 asmr_target_resolve:
     gas_push r12, r13
+    movq  %rdi, %r13
 
     movq  $0, asmr_target_is_cross(%rip)
+    movq  $0, asmr_target_is_wasm(%rip)
     movq  $0, asmr_target_use_clang_as(%rip)
     movq  $0, asmr_target_link_mode(%rip)
     movb  $0, asmr_target_qemu_bin(%rip)
@@ -205,12 +212,20 @@ asmr_target_resolve:
     movq  asmr_g_envp(%rip), %rdi
     leaq  tgt_env_target(%rip), %rsi
     call  clasm_getenv
-    gas_test_jz q, %rax, .Ltgt_x86_linux
+    gas_test_jz q, %rax, .Ltgt_default
     cmpb  $0, (%rax)
-    je    .Ltgt_x86_linux
+    je    .Ltgt_default
+    jmp   .Ltgt_got
+
+.Ltgt_default:
+    movq  %r13, %rdi
+    call  asmr_wasm_default_target
+    gas_test_jz q, %rax, .Ltgt_x86_linux
 
 .Ltgt_got:
     movq  %rax, %r12
+    branch_str_any %r12, .Ltgt_wasm_core, tgt_s_wasm_core, tgt_arch_wasm32
+    branch_str_any %r12, .Ltgt_wasm_wasi, tgt_s_wasm_wasi, tgt_s_wasm_wasi_old
 
     # --- x86_64-linux ---
     branch_str_any %r12, .Ltgt_x86_linux, tgt_s_x86_linux, tgt_arch_x86_64, tgt_s_x86_linux_gnu, tgt_s_x86_linux_gnu2
@@ -237,6 +252,23 @@ asmr_target_resolve:
     jmp   .Ltgt_ret
 
 # ---- Target configurations ----
+.Ltgt_wasm_core:
+    load_arg_ptrs tgt_arch_wasm32, tgt_os_none, tgt_s_wasm_core
+    leaq  tgt_s_wasm_core(%rip), %rcx
+    call  tgt_set_names
+    movq  $1, asmr_target_is_wasm(%rip)
+    jmp   .Ltgt_wasm_paths
+
+.Ltgt_wasm_wasi:
+    load_arg_ptrs tgt_arch_wasm32, tgt_os_wasi, tgt_s_wasm_wasi
+    leaq  tgt_s_wasm_wasi(%rip), %rcx
+    call  tgt_set_names
+    movq  $2, asmr_target_is_wasm(%rip)
+.Ltgt_wasm_paths:
+    movq  $1, asmr_target_is_cross(%rip)
+    movq  $3, asmr_target_link_mode(%rip)
+    jmp   .Ltgt_paths
+
 .Ltgt_x86_linux:
     load_arg_ptrs tgt_arch_x86_64, tgt_os_linux, tgt_s_x86_linux
     leaq  tgt_s_x86_linux_gnu(%rip), %rcx

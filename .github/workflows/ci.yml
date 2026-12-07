@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           # The Python payload uses .inc so changes invalidate incremental builds.
-          git ls-files -z -- '*.s' '*.inc' '*.asm' ':(exclude)include/asmr-docs.py.inc' ':(exclude)include/asmr-reuse.py.inc' |
+          git ls-files -z -- '*.s' '*.inc' '*.asm' ':(exclude)include/asmr-docs.py.inc' ':(exclude)include/asmr-reuse.py.inc' ':(exclude)include/asmr-package.py.inc' |
             while IFS= read -r -d '' path; do
               asff check "./$path"
               asff format --check "./$path"

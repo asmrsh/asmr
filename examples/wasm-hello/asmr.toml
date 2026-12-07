@@ -1,0 +1,12 @@
+[package]
+name = "wasm-hello"
+version = "0.1.0"
+kind = "bin"
+entry = "src/main.wat"
+arch = ["wasm32"]
+os = ["wasi"]
+abi = "wasip1"
+assembler = "wat"
+license = "MIT"
+repository = "https://github.com/asmrsh/asmr"
+description = "A WASIp1 command written directly in WebAssembly text"

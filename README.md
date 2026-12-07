@@ -1,10 +1,11 @@
 # `asmr`
 
-> **Zero-server, self-hosted assembly package manager — written in 100% pure x86_64 assembly (zero Rust, zero C, zero libc).**
+> **A source package manager for native assembly and WebAssembly text (WAT), backed by a static sparse registry.**
 
-- **34 KB static ELF binary** (`ld -nostdlib -static`, instant startup, raw Linux syscalls)
+- **Native assembly core**: a Linux x86_64 static ELF CLI using raw syscalls and no libc. The `package`, `reuse` and `docs` commands also use Python 3.11+ standard-library helpers.
+- **WAT builds**: compile `.wat` with WABT `wat2wasm`; run WASIp1 commands with Wasmtime. Both tools are installed separately.
 - **Zero-server registry (`$0/mo`)**: [GitHub Pages Sparse Index](https://asmrsh.github.io/asmr-index/) + GitHub Releases CDN + GitHub Actions PR auto-merge bot
-- **Bit-for-bit self-hosted**: `asmr` builds itself from pure x86_64 GAS assembly (`Stage 1 SHA-256 == Stage 2 SHA-256`) using locked exports from eight ASMR packages:
+- **Self-hosted core**: `asmr` builds its x86_64 GAS sources, and the bootstrap compares stage hashes. The core uses locked exports from eight ASMR packages:
   - [`gas-macros`](https://github.com/asmrsh/gas-macros) — GAS macros for branches, constants and register saves
   - [`linux`](https://github.com/asmrsh/linux) — Linux syscall and file descriptor constants
   - [`mem`](https://github.com/asmrsh/mem) — memory operations and string conversion
@@ -88,6 +89,179 @@ clasm = "^0.2"
 ```
 
 ---
+
+## WebAssembly text packages
+
+ASMR builds WebAssembly text (`.wat`) into WebAssembly core modules (`.wasm`).
+The build path is implemented in the native assembly CLI and invokes
+[WABT's `wat2wasm`](https://webassembly.github.io/wabt/doc/wat2wasm.1.html).
+Install WABT separately; set `ASMR_WAT2WASM=/path/to/wat2wasm` to select a
+specific executable. WAT builds run the compiler each time and use its normal
+validation. They do not use the native object cache or a native linker.
+
+### Build an exported function
+
+Create the following two files in a new `wat-add` project directory.
+Replace `your-github-owner/wat-add` with your repository before packaging it.
+
+`asmr.toml`:
+
+```toml
+[package]
+name = "wat-add"
+version = "0.1.0"
+kind = "lib"
+entry = "include/wat-add/module.wat"
+repository = "your-github-owner/wat-add"
+description = "A WebAssembly module exporting integer addition"
+
+[target]
+arch = ["wasm32"]
+abi = ["none"]
+os = ["none"]
+assembler = ["wat"]
+```
+
+`include/wat-add/module.wat`:
+
+```wat
+(module
+  (func (export "add") (param $a i32) (param $b i32) (result i32)
+    local.get $a
+    local.get $b
+    i32.add))
+```
+
+Build the module and call its export with
+[Wasmtime](https://docs.wasmtime.dev/cli-options.html):
+
+```sh
+asmr build --target wasm32-unknown-unknown
+wasmtime run --invoke add build/wasm32-unknown-unknown/wat-add.wasm 20 22
+# Expected result: 42
+```
+
+A `kind = "lib"` module is loaded by a host that calls its exports. It is not
+an executable command for `asmr run`. The example uses Wasmtime as that host;
+a browser or another WebAssembly host can load the same module.
+
+### Distribute and build a dependency's module
+
+Keep a published module under `include/<package>/` so the existing whole-package
+restore projects it into `.asmr/include/<package>/`. After publishing the
+`wat-add` example to your configured registry, a consumer can use this manifest:
+
+```toml
+[package]
+name = "wat-consumer"
+version = "0.1.0"
+kind = "lib"
+entry = ".asmr/include/wat-add/module.wat"
+
+[target]
+arch = ["wasm32"]
+abi = ["none"]
+os = ["none"]
+assembler = ["wat"]
+```
+
+```sh
+asmr add wat-add@0.1.0
+asmr sync
+asmr build
+wasmtime run --invoke add build/wasm32-unknown-unknown/wat-consumer.wasm 20 22
+```
+
+This builds the restored complete module as the consumer's entry. It does not
+merge independent modules or provide a WAT include language. A module's imports
+must be supplied by its host. To publish a new source package, use an entry
+under your own source or include directory; the `.asmr/` cache entry
+above is for a local consumer build.
+
+### Run a WASIp1 command
+
+A WASIp1 command uses `kind = "bin"`, exports `_start`, and can import
+`wasi_snapshot_preview1` functions for input, output and other host operations.
+For example:
+
+```toml
+[package]
+name = "wat-hello"
+version = "0.1.0"
+kind = "bin"
+entry = "src/main.wat"
+
+[target]
+arch = ["wasm32"]
+abi = ["wasip1"]
+os = ["wasi"]
+assembler = ["wat"]
+```
+
+`src/main.wat`:
+
+```wat
+(module
+  (import "wasi_snapshot_preview1" "fd_write"
+    (func $fd_write (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 16) "hello from WAT\0a")
+  (func (export "_start")
+    (i32.store (i32.const 0) (i32.const 16))
+    (i32.store (i32.const 4) (i32.const 15))
+    (drop (call $fd_write
+      (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8)))))
+```
+
+```sh
+asmr run --target wasm32-wasip1
+# hello from WAT
+```
+
+`asmr run` invokes `wasmtime run`; install Wasmtime separately or set
+`ASMR_WASMTIME=/path/to/wasmtime`. Arguments after `--` are passed unchanged
+to the guest. This support covers core modules and WASIp1. It does not build
+Component Model binaries or provide WASIp2 interfaces.
+
+## Prepare and publish a package
+
+`asmr package` builds the selected target and prepares a deterministic archive
+plus one sparse-index JSON record. It requires Python 3.11+ and uses the standard
+library. For the `wat-add` source project above:
+
+```sh
+asmr package --target wasm32-unknown-unknown
+# dist/wat-add-0.1.0.tar.gz
+# dist/wat-add-0.1.0.json
+```
+
+The WAT archive contains the manifest and source files, including the explicit
+`package.entry`. It excludes generated `.wasm`, native archives, build outputs
+and local caches. The build still validates the entry before packaging.
+`--release` is forwarded to the build; WAT currently uses the same compiler
+options for both profiles. `--no-check` skips the native ASFF precheck and does
+not disable WAT compiler validation.
+
+Publishing has two further steps. First create the matching `v0.1.0` tag and
+GitHub release in the manifest's repository, then upload the generated archive
+without changing its bytes:
+
+```sh
+gh release upload v0.1.0 dist/wat-add-0.1.0.tar.gz --repo your-github-owner/wat-add
+```
+
+Next append the generated JSON line to the package's shard in your existing
+registry checkout and submit that change. The shard for `wat-add` is
+`wa/t-/wat-add`; preserve every existing version record. The JSON binds the
+archive's exact SHA-256 to its repository, release tag and package metadata.
+Release upload and registry submission are explicit steps; `asmr package`
+prepares local artifacts.
+
+Published WAT packages must declare all four target fields and an explicit
+relative `.wat` entry. Use `wasm32` with `os = ["none"]`, `abi = ["none"]`
+for a host-defined module, or `os = ["wasi"]`, `abi = ["wasip1"]` for WASIp1.
+The registry verifies the declared target against the archived manifest and
+requires the entry to be a regular file in the archive.
 
 ## Header-only libraries
 
@@ -696,6 +870,10 @@ asmrsh docs --output out/docs   # same command via the package alias
 
 The docs command uses Python 3.11+ and its standard library. Open the generated `index.html` directly or serve its directory as a static site.
 
+WAT modules include their complete source in the generated reference. The symbol and register-contract scanner
+remains specific to native assembly; it does not provide complete WAT import/export
+or WIT interface extraction.
+
 Use `#!` for an overview in the package entry file or another assembly module. Put `##` immediately before a public symbol, macro or constant to document it. In assembly that uses `//` comments, use `//!` and `///`. Exported labels and declarations in public headers appear automatically.
 
 ```asm
@@ -722,23 +900,54 @@ To publish on GitHub Pages, add the [reusable docs workflow](https://github.com/
 
 ## Cross-Compilation & Multi-Target Projects
 
-`asmr build` and `asmr run` support `--target <target>` (or `ASMR_TARGET=<target>`):
+Write the assembly for each target architecture in its own source directory.
+Implementations may repeat the same logic. ASMR selects those sources and their
+toolchain; the build workflow does not use asmx or portable `.pa` translation.
 
-- **Linux**: `x86_64-linux` (default), `aarch64-linux` (`arm64`), `riscv64-linux`
-- **macOS**: `aarch64-macos` (`arm64-macos`), `x86_64-macos`
-- **Windows**: `x86_64-windows`, `aarch64-windows`
+Build and run select their target in this order:
 
-**Automatic target layout & toolchain selection:**
-- **Source resolution**: prefers `src/<arch>-<os>/` → `src/<arch>/` → `src/`.
-- **Include search order**: `include/<arch>-<os>`, `include/<arch>`, `include`, `.asmr/include/<arch>-<os>`, `.asmr/include/<arch>`, `.asmr/include`.
-- **Isolated outputs**: cross builds go to `build/<arch>-<os>/` (never clobbering native `build/`).
-- **Toolchains**: automatically uses GNU cross-binutils (`<arch>-linux-gnu-as/ld`) when installed, falling back to `clang -target ...` + `ld.lld` / `lld-link`.
-- **Run via QEMU**: `asmr run --target aarch64-linux` or `riscv64-linux` automatically executes the cross-compiled ELF with `qemu-aarch64` / `qemu-riscv64`.
+1. `--target TARGET` on the command line.
+2. `ASMR_TARGET`.
+3. `target = "TARGET"` under `[build]`.
+4. WAT-only assembler metadata: WASIp1 when `os` is `wasi` or `abi` is
+   `wasip1`, otherwise `wasm32-unknown-unknown`.
+5. Native `x86_64-linux`.
+
+The native CLI accepts scalar target metadata under `[package]` and single-line
+arrays under `[target]`. A value in `[target]` takes precedence over the
+corresponding package field. Mixed assembler metadata requires an explicit
+build target or a `[build].target` default.
+
+| Target family | Canonical targets | Build/run aliases |
+| --- | --- | --- |
+| Linux | `x86_64-linux`, `aarch64-linux`, `riscv64-linux` | `arm64` for `aarch64-linux` |
+| macOS | `aarch64-macos`, `x86_64-macos` | `arm64-macos` for `aarch64-macos` |
+| Windows | `x86_64-windows`, `aarch64-windows` | — |
+| WebAssembly core | `wasm32-unknown-unknown` | `wasm32` |
+| WASIp1 | `wasm32-wasip1` | `wasm32-wasi` |
+
+Use canonical target names with `asmr package --target`.
+
+For native targets, source directories are selected in the order
+`src/<arch>-<os>/`, `src/<arch>/`, then `src/`. Include paths follow the same
+target and architecture order under `include/` and `.asmr/include/`.
+Cross builds write to `build/<arch>-<os>/`. Installed GNU cross-binutils are
+used when available, with the existing Clang/LLD fallback. Linux AArch64 and
+RISC-V programs run through their QEMU user-mode executables.
+
+For WebAssembly, an explicit `package.entry` ending in `.wat` selects one
+complete module relative to the project root. Without a WAT entry, ASMR selects
+the first available source directory from `src/<canonical-target>/`,
+`src/wasm32/`, and `src/`, then uses its `main.wat`. The output is always
+`build/<canonical-target>/<package.name>.wasm`. Publishing requires an explicit
+entry even when local builds use this directory convention.
 
 ```sh
-asmr build --target aarch64-linux   # -> build/aarch64-linux/<name>
-asmr run   --target riscv64-linux   # cross-build + run via qemu-riscv64
-asmr doctor                         # inspect installed cross toolchains & QEMU
+asmr build --target aarch64-linux
+asmr run --target riscv64-linux
+asmr build --target wasm32-unknown-unknown
+asmr run --target wasm32-wasip1
+asmr doctor
 ```
 
 ---

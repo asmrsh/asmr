@@ -25,6 +25,9 @@ docs_program_end:
 reuse_program:
     .incbin "include/asmr-reuse.py.inc"
 reuse_program_end:
+package_program:
+    .incbin "include/asmr-package.py.inc"
+package_program_end:
 reuse_lock_path:   .asciz "asmr.reuse.lock"
 reuse_self_path:   .asciz "/proc/self/exe"
 docs_exec_error:   .asciz "cannot start python3 for this asmr command"
@@ -47,6 +50,13 @@ asmr_cmd_docs:
 asmr_cmd_reuse:
     movq  $2, %r8
     jmp   .Lreuse_python
+
+.globl asmr_cmd_package
+asmr_cmd_package:
+    movq  $1, %r8
+    leaq  package_program(%rip), %r10
+    movq  $package_program_end-package_program, %r9
+    jmp   .Lpython
 
 ## Restore sparse dependencies after native sync, when a sparse lock exists.
 .globl asmr_reuse_after_sync
@@ -106,7 +116,11 @@ asmr_reuse_after_sync:
     leaq  48(%rsp), %r10
     leaq  reuse_program(%rip), %rax
     cmpq  %rax, %r12
+    je    .Lpython_self
+    leaq  package_program(%rip), %rax
+    cmpq  %rax, %r12
     jne   .Lpython_copy
+.Lpython_self:
     # Resolve this binary before execve switches /proc/self/exe to Python.
     leaq  reuse_self_path(%rip), %rdi
     leaq  reuse_executable(%rip), %rsi
