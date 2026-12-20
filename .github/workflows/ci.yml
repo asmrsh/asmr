@@ -15,12 +15,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/asmr-tools"
           cd "$RUNNER_TEMP/asmr-tools"
-          curl -fsSL --retry 3 https://github.com/asmrsh/asff/releases/download/v0.5.0/asff-linux-x86_64 -o asff
-          printf '%s  asff\n' a9847d16e83a6322fd30824eb3b7df1e1fe001e4e1825ace8772a529e2045973 | sha256sum --check
+          curl -fsSL --retry 3 https://github.com/asmrsh/asff/releases/download/v0.6.4/asff-linux-x86_64 -o asff
+          printf '%s  asff\n' 6fad8c02335ca56b0197b0f9fb07bbf197a63fb5538bef56f7d5883623aed796 | sha256sum --check
           chmod +x asff
           echo "$PWD" >> "$GITHUB_PATH"
       - name: 3-Stage Self-Bootstrap & Reproducibility Check
         run: ./scripts/bootstrap.sh
+      - name: Materialize locked includes for assembler verification
+        run: python3 -I include/asmr-reuse.py.inc sync
       - name: Safety & Style Check
         shell: bash
         run: |
